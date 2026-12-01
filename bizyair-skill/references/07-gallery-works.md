@@ -1,4 +1,4 @@
-# 07 · Works gallery (Gallery / creations) v1.8.2 / v1.10.1 (search by model) / v1.12 (personal center aggregation)
+# 07 · Works gallery (Gallery / creations)
 
 The works gallery shows the **final generated results** users publish (images / videos), not AI apps or workflows.
 This skill covers gallery browsing, search, likes and favorites; publishing generated works is not available. Everything goes through `meta.bizyair.ai`
@@ -25,7 +25,7 @@ Common parameters: `--sort Recently|Recommend`, `--page`, `--page-size` (at most
 Search by model adds: `--model` (= `--generated-by`), `--max-scan` (2 pages by default, max 20), `--refresh` (ignore the cache).
 `gallery-app-works` adds: `--page` / `--limit` / `--sort` (default Recommend).
 
-## My generated outputs (v1.10.3; read-only)
+## My generated outputs
 
 The web page "Personal center → My generated" corresponds to the endpoint: `GET /v1/userspace/{user_id}/task/outputs`.
 In the personal center prefer `my-profile generated`; it is equivalent to `my-generated`.
@@ -73,7 +73,7 @@ Do **not** match against `outputs[].comfy_task_output_id` (that is a comfy-inter
 - Deleting a published work moves it back to `unpublished` (the map is computed live, there is no local cache).
 - Publishing generated outputs is not available: `gallery-publish` and `my-profile generated --publish` return `GALLERY_PUBLISH_REMOVED` (exit 2) and send no request. This list stays read-only.
 
-## Works by AI app (v1.12.1)
+## Works by AI app
 
 No more fetching details one by one. The server has an endpoint for works by model version:
 
@@ -91,59 +91,12 @@ python3 scripts/cli.py gallery-app-works 56692          # AI app asset ID, resol
 
 - Input can be a `/community/app/{version_id}` link, a version ID, or an AI app asset ID; the command normalizes it to `bizy_model_version_id`.
 - A version ID is the fastest path; an AI app asset ID first needs `versions[0].id` looked up from the community/official list, which is slower but only queries the list once.
-- Measured: version `57827` returns 26 works; AI app asset `56692` resolves to `57827`.
+- Example: version `57827` returns 26 works; AI app asset `56692` resolves to `57827`.
 - Private/unpublished versions return 403 `Resource version is not public.`; that is not "0 works", report it honestly as a permission error.
 
-### The three ID levels (measured)
+### App and model IDs
 
-| Field | Meaning | Used for |
-|---|---|---|
-| `bizy_models.id` (the `webapp.id` in a resource) | AI app / model **asset ID** | model hub, `my-profile`, asset lists |
-| `bizy_models.versions[].id` (`resources_used.webapp.bizy_model_version_id`) | AI app / model **version ID** | AI app page `/community/app/{version_id}`, works by app, running an app |
-| `resources_used.webapp.ref_bizy_model_id` | another app **referenced** by a Workflow | only used to find "the app this workflow references"; it is **not** the object's own ID |
-
-Real `resources_used` sample (v1.12.1 keeps these three fields):
-
-```json
-{
-  "webapp": {
-    "id": 56692,
-    "bizy_model_version_id": 57827,
-    "ref_bizy_model_id": 56693,
-    "name": "image_qwen_image_2_1_t2i",
-    "type": "Application",
-    "base_model": "Qwen-Image"
-  },
-  "models": [
-    {"id": 56676, "bizy_model_version_id": 57811,
-     "name": "qwen_image_2.1_int8_convrot", "type": "UNet"}
-  ]
-}
-```
-
-- Works by app uses **`bizy_model_version_id`** (57827), not `id` (56692).
-- The earlier false "0 works" report came from passing `id` to the `bizy_model_version` endpoint; for an asset ID that endpoint may return an empty page, which looks like "no works".
-- `ref_bizy_model_id` only appears on Workflow resources; do not treat it as the app's own ID.
-
-### AI app version ID colliding with a model hub asset ID (v1.12.2)
-
-The same numeric ID can exist in two namespaces at once. Measured with `56747`:
-
-- `/v1/webapp/56747/detail` → the app "Replace White Background - QWen Image Edit 2511" (AI app version ID)
-- `/v1/bizy_models/56747/detail` → `minimax_h3_flf2v_lora_v1.safetensors` (LoRA asset ID)
-- Both return 200; resolving "model detail first" would turn the app into a LoRA.
-
-Now `info` / `prefill` / `run` **prefer the webapp app version** for numeric IDs; to look up the model hub object use
-`python3 scripts/cli.py model-detail 56747`. An app version ID can be `run` / `prefill`ed directly; the page is
-`/community/app/56747`.
-
-`pick-image` fields now come from the same source:
-
-| Field | Meaning |
-|---|---|
-| `id` / `page_id` / `run_target_id` | App: version ID (same source as `page_url`, can be run/prefilled directly); Workflow/model: page object ID |
-| `bizy_model_id` / `asset_id` | Model hub asset ID (for apps e.g. 55649; used only for the model hub, not for run) |
-| `bizy_model_version_id` / `version_id` | Version ID (for apps e.g. 56747) |
+Works by app uses the app **version ID** (`bizy_model_version_id`), not the asset `bizy_model_id`; `ref_bizy_model_id` is only a reference to another app, not this object's own ID. Full ID rules, including numeric collisions: `references/03-ai-app-tasks.md`.
 
 ## Scanning details by model name/ID (gallery-search --model)
 
@@ -153,7 +106,7 @@ Now `info` / `prefill` / `run` **prefer the webapp app version** for numeric IDs
 2. Concurrently fetch `GET /v1/creations/{id}/detail` and read `resources_used`
 3. Match locally against the `id` / `bizy_model_version_id` / `ref_bizy_model_id` / names of webapp and models
 
-**Matching rules (tightened in v1.12.1)**:
+**Matching rules**:
 
 - A numeric query: exact match on `id`, `bizy_model_version_id`, `ref_bizy_model_id`, `ref_bizy_model_version_id`;
 - A name query: after normalization the values must be **exactly equal** to count as a hit (case/space/hyphen insensitive);
@@ -168,7 +121,7 @@ So `--model "Qwen Image 2.1"` **will not** match `Qwen Image 2.1 Turbo ...` any 
 2. `<current working directory>/.bizyair-cache/creation_resources.json`
 3. `~/Library/Application Support/bizyair/creation_resources_cache.json` (may not be writable in a sandbox)
 
-Old caches hold only `resources_used`; on a cache hit the work fields are filled in from the list item, so `(untitled)` never appears again.
+On a cache hit, work fields are filled from the list item, so `(untitled)` never appears.
 `--refresh` forces a refetch. The first detail scan is still limited to 1.5–3 s per item; 2 pages by default, stopping on a hit.
 
 **Returned**: each matching work gains these fields on top of the existing ones
@@ -191,7 +144,7 @@ For works by app use `gallery-app-works`; do not scan details.
   `PUT /v1/creations/batch_update_public` endpoints exist, not exposed in this version)
 - Publishing generated outputs to the gallery (`gallery-publish` / `--publish` are retired and return `GALLERY_PUBLISH_REMOVED`)
 
-## Like / favorite (v1.12.3 semantic reminder)
+## Like / favorite
 
 The platform's "favorite" is really **forking a copy**: `gallery-favorite` creates a fork copy, `gallery-unfavorite` deletes that copy,
 and the original work is unaffected. The command's success message says this explicitly; do not describe it as a plain bookmark; your own works cannot be forked, and the API returns a Chinese-language message.

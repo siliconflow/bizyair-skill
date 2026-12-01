@@ -1,9 +1,6 @@
-# 10 · Model publishing (uploading local model files) v1.11
+# 10 · Model publishing (uploading local model files)
 
-Corresponds to `bizyair upload` in the official [bizyair-cli](https://docs.bizyair.ai/cn/api-guide/bizyair-cli).
-The flow replicates the official Go source (`lib/uploader.go`, `lib/filehash/hash.go`, `lib/client.go`);
-validated end to end with real files on 2026-10-29 (create model → page 200 → delete the test model);
-on 2026-11-03 v1.11.1 switched to OSS multipart upload; see `CHANGELOG.md` for measured results on multipart / resume / large-file publishing.
+Corresponds to `bizyair upload` in the official [bizyair-cli](https://docs.bizyair.ai/cn/api-guide/bizyair-cli). Uploads use OSS multipart with resumable checkpoints.
 
 ## Commands
 
@@ -44,7 +41,7 @@ python3 scripts/cli.py model-publish -n mymodel -t Checkpoint \
 | `-i, --intro` / `--intro-path` | no | Version description (≤5000 characters); `--intro-path` accepts .txt/.md |
 | `-v, --version` | no | Version name, default `v1.0` |
 | `--public` / `--private` | no | Whether the version is public; private by default |
-| `--dry-run` | no | Validate + compute the signature + check for a duplicate name; no write operations |
+| `--dry-run` | no | Validate + compute the signature + read-only base-model dictionary and duplicate-name checks; needs a valid key and network; no upload, no model creation |
 | `--upload-concurrency` | no | Part concurrency, 1–8, default 6 |
 | `--restart-upload` | no | Discard the local checkpoint and upload again from part 1 |
 | `--confirm-publish` | yes (when submitting) | Second-confirmation gate; exit code 3 when missing |
@@ -81,7 +78,7 @@ passing a URL to `-p` exits with code 2 and suggests switching to `model-repost`
 
 For `path`, just pass the local absolute path (the official CLI also passes a local path; the server files it by `sign`).
 
-## Multipart upload and resume (v1.11.1)
+## Multipart upload and resume
 
 A single `PutObject` is capped at 5 GB on the OSS side, so large models switch to multipart:
 

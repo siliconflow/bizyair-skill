@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/hero.svg" alt="BizyAir AI Skill — Make it. Just ask." width="100%">
+  <img src="bizyair-skill/assets/hero.svg" alt="BizyAir AI Skill — Make it. Just ask." width="100%">
 </p>
 
 <h1 align="center">BizyAir AI Skill</h1>
@@ -50,7 +50,7 @@ outcome and let the agent pick.
 ## Many models, one skill
 
 <p align="center">
-  <img src="assets/model-shelf.svg" alt="Seedream 5.0 Flash, FLUX 3, Nano Banana 2.1, GPT Image 2.5 Sunburst, Kling 3.0 Pro, and Wan 2.7." width="100%">
+  <img src="bizyair-skill/assets/model-shelf.svg" alt="Seedream 5.0 Flash, FLUX 3, Nano Banana 2.1, GPT Image 2.5 Sunburst, Kling 3.0 Pro, and Wan 2.7." width="100%">
 </p>
 
 We have many models to choose from, including **Seedream 5.0 Flash**, **FLUX 3**, **Nano Banana 2.1**,
@@ -62,7 +62,7 @@ Pick a name, or describe the outcome and let the agent choose.
 ## See it in action
 
 <p align="center">
-  <img src="assets/how-it-works.svg" alt="You ask, the agent picks, you confirm, and the result lands." width="100%">
+  <img src="bizyair-skill/assets/how-it-works.svg" alt="You ask, the agent picks, you confirm, and the result lands." width="100%">
 </p>
 
 The only decision that costs money is the final yes. You stay in control of it.
@@ -201,7 +201,7 @@ python3 scripts/cli.py outputs <request_id> -o ./results
 ```
 
 Environment overrides include `BIZYAIR_API_KEY`, `BIZYAIR_OUTPUT_DIR`, and `BIZYAIR_STATE_DIR`.
-The full host and batch settings are documented in `SKILL.md`.
+The full host and batch settings are documented in `bizyair-skill/SKILL.md`.
 
 ### The rules that matter
 
@@ -211,8 +211,8 @@ The full host and batch settings are documented in `SKILL.md`.
 - AI-app search and workflow search are capped at one round per source.
 - Paid runs are never used as tests.
 
-For the complete command map and API notes, read [`SKILL.md`](SKILL.md) and the
-[`references/`](references/) folder.
+For the complete command map and API notes, read [`bizyair-skill/SKILL.md`](bizyair-skill/SKILL.md) and the
+[`references/`](bizyair-skill/references/) folder.
 
 </details>
 

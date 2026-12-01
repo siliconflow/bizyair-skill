@@ -29,7 +29,7 @@ import api
 import common
 from common import (
     EXPLICIT_PROMPT_LABELS, KNOWN_PROMPT_FIELD_NAMES,
-    KNOWN_PROMPT_NODE_MARKERS, PROMPT_EXCLUDE_EN, PROMPT_EXCLUDE_ZH,
+    KNOWN_PROMPT_NODE_MARKERS, PROMPT_EXCLUDE_EN,
     REMOTE_CONTRACT_SOURCE_PRIORITY, REMOTE_EXPOSED_CONTRACT_SOURCES,
     REMOTE_GENERIC_PROMPT_ALIASES, TEXT_INPUT_FIELD_TYPES,
     add_unique_key,
@@ -40,10 +40,7 @@ def is_negative_prompt_key(field_name: str | None, field_label: str | None=None)
     lowered = raw.lower()
     if 'negative' in lowered and 'prompt' in lowered:
         return True
-    # Chinese negative-prompt detection
-    # internal input alias; never displayed
-    chinese_negatives = ('\u53cd\u5411\u63d0\u793a\u8bcd', '\u8d1f\u5411\u63d0\u793a\u8bcd', '\u8d1f\u9762\u63d0\u793a\u8bcd', '\u53cd\u5411', '\u8d1f\u5411')
-    return any(marker in raw for marker in chinese_negatives)
+    return False
 
 def normalize_prompt_label(value: Any) -> str:
     text = str(value or '').strip()
@@ -56,9 +53,7 @@ def has_prompt_excluded_marker(*parts: Any) -> bool:
         return False
     joined = ' '.join(raw_parts)
     lowered = joined.lower()
-    if any((marker in lowered for marker in PROMPT_EXCLUDE_EN)):
-        return True
-    return any((marker in joined for marker in PROMPT_EXCLUDE_ZH))
+    return any((marker in lowered for marker in PROMPT_EXCLUDE_EN))
 
 def is_explicit_prompt_label(label: Any) -> bool:
     normalized = normalize_prompt_label(label)
@@ -136,18 +131,6 @@ REMOTE_LOGICAL_FIELD_ALIASES = {
     'model_name': {'model', 'modelname', 'checkpoint'},
 }
 
-REMOTE_LOGICAL_FIELD_TEXT_MARKERS = {
-    # internal input alias; never displayed
-    'seed': {'\u968f\u673a'},
-    'steps': {'\u6b65\u6570', '\u91c7\u6837\u6b65\u6570'},
-    'duration': {'\u65f6\u957f'},
-    'aspect_ratio': {'\u6bd4\u4f8b', '\u753b\u5e45'},
-    'resolution': {'\u5206\u8fa8\u7387', '\u6e05\u6670\u5ea6', '\u89c4\u683c'},
-    'width': {'\u5bbd\u5ea6'},
-    'height': {'\u9ad8\u5ea6'},
-    'model_name': {'\u6a21\u578b\u6863\u4f4d', '\u6863\u4f4d'},
-}
-
 def is_remote_logical_field(logical_name: str, *values: Any) -> bool:
     logical = str(logical_name or '').strip()
     if not logical:
@@ -156,8 +139,7 @@ def is_remote_logical_field(logical_name: str, *values: Any) -> bool:
     aliases = collect_remote_binding_aliases(*raw_values)
     if aliases & (REMOTE_LOGICAL_FIELD_ALIASES.get(logical) or set()):
         return True
-    markers = REMOTE_LOGICAL_FIELD_TEXT_MARKERS.get(logical) or set()
-    return any((marker in value for marker in markers for value in raw_values))
+    return False
 
 def is_remote_seed_field(*values: Any) -> bool:
     return is_remote_logical_field('seed', *values)
@@ -186,7 +168,7 @@ def is_remote_prompt_input_node(node: dict[str, Any]) -> bool:
     # annotation slots such as title/caption are already excluded.
     normalized_label = normalize_prompt_label(field_label)
     # internal input alias; never displayed (the Chinese token below matches prompt labels)
-    if normalized_label and any((token in normalized_label for token in ('prompt', '\u63d0\u793a\u8bcd'))) and (not is_negative_prompt_key(f'{field_name} {variable_name}', field_label)):
+    if normalized_label and 'prompt' in normalized_label and (not is_negative_prompt_key(f'{field_name} {variable_name}', field_label)):
         return True
     if is_known_prompt_binding_key(field_name) or is_known_prompt_binding_key(variable_name):
         return True
@@ -604,7 +586,7 @@ def should_strip_prompt_default(value: Any) -> bool:
     if not text:
         return False
     # internal input alias; never displayed
-    suspicious_markers = ['example', 'default', 'preset', 'sample', 'template', '\u793a\u4f8b', '\u9ed8\u8ba4', '\u9884\u8bbe', '\u6837\u4f8b', '\u6a21\u677f']
+    suspicious_markers = ['example', 'default', 'preset', 'sample', 'template']
     obvious_prompt_markers = ['masterpiece', 'best quality', 'ultra detailed', 'cinematic', 'poster', 'girl', 'boy', '1girl', '1boy']
     return any((x in text for x in suspicious_markers)) or any((x in text for x in obvious_prompt_markers))
 
@@ -644,12 +626,6 @@ def _split_machine_words(*parts: str) -> list[str]:
     raw = re.sub(r'([a-z0-9])([A-Z])', r'\1 \2', raw)
     tokens = re.split(r'[^A-Za-z0-9]+', raw.lower())
     return [token for token in tokens if token]
-
-def _contains_cjk(text: str) -> bool:
-    # internal input alias; never displayed (Han code-point range used for matching only)
-    return bool(re.search(r'[\u4e00-\u9fff]', text or ''))
-
-
 
 def classify_remote_media_slot(node: dict[str, Any]) -> str | None:
     variable_name = str(node.get('variable_name') or '').lower()
@@ -695,35 +671,29 @@ def humanize_remote_prefill_label(node: dict[str, Any]) -> str:
     tokens = _split_machine_words(field_label, field_name, variable_name)
     if 'negative' in tokens and 'prompt' in tokens:
         return 'Negative prompt (what should not appear)'
-    # Chinese negative-prompt detection
-    # internal input alias; never displayed
-    raw_text = ' '.join([field_label, field_name])
-    if any(marker in raw_text for marker in ('\u53cd\u5411\u63d0\u793a\u8bcd', '\u8d1f\u5411\u63d0\u793a\u8bcd', '\u8d1f\u9762\u63d0\u793a\u8bcd', '\u53cd\u5411', '\u8d1f\u5411')):
-        return 'Negative prompt (what should not appear)'
-    # Chinese tokens in the matchers below are internal input aliases; never displayed
-    if any((token in joined for token in ['prompt', 'text', '\u63cf\u8ff0', '\u6587\u672c', '\u5185\u5bb9'])):
+    if any((token in joined for token in ['prompt', 'text'])):
         return 'Text instruction (tells the model what to do this round)'
     if 'batch_size' in joined:
         return 'Generation count (how many per run)'
-    if any((token in joined for token in ['aspect_ratio', 'aspect-ratio', ' ratio', '\u6bd4\u4f8b', '\u753b\u5e45'])):
+    if any((token in joined for token in ['aspect_ratio', 'aspect-ratio', ' ratio'])):
         return 'Aspect ratio / frame (orientation and composition ratio)'
-    if any((token in joined for token in ['resolution', 'size', '\u89c4\u683c', '\u5206\u8fa8\u7387', '\u6e05\u6670\u5ea6'])):
+    if any((token in joined for token in ['resolution', 'size'])):
         return 'Size / spec (quality or output tier)'
     if 'width' in joined:
         return 'Width (pixels)'
     if 'height' in joined:
         return 'Height (pixels)'
-    if any((token in joined for token in ['duration', '\u65f6\u957f'])):
+    if any((token in joined for token in ['duration'])):
         return 'Duration (seconds)'
-    if 'seed' in joined or '\u968f\u673a' in joined:
+    if 'seed' in joined or 'random' in joined:
         return 'Randomness / Seed (fix it when you want to reproduce)'
-    if any((token in joined for token in ['steps', 'step', '\u91c7\u6837\u6b65\u6570'])):
+    if any((token in joined for token in ['steps', 'step'])):
         return 'Sampling steps (refinement strength)'
     if 'cfg' in joined:
         return 'Prompt strength (how strongly to follow the text)'
     if 'guidance' in tokens and 'scale' in tokens:
         return 'Prompt strength (how strongly to follow the text)'
-    if any((token in joined for token in ['strength', 'denoise', '\u91cd\u7ed8\u5f3a\u5ea6'])):
+    if any((token in joined for token in ['strength', 'denoise'])):
         return 'Redraw strength (how much the source image changes)'
     if 'sampler' in tokens:
         return 'Sampling method (generation strategy)'
@@ -735,13 +705,8 @@ def humanize_remote_prefill_label(node: dict[str, Any]) -> str:
         return 'Random divergence'
     if 'top' in tokens and 'p' in tokens:
         return 'Sampling range (Top P)'
-    if any((token in joined for token in ['model', 'checkpoint', '\u6863\u4f4d'])):
+    if any((token in joined for token in ['model', 'checkpoint'])):
         return 'Model tier'
-    if field_label:
-        if _contains_cjk(field_label):
-            return field_label
-    if field_name and _contains_cjk(field_name):
-        return field_name
     token_labels = {'image': 'image', 'audio': 'audio', 'video': 'video', 'prompt': 'prompt', 'text': 'text', 'seed': 'Seed', 'random': 'random', 'ratio': 'ratio', 'aspect': 'aspect', 'size': 'size', 'resolution': 'resolution', 'width': 'width', 'height': 'height', 'duration': 'duration', 'step': 'steps', 'steps': 'steps', 'cfg': 'prompt strength', 'guidance': 'guidance', 'scale': 'strength', 'strength': 'redraw strength', 'denoise': 'denoise strength', 'model': 'model', 'checkpoint': 'model', 'sampler': 'sampler', 'quality': 'quality', 'weight': 'weight', 'temperature': 'randomness', 'count': 'count', 'batch': 'batch'}
     translated_tokens: list[str] = []
     for token in tokens:

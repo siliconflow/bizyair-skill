@@ -1,4 +1,4 @@
-# 09 · Personal center (my-profile) and membership benefits v1.12.0
+# 09 · Personal center (my-profile) and membership benefits
 
 The personal center is organized as one fixed hierarchy, instead of splitting "works / models / apps / profile" into unrelated commands:
 
@@ -77,7 +77,7 @@ python3 scripts/cli.py my-profile generated --status published
 Personal homepage: https://www.bizyair.ai/userspace/{user_id}
 ```
 
-`my-profile share` reads only the profile and id, and outputs the same shareable URL (measured 200).
+`my-profile share` reads only the profile and id, and outputs the same shareable URL.
 
 `my-profile edit` supports these fields:
 
@@ -99,10 +99,10 @@ python3 scripts/cli.py my-profile edit --nickname "New Nickname" --confirm
 ```
 
 - Request body fields: `nick_name`, `description`, `avatar`, `homepages[{social_icon,social_url}]`; unspecified fields keep their current values and are not accidentally cleared.
-- PUT `/v1/userspace/update_user` returns `code=20000` as measured; after submitting, the profile is fetched again as the result.
+- PUT `/v1/userspace/update_user` returns `code=20000`; after submitting, the profile is fetched again as the result.
 - **Only these four profile fields are changed**. Email, third-party bindings, API Key, membership, top-up and orders remain outside the skill's scope.
 
-## Membership tiers (measured)
+## Membership tiers
 
 | level | Name | Threshold |
 |---|---|---|
@@ -129,7 +129,7 @@ python3 scripts/cli.py my-profile edit --nickname "New Nickname" --confirm
 - The list returns `notifications[]`: `id`, `type`, `title`, `content`, `sender_user_nick_name`, `related_type`, `related_ids`, `created_at`.
 - `unread_count` returns two parallel arrays `types[]` and `counts[]`; the code zips them into `{type,label,count}` and sums them.
 - Type mapping (observed so far): `1` system, `2` follow, `3` comment, `4` post, `101` like, `102` favorite; unknown types show the raw number rather than being guessed.
-- Liking your own work also creates a notification (measured: 3 likes produced 3 entries with type=101).
+- Liking your own work also creates a notification (one like produces one type=101 entry).
 
 ## Not possible / not done
 

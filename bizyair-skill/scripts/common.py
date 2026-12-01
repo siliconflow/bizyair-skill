@@ -191,9 +191,8 @@ SITE_LABEL = 'bizyair.ai'
 
 PROMPT_EXCLUDE_EN = {'title', 'caption', 'subtitle', 'watermark', 'label', 'logo'}  # used only for info/prefill display labeling
 
-PROMPT_EXCLUDE_ZH = {'\u6807\u9898', '\u526f\u6807\u9898', '\u5b57\u5e55', '\u6c34\u5370', '\u6807\u7b7e', '\u6807\u8bed', '\u89d2\u6807', '\u5fbd\u6807'}  # internal input alias; never displayed
 
-EXPLICIT_PROMPT_LABELS = {'prompt', 'text', '\u63d0\u793a\u8bcd', '\u6587\u672c', '\u6b63\u5411\u63d0\u793a\u8bcd', '\u6587\u672c\u63d0\u793a\u8bcd'}  # internal input alias; never displayed
+EXPLICIT_PROMPT_LABELS = {'prompt', 'text', 'positive prompt', 'text prompt'}
 
 TEXT_INPUT_FIELD_TYPES = {'customtext', 'textarea', 'text', 'string'}
 
@@ -211,16 +210,15 @@ def normalized_text(text: Any) -> str:
     return (str(text) if text is not None else '').strip().lower()
 
 
-# internal input alias; never displayed
 DISCOVERY_MARKERS = (
-    '\u6709\u54ea\u4e9b', '\u6709\u4ec0\u4e48', '\u54ea\u4e9b', '\u53ef\u4ee5\u7528', '\u80fd\u7528', '\u53ef\u7528', '\u63a8\u8350', '\u65b9\u6848', '\u670d\u52a1',
-    '\u5de5\u5177', '\u652f\u6301\u54ea\u4e9b', '\u80fd\u505a\u5230', '\u600e\u4e48\u505a', '\u5982\u4f55\u505a', '\u80fd\u4e0d\u80fd', '\u662f\u5426\u53ef\u4ee5',
-    '\u6709\u6ca1\u6709', '\u5bf9\u6bd4', '\u9009\u578b', '\u4e86\u89e3\u4e00\u4e0b', '\u627e\u627e', '\u641c\u4e00\u4e0b',
+    'what can', 'what services', 'what options', 'which services', 'available', 'can it',
+    'can you', 'is there', 'are there', 'recommend', 'compare', 'looking for', 'how to',
+    'what do you have', 'options',
 )
-# internal input alias; never displayed
+
 HARD_EXECUTION_MARKERS = (
-    '\u5f00\u8dd1', '\u76f4\u63a5\u8dd1', '\u786e\u8ba4\u6267\u884c', '\u63d0\u4ea4\u4efb\u52a1', '\u5f00\u59cb\u751f\u6210', '\u751f\u6210\u4e00\u5f20', '\u51fa\u4e00\u5f20',
-    '\u6765\u4e00\u5f20', '\u5e2e\u6211\u751f\u6210', '\u5e2e\u6211\u4fee', '\u5e2e\u6211\u505a', '\u5f00\u59cb\u505a', '\u8dd1\u4e00\u4e0b',
+    'run it', 'go ahead', 'confirm run', 'start generating', 'start the run', 'submit',
+    'generate one', 'make me', 'do it', 'create it',
 )
 
 

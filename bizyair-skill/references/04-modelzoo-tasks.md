@@ -4,16 +4,14 @@ For modelzoo list search, detail queries, price queries, task creation and statu
 
 ## Prerequisites
 
-ModelZoo is the **default entry for vague/short generation needs** (since v1.12.4; capability mapping added in v1.12.5):
+ModelZoo is the default route for vague/short generation needs; the full routing policy lives in `SKILL.md` → “Generation default routing”. This document covers ModelZoo commands only.
 
-1. **Default entry (menu 6 / v6)**: when the user has not named an AI app / workflow / link / ID and only describes short needs such as "retouch, generate an image, make a video, voiceover", first go through `cli.py pick-modelzoo-image` / `pick-modelzoo-video`, translating the need into model words/task types before searching; for audio endpoints use `modelzoo-list --keyword tts`.
-2. **Explicit entry**: the user gave a modelzoo link, explicitly said the endpoint name, or picked a specific endpoint from the menu 6 search results.
-3. **Exception**: only when a community AI app / a specific play / a workflow is explicitly named, or ModelZoo truly lacks the capability, switch to `pick-image` / `pick-video` / `search-workflows`.
+For audio, search endpoints with `modelzoo-list --keyword tts`; for image/video use `pick-modelzoo-image` / `pick-modelzoo-video`. If the user names an endpoint or link, use it explicitly.
 
 Allowed: creating tasks, querying status, querying prices.
 Forbidden: scan-style batch calls, stress testing.
 
-## Capability mapping (v1.12.5)
+## Capability mapping
 
 The ModelZoo list is literal keyword matching, and the user's colloquial wording does not necessarily hit the endpoint name. Check `config/capabilities.json` first:
 
@@ -31,23 +29,22 @@ The ModelZoo list is literal keyword matching, and the user's colloquial wording
 - When a capability hits, the picker returns `fallback_policy=do_not_search_apps`; switch only if the user explicitly wants an app/workflow.
 - Only when background removal must keep the shadow / swap in a new background, switch to `image_edit`.
 
-## Paid confirmation and reruns (v1.12.6)
+## Paid confirmation and reruns
 
 - **One confirmation submits once**: when the user says "start", it authorizes only the current parameters and this one run, not "run until satisfied".
 - **Do not rerun automatically on dissatisfaction**: show the output and the problem first; only after the user explicitly says "rerun / run again / change parameters" may you submit again, and reconfirm the cost.
-- **Check first when the submit result is unknown**: if `run` did not get a request_id, check `credits` for a charge; `status` and `modelzoo-status` require a task ID, so ask the user for it or use the BizyAir task page. Never rerun directly.
+- **Check first when the submit result is unknown**: if `run` did not get a request_id, `credits` cannot prove a task charge (it is a recharge/gift ledger); ask the user for the task ID/link or use the BizyAir task page. `status` and `modelzoo-status` require a task ID. Never rerun directly.
 - `WEBAPP_RETRY_LIMIT=0`: automatic submit retries for apps are disabled; when the response is uncertain, a second task will not be created automatically.
 
-## Inquiry-type needs: ModelZoo first, then ask about expanding (v1.12.7)
+## Inquiry-type response branch
 
-When the user asks "what services are there / can it do this / what options exist", do not execute directly, and do not automatically search across sources:
+The picker exposes a discovery branch for “what services are available / can it do this / what options exist” requests. It does not execute and does not automatically search across sources:
 
 1. `pick-modelzoo-image "<capability word>"` queries ModelZoo first.
 2. The response has `discovery_mode=true`, `followup_sources=["ai_apps","workflows"]`, and `followup_query` is the short phrase with the question removed (e.g. `image style transfer`).
 3. The end of reply_markdown asks "do you want to continue searching AI apps / workflows?"; after the user replies "search apps / search workflows / search both",
    then run `pick-image "<followup_query>" --remote` / `search-workflows "<followup_query>"` separately.
 4. **Do not search automatically before the user agrees**; each source gets at most one round, with no consecutive paging.
-5. Execution-type requests ("do it for me / start the run / generate an image") do not take this branch and still follow ModelZoo-first directly.
 
 ## Standard flow
 
@@ -95,7 +92,7 @@ Key fields: `display_name` / `input_params` / `outputs_example`
 
 Note: modelzoo's `field_options` is already a dict (not a JSON string) and needs no extra parsing.
 
-### Parameter validation and defaults (v1.4)
+### Parameter validation and defaults
 
 `modelzoo-run` / fixed-model execution / batch preflight all validate against the remote schema before submitting:
 
@@ -180,7 +177,7 @@ Rules:
 - `--video` maps to `field_type=videos` fields
 - If both `--image` and `--param image_urls=...` are passed, `--image` wins
 - Multiple images are supported: `--image a.jpg --image b.jpg`
-- **Images go through base64 directly by default** (measured in v1.11): local images ≤1.5 MB are converted to `data:image/<mime>;base64,...` and put straight into `image_urls`, with no OSS round trip; larger images fall back to OSS automatically
+- **Images go through base64 directly by default**: local images ≤1.5 MB are converted to `data:image/<mime>;base64,...` and put straight into `image_urls`, with no OSS round trip; larger images fall back to OSS automatically
 - `--image-mode auto|base64|oss` forces the mode (`auto` is the default)
 - Audio/video always go through OSS upload to get a real HTTP URL
 - Prerequisite: you must hit the `/v1/modelzoo/tasks/openapi/` path; non-openapi paths report `value must be an absolute URL`
@@ -210,7 +207,7 @@ Returns `data.status`: Running / Success / Failed
 
 All four fields coexist; only the one matching the type is a non-empty array.
 
-### Writing outputs to disk (v1.4+)
+### Writing outputs to disk
 
 After a task succeeds the script downloads images/videos/audio automatically and writes text outputs as `.txt`:
 
@@ -220,8 +217,8 @@ After a task succeeds the script downloads images/videos/audio automatically and
   the skill directory, outputs also fall back to `outputs` under the state directory and are never written back into the skill install directory.
 - Batch tasks default to `<output_root>/batch_runs/<batch>/task-XX-output/`; batch status / logs are in
   `<runtime>/batch_runs/<batch>/`; neither writes to the skill install directory.
-- The directory gets a `run.json` containing `request_id` / `outputs` / `saved_files` /
-  `download_errors` / the actually submitted `params` / `manifest_path`.
+- The output gets a manifest containing `request_id` / `outputs` / `saved_files` /
+  `download_errors` / the actually submitted `params` / `manifest_path`: `run.json` in a directory output, `<file>.run.json` beside a file output.
 - Downloads are idempotent GETs: transport layer reset / timeout / 5xx are retried at most 3 times; 4xx fails immediately.
 - A download that still fails after retries does not turn a successful task into a failure: the task remains `Success`, the failing
   items are recorded in `download_errors`, and the original URLs remain in `outputs`.
@@ -232,20 +229,18 @@ After a task succeeds the script downloads images/videos/audio automatically and
 - `data.status = "Failed"`, `data.message` contains the reason
 - `data.outputs = {}` (empty dict, not null)
 - "Third-party api response error" → upstream fault, retryable
-   - Measured observation (2026-11-03, not a conclusion): `minimax-h3-channel/reference-to-video` reported this error twice
-     in a row (only the prompt length changed, 1798/1318); switching to `minimax-h3-official/...` (768P 9:16 7s)
-     succeeded once. **It may have been a transient/one-sided fault of that channel at the time**; when it happens, prefer switching to `-official` and retrying.
-   - Failed tasks **are not charged** (balance unchanged after three failures, while the successful official run was charged $0.70),
-     so retrying on another endpoint costs nothing; feel free to switch.
+   - A failed task may not be charged, but switching endpoints or retrying creates a **new generation request** and can be
+     charged. The only safe rule is: show the failure, explain the possible alternative, and ask for a fresh confirmation
+     before submitting another run. Do not switch or retry automatically.
 
-### Multi-image reference submission must explicitly use OSS (measured in v1.13)
+### Multi-image reference submission must explicitly use OSS
 
 - `--image-mode` defaults to `auto`: **images ≤1.5MB are converted to `data:image/png;base64,...`**,
   and only those above the threshold go to OSS. See `api.media_input_value()`.
 - **H3-style multi-reference-image (`ref_images`) tasks cannot use the default auto**: base64 inputs make the workflow's
   `LoadImage` node report `av.error.InvalidDataError [Errno 1094995529] Invalid data
   found when processing input`, and the task fails right at the node level.
-- Measured comparison (2026-11-03, same endpoint, same set of images, the only variable being mode):
+- Comparison (same endpoint, same images, only the image mode changes):
 
   | Submission | Result |
   |---|---|
@@ -268,7 +263,7 @@ The client must do type pre-validation, and on a 500 with an empty body prompt "
 
 ## Call records (currently unavailable on BizyAir)
 
-BizyAir's `https://meta.bizyair.ai/v1/modelzoo/mycalls` (GET / POST) **was measured returning 404**,
+BizyAir's `https://meta.bizyair.ai/v1/modelzoo/mycalls` (GET / POST) **returns 404**,
 and single-record detail is also unavailable, so this edition has no call-records subcommand.
 
 To see the actual consumption of a task, use:

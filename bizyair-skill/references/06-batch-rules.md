@@ -13,8 +13,8 @@ Use this document when the user says "multiple tasks / handle them separately / 
 5. **Over-limit needs confirmation**: when the configured limits are exceeded, the user must confirm first
 6. **Cards must carry actual values**: the parameter card from `batch-prefill` / `batch-run` shows the actual value of each field (including remote defaults), not just the field names
 7. **Parameter pre-check before submission**: `batch-run --confirm-run` first schema-validates every ModelZoo task (fixed route or arbitrary endpoint); unknown parameters, invalid combos, missing prompts etc. exit with code 2 immediately, and **no child process is started**
-8. **Results are written per task**: each task's output directory contains `run.json`; the batch state file is backfilled with `saved_files` / `run_manifest` / `request_id`
-9. **Validate the manifest even on exit code 0**: when the child process exits successfully but `run.json` is missing, empty, not an object or has broken JSON, the task must be `failed`, with `failure_reason` (`run_manifest_missing` / `run_manifest_invalid`) and `manifest_error` written
+8. **Results are written per task**: a task directory contains `run.json`; a file output gets a sidecar `<file>.run.json`, so tasks sharing a directory do not overwrite each other's manifest. The batch state file is backfilled with `saved_files` / `run_manifest` / `request_id`
+9. **Validate the manifest even on exit code 0**: when the child process exits successfully but its manifest is missing, empty, not an object or has broken JSON, the task must be `failed`, with `failure_reason` (`run_manifest_missing` / `run_manifest_invalid`) and `manifest_error` written
 10. **Crashes must converge**: batch directories are created with `mkdir(exist_ok=False)`; a same-second collision gets a random suffix appended automatically; `batch-status.json` is written atomically with a lock + temporary file + `fsync` + `os.replace()`. An independent watchdog monitors worker heartbeats; after a worker is SIGKILLed or its heartbeat times out, scheduler / queued / running tasks are marked `failed`
 11. **Invalid concurrency fails structurally**: `--batch-concurrency 0` or a non-integer outputs `BATCH_CONCURRENCY_INVALID` and exits 2, without a Python traceback
 12. **Per-task output is bounded**: if a task's explicit `output` resolves inside the skill install directory or the runtime batch directory, the command outputs `BATCH_OUTPUT_PATH_FORBIDDEN` and exits 2, and **no child process starts**; ordinary workspace paths (including relative paths, Chinese characters, spaces) are allowed as usual
@@ -93,7 +93,7 @@ Higher hard system limits are enforced inside the scripts and are not exposed as
   - `<output_root>` defaults to `bizyair-outputs/` in the current workspace; `BIZYAIR_OUTPUT_DIR` can override it.
   - Can be overridden per task with the `output` field; but if it resolves inside the skill install directory or the runtime batch directory it is rejected (`BATCH_OUTPUT_PATH_FORBIDDEN`, exit 2).
 - Per task: `task-XX.log` + `task-XX-output/`
-- `task-XX-output/run.json`: `request_id`, `outputs`, `saved_files`, `download_errors`, `params`, `manifest_path`
+- `task-XX-output/run.json` (or a sidecar `<file>.run.json` for a file output): `request_id`, `outputs`, `saved_files`, `download_errors`, `params`, `manifest_path`
 - `batch-status.json`: after each task finishes it is backfilled with `saved_files`, `run_manifest`, `request_id`
   - `scheduler_status`: `queued` / `running` / `completed` / `failed`
   - Worker SIGKILLed or heartbeat timeout: `scheduler_status=failed`, `watchdog_status=failed`, `worker_error` explains why; queued and running tasks are marked `failed`

@@ -1,4 +1,4 @@
-# 11 · Reposting models from external sites (model-repost, v1.10.2)
+# 11 · Reposting models from external sites (model-repost)
 
 Move models from Civitai / HuggingFace / ModelScope to BizyAir. **This is done by the official `bizyair-community` CLI**;
 this skill only normalizes parameters, applies the confirmation gate, invokes it and reshapes the output — signature, OSS, metadata and cover generation are all maintained by the official tool.
@@ -56,7 +56,7 @@ python3 scripts/cli.py model-repost \
 | `--confirm-publish` | second confirmation; without it only the parameter card is printed and the exit code is 3 |
 | `--reply-format` / `--api-key` | same as other commands |
 
-## Official CLI behavior (measured / confirmed from docs)
+## Official CLI behavior
 
 - **URL shapes**
   - Civitai: `https://civitai.com/models/{id}/{slug}[?modelVersionId={vid}]`

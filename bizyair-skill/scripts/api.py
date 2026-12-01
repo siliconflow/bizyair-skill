@@ -1064,7 +1064,46 @@ def download_outputs(outputs: list[dict[str, Any]], output_path: str | None) -> 
         saved_paths.append(download_file(object_url, target_path, preferred_ext=item.get('output_ext')))
     return saved_paths
 
-def write_run_manifest(output_path: str | None, *, request_id: str | None, outputs: list[dict[str, Any]], saved_files: list[str], slug: str | None=None, prompt: str | None=None, params: dict[str, Any] | None=None) -> dict[str, Any]:
+def download_outputs_safe(outputs: list[dict[str, Any]], output_path: str | None) -> tuple[list[dict[str, Any]], list[str], list[dict[str, Any]]]:
+    """Download each output independently; return successful outputs, paths and per-item errors.
+
+    A successful task can have failed downloads. The task stays successful, the manifest
+    records download_errors, and the caller must not turn it into a failed run.
+    """
+    saved_outputs: list[dict[str, Any]] = []
+    saved_paths: list[str] = []
+    download_errors: list[dict[str, Any]] = []
+    total = len(outputs)
+    for (index, item) in enumerate(outputs, start=1):
+        object_url = item.get('object_url')
+        if not object_url:
+            download_errors.append({'index': index, 'url': None, 'error': 'missing object_url'})
+            continue
+        try:
+            target_path = resolve_indexed_output_path(output_path, index=index, total=total, preferred_ext=item.get('output_ext'))
+            saved_paths.append(download_file(object_url, target_path, preferred_ext=item.get('output_ext')))
+            saved_outputs.append(item)
+        except Exception as exc:
+            download_errors.append({'index': index, 'url': object_url, 'error': str(exc)})
+    return saved_outputs, saved_paths, download_errors
+
+def run_manifest_file(output_path: str | None, run_dir: str | Path) -> Path:
+    """Path for the per-task run.json.
+
+    A file output (suffix path) gets a sidecar ``<file>.run.json`` so two tasks writing
+    different files into the same directory cannot overwrite one shared run.json.
+    Directory/no-output tasks keep ``<dir>/run.json``.
+    """
+    raw = str(output_path).strip() if output_path else ''
+    if raw:
+        candidate = Path(raw).expanduser().resolve()
+        if candidate.is_dir():
+            return (candidate / 'run.json').resolve()
+        if candidate.suffix:
+            return candidate.with_name(candidate.name + '.run.json')
+    return (Path(run_dir) / 'run.json').resolve()
+
+def write_run_manifest(output_path: str | None, *, request_id: str | None, outputs: list[dict[str, Any]], saved_files: list[str], download_errors: list[dict[str, Any]] | None=None, slug: str | None=None, prompt: str | None=None, params: dict[str, Any] | None=None) -> dict[str, Any]:
     """Write run.json for AI app tasks (fixed-model tasks use modelzoo.save_task_outputs).
 
     Batch workers require this manifest after a successful child exit; without it an
@@ -1075,7 +1114,12 @@ def write_run_manifest(output_path: str | None, *, request_id: str | None, outpu
     raw_output = str(output_path).strip() if output_path else ''
     if raw_output:
         candidate = Path(raw_output).expanduser().resolve()
-        run_dir = candidate.parent if candidate.suffix else candidate
+        if candidate.is_dir():
+            run_dir = candidate
+        elif candidate.suffix:
+            run_dir = candidate.parent
+        else:
+            run_dir = candidate
     elif saved_files:
         run_dir = Path(saved_files[0]).expanduser().resolve().parent
     else:
@@ -1090,11 +1134,11 @@ def write_run_manifest(output_path: str | None, *, request_id: str | None, outpu
         'output_path': str(run_dir),
         'outputs': outputs or [],
         'saved_files': saved_files or [],
-        'download_errors': [],
+        'download_errors': download_errors or [],
         'prompt': prompt,
         'params': params or {},
     }
-    manifest_path = run_dir / 'run.json'
+    manifest_path = run_manifest_file(output_path, run_dir)
     manifest['manifest_path'] = str(manifest_path.resolve())
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     return manifest

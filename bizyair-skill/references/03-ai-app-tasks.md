@@ -2,11 +2,11 @@
 
 For parameter preparation, task creation, status queries and result retrieval for AI apps.
 
-## Paid confirmation and reruns (v1.12.6)
+## Paid confirmation and reruns
 
 - **One confirmation submits once**: when the user says "start", it authorizes only the current parameters and this one run, not "run until satisfied".
 - **Do not rerun automatically on dissatisfaction**: show the output and the problem first; only after the user explicitly says "rerun / run again / change parameters" may you submit again, and reconfirm the cost.
-- **Check first when the submit result is unknown**: if no request_id was obtained, check `credits` for a charge (and `batch-status` for a batch); `status` needs a task ID, so ask the user for it or use the BizyAir task page. Never rerun directly. `run` has automatic submit retries disabled (`WEBAPP_RETRY_LIMIT=0`).
+- **Check first when the submit result is unknown**: if no request_id was obtained, `credits` cannot prove a task charge (it is a recharge/gift ledger); ask the user for the task ID/link or use the BizyAir task page, and use `batch-status` for a batch. `status` needs a task ID. Never rerun directly. `run` has automatic submit retries disabled (`WEBAPP_RETRY_LIMIT=0`).
 
 ## Standard flow
 
@@ -19,41 +19,19 @@ For parameter preparation, task creation, status queries and result retrieval fo
 
 ## Key rules
 
-### web_app_id source
+### App / model ID rules
 
-- `/v1/webapp/{id}/detail` expects the `web_app_id` / version ID (e.g. 47362 or 57978), **not** the model asset `bizy_model_id`.
-- The returned `data.id` is the `web_app_id`; create must use `data.id`.
-- If you only have the asset ID, first resolve `versions[0].id` from the community/official list, then call the webapp endpoint with that version ID.
-
-### Two ID namespaces (fixed in v1.10.1)
-
-| ID | Example | Where it works |
+| ID | Meaning | Used for |
 |---|---|---|
-| `bizy_model_id` | 56818 | Community list object ID; `/v1/webapp/{id}/detail` **does not recognize it** |
-| `web_app_id` / `version_id` | 57978 | `/v1/webapp/{id}/detail`, `/v1/bizy_models/versions/{id}`, web `/community/app/{id}` |
+| `bizy_model_id` | Model/application **asset ID** in the community list (e.g. 56818) | model hub, asset lists, display only |
+| `web_app_id` / `version_id` | Execution **version ID** (e.g. 57978) | `/v1/webapp/{id}/detail`, run/prefill, `/community/app/{id}` |
+| `resources_used.webapp.ref_bizy_model_id` | another app referenced by a Workflow | reference lookup only, not this object's ID |
 
-- Querying webapp detail with `bizy_model_id` returns data without `id`, so the old logic judged `missing_webapp_mapping`
-- Now `resolve_remote_execution_target` retries automatically with the already-resolved version ID, and `preflight` also
-  recovers `versions[0].id` from the community/official list when `/v1/bizy_models/{id}/detail` returns 400 (code 20015)
-- When a web URL is available, prefer the version ID in the URL; it saves one list lookup (about 7 seconds saved)
-
-### Numeric ID collisions (v1.12.2)
-
-The same number can be both an app version ID and a model hub asset ID. Measured on `56747`:
-
-- `/v1/webapp/56747/detail` → app "Replace White Background - QWen Image Edit 2511"
-- `/v1/bizy_models/56747/detail` → LoRA `minimax_h3_flf2v_lora_v1.safetensors`
-- Both endpoints return 200; the old logic took model detail first, so `info` resolved the app as a LoRA.
-
-Now `info` / `prefill` / `run` prefer resolving numeric IDs as webapp app versions; to look up the model hub object use
-`cli.py model-detail 56747`. `pick-image`'s `id` shares its source with `page_url` (the version ID for apps); the
-model hub asset ID is in `bizy_model_id` / `asset_id`; run/prefill use `id` or `page_url`.
-
-### Single source of truth for IDs (v1.12.3)
-
-- The app main ID on the `prefill` card is the execution version ID; when the input is an asset ID it is marked separately as "input ID".
-- `info`'s top-level `page_object_id` / `execution_object_id` are both the app version ID, while `resolved_object_id` keeps the input ID for traceability.
-- `download-workflow` likewise prefers resolving as a webapp app; the exported `page_url` uses the version ID.
+- `/v1/webapp/{id}/detail` expects the version ID. If you only have the asset ID, resolve `versions[0].id` from the community/official list first.
+- The returned `data.id` is the `web_app_id`; task creation uses `data.id`.
+- The same number can exist as both an app version ID and a model-hub asset ID (e.g. `56747`). `info` / `prefill` / `run` resolve numeric IDs as webapp app versions by default; use `cli.py model-detail 56747` for the model asset.
+- `pick-image` exposes the execution version as `id` / `page_url`; the asset ID is `bizy_model_id` / `asset_id`. Use `id` or `page_url` for run/prefill, not `bizy_model_id`.
+- `prefill` shows the execution version ID; when the input was an asset ID it is marked separately as “input ID”. `info` exposes `page_object_id` / `execution_object_id`; `download-workflow` uses the version ID in the exported `page_url`.
 
 ### input_nodes → input_values
 
@@ -185,7 +163,7 @@ For English-model scenarios: the agent writes the user's Chinese into a natural 
 
 REQUEST_ID / TASK_ID / STATUS / raw JSON are not proactively shown to the user unless the user explicitly wants troubleshooting.
 
-## Resume checks (v1.11)
+## Resume checks
 
 ```bash
 python3 scripts/cli.py status <request_id>                        # check once

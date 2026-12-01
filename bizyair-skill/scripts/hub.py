@@ -84,9 +84,8 @@ def normalize_split(value: Any) -> list[str]:
 
 def list_models(keyword: str | None=None, *, source: str='community', model_types: Any=None, base_models: Any=None, sort: str | None=None, page: int=1, page_size: int=20) -> dict[str, Any]:
     """Listing uses public requests: the model list itself needs no auth, and an invalid key may cause a 401."""
-    # Verified in v1.12.3: `/v1/bizy_models/community?mode=official` is ignored by the server
-    # and still returns all community models; filtering to official must use
-    # `/v1/bizy_models/official` (currently only 1 public object).
+    # `/v1/bizy_models/community?mode=official` is ignored by the server and still returns
+    # all community models; filtering to official must use `/v1/bizy_models/official`.
     url = OFFICIAL_URL if common.normalized_text(source) == 'official' else COMMUNITY_URL
     params: list[tuple[str, Any]] = [
         ('current', max(1, int(page))),

@@ -439,20 +439,23 @@ def cmd_run(args: argparse.Namespace):
                 if not outputs:
                     print(json.dumps({'error': 'NO_OUTPUTS', 'detail': outputs_resp}, ensure_ascii=False), file=sys.stderr)
                     sys.exit(1)
-                saved_paths = api.download_outputs(outputs, args.output)
+                saved_outputs, saved_paths, download_errors = api.download_outputs_safe(outputs, args.output)
                 try:
                     api.write_run_manifest(
                         args.output,
                         request_id=request_id,
                         outputs=outputs,
                         saved_files=saved_paths,
+                        download_errors=download_errors,
                         slug=raw_app,
                         prompt=args.prompt,
                     )
                 except Exception as exc:
                     print(json.dumps({'error': 'RUN_MANIFEST_WRITE_FAILED', 'message': str(exc), 'output': args.output, 'request_id': request_id}, ensure_ascii=False), file=sys.stderr)
                     sys.exit(1)
-                api.emit_downloaded_outputs(outputs, saved_paths)
+                api.emit_downloaded_outputs(saved_outputs, saved_paths)
+                if download_errors:
+                    print(json.dumps({'warning': 'DOWNLOAD_ERRORS', 'request_id': request_id, 'download_errors': download_errors, 'message': 'The task succeeded; some outputs could not be downloaded. They are recorded in run.json and the original URLs remain available.'}, ensure_ascii=False), file=sys.stderr)
                 return
             if task_id:
                 print(f'TASK_ID:{task_id}')

@@ -556,7 +556,10 @@ def save_task_outputs(
     raw_output = str(output_path).strip() if output_path else ""
     if raw_output:
         candidate = Path(raw_output).expanduser().resolve()
-        if candidate.suffix:
+        if candidate.is_dir():
+            run_dir = candidate
+            download_base = str(candidate)
+        elif candidate.suffix:
             run_dir = candidate.parent
             download_base = str(candidate)
         else:
@@ -588,8 +591,9 @@ def save_task_outputs(
                 "error": str(exc),
             })
 
+    text_prefix = f"{Path(raw_output).stem}-text" if raw_output and Path(raw_output).suffix and not Path(raw_output).is_dir() else 'text'
     for index, text in enumerate(((outputs or {}).get("texts") or []), start=1):
-        text_path = run_dir / f"text-{index:02d}.txt"
+        text_path = run_dir / f"{text_prefix}-{index:02d}.txt"
         try:
             text_path.write_text(str(text), encoding="utf-8")
             saved_files.append(str(text_path.resolve()))
@@ -613,7 +617,7 @@ def save_task_outputs(
         "prompt": prompt,
         "params": params or {},
     }
-    manifest_path = run_dir / "run.json"
+    manifest_path = api.run_manifest_file(output_path, run_dir)
     manifest["manifest_path"] = str(manifest_path.resolve())
     try:
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

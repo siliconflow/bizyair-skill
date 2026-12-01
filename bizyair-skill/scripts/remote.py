@@ -431,15 +431,15 @@ def summarize_remote_confirmation_fields(summary: dict[str, Any]) -> list[str]:
             raw_fields.append(logical_name)
     joined = '\n'.join(raw_fields).lower()
     # Chinese tokens in the matchers below are internal input aliases; never displayed
-    if any((x in joined for x in ['ratio', 'aspect', '\u6bd4\u4f8b', '\u753b\u5e45'])):
+    if any((x in joined for x in ['ratio', 'aspect'])):
         add('Aspect ratio / frame')
-    if any((x in joined for x in ['size', 'resolution', 'width', 'height', '\u5c3a\u5bf8', '\u5206\u8fa8\u7387', '\u89c4\u683c'])):
+    if any((x in joined for x in ['size', 'resolution', 'width', 'height'])):
         add('Size / spec')
-    if any((x in joined for x in ['duration', '\u65f6\u957f', '\u79d2'])):
+    if any((x in joined for x in ['duration'])):
         add('Duration')
-    if any((x in joined for x in ['seed', '\u968f\u673a'])):
+    if any((x in joined for x in ['seed'])):
         add('Randomness / Seed')
-    if any((x in joined for x in ['model', 'checkpoint', '\u6863\u4f4d'])):
+    if any((x in joined for x in ['model', 'checkpoint'])):
         add('Model tier')
     return labels
 
@@ -492,7 +492,7 @@ def choose_remote_field_display_label(field: dict[str, Any], *, prefer_field_lab
     if prefer_field_label and field_label:
         return _humanize_remote_field_label(field_label)
     # internal input alias; never displayed (legacy Chinese generic label produced by older callers)
-    generic_display_prefixes = ('Other controllable parameters', '\u5176\u4ed6\u53ef\u63a7\u53c2\u6570')
+    generic_display_prefixes = ('Other controllable parameters',)
     if display_name and (not display_name.startswith(generic_display_prefixes)):
         return display_name
     if field_label:

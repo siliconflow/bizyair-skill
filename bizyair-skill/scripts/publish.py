@@ -457,7 +457,7 @@ def cmd_model_publish(rest: list[str]) -> None:
             exists = api.model_exists(api_key, str(options['name']).strip(), str(options['type']).strip())
         except Exception:
             exists = False
-        card = _plan_card(options, versions, note='--dry-run: local validation and signature computation only; nothing is uploaded and no model is created.')
+        card = _plan_card(options, versions, note='--dry-run: local validation, signature computation and two read-only platform checks (base-model dictionary + duplicate name); no files are uploaded and no model is created.')
         card['dry_run'] = True
         card['name_exists'] = exists
         if warning:

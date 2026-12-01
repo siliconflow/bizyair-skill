@@ -13,7 +13,7 @@ export TOKEN="<api-key>"
 
 Auth headers: `Authorization: Bearer ${TOKEN}` + `lang: en` + `User-Agent: Mozilla/5.0` (required by Cloudflare)
 
-### Language and host overrides (v1.11)
+### Language and host overrides
 
 `lang` defaults to **en** (BizyAir); to temporarily switch to Chinese or another language, use the environment variable `BIZYAIR_LANG=zh`, or write this in `config.json`:
 
@@ -48,15 +48,15 @@ The skill install directory is read-only; runtime state and outputs are not writ
 
 When `BIZYAIR_HOME` is set, outputs go to `$BIZYAIR_HOME/outputs` by default.
 
-## Resume commands (v1.11)
+## Resume commands
 
 | Command | Purpose |
 |---|---|
 | `cli.py status <request_id>` | Check webapp task status once (no polling, no billing) |
 | `cli.py outputs <request_id> [-o dir]` | Fetch webapp task outputs; downloads when `-o` is given |
 | `cli.py upload <local file>` | Upload any local file → OSS URL (for assembling your own payload) |
-| `cli.py modelzoo-md [--save]` | Export the full ModelZoo catalog (235 entries as currently measured; the count varies with the platform) |
-| `cli.py app-md [--save]` | Export the full community AI app catalog (215 entries as currently measured; the count varies with the platform) |
+| `cli.py modelzoo-md [--save]` | Export the full ModelZoo catalog (the count varies with the platform) |
+| `cli.py app-md [--save]` | Export the full community AI app catalog (the count varies with the platform) |
 
 ## Pagination
 

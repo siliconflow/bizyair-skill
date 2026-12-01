@@ -53,7 +53,7 @@ as "—" in the summary and no longer as `None`. JSON fields fall into two group
 ## Call records (currently unavailable on BizyAir)
 
 The `POST /x/v1/modelzoo/mycalls` in the upstream docs is a path that does not apply to BizyAir. BizyAir's corresponding endpoint
-`https://meta.bizyair.ai/v1/modelzoo/mycalls` (GET / POST) **was measured returning 404**, and single-record detail is equally
+`https://meta.bizyair.ai/v1/modelzoo/mycalls` (GET / POST) **returns 404**, and single-record detail is equally
 unavailable. Therefore this edition has **no** call-records subcommand, and will not pretend it can query them.
 
 To check historical consumption, use the task status command per `request_id`:

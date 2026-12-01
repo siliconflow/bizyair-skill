@@ -2,10 +2,7 @@
 
 For keyword search of AI apps / workflows, detail queries of known objects, fixed menu routing, and the ModelZoo search entry.
 
-> **v1.12.4 default routing / v1.12.5 capability mapping: vague/short generation needs go to ModelZoo first; do not search AI apps first.**
-> Background removal/cutout is first normalized to `background_removal`, with the dedicated `background-remover` preferred;
-> `pick-image` / `pick-video` are the exception channel, used only when the user explicitly names an app/play/workflow, or gives an app link/ID.
-> App search is literal matching, slow and may find nothing; ModelZoo's common image/video/audio capabilities are more direct.
+> Routing policy (ModelZoo-first, AI-app exception, vague/short needs) lives in `SKILL.md` → “Generation default routing”. This document covers search and known-object mechanics only.
 
 ## International-site search capabilities
 
@@ -48,7 +45,7 @@ They are different objects on the platform, and their search entries differ:
 > When the user explicitly wants a "workflow", do not use `pick-image` / `pick-video` to return a pile of AI apps;
 > only when the user wants "a play I can fill in parameters and run" should you use AI app search.
 
-## AI app search (exception channel, v1.12.4; even less used after v1.12.5 capability mapping)
+## AI app search (exception channel)
 
 ```bash
 python3 scripts/cli.py pick-image "<keyword>" --remote
@@ -75,7 +72,7 @@ Search is **literal matching**, not "descriptive semantic search". For example:
 - `retouch` and `cyberpunk` searched directly may return 0 rows and need expansion first.
 - On 0 rows, first change/split the word or add English synonyms, then consider ModelZoo or curated models; do not jump to the conclusion "BizyAir does not support search".
 
-## Workflow-specific search (v1.8.1+)
+## Workflow-specific search
 
 ```bash
 python3 scripts/cli.py search-workflows "qwen image 2.1 anime"
@@ -114,7 +111,7 @@ Internally routed by type:
 - **comfy-ui link** → reports that direct running is not supported and guides to the corresponding AI app link
 - Unrecognized input → explicit error and exit code 2
 
-## Workflow export (v1.8.1+)
+## Workflow export
 
 Read-only export of public Workflow / AI app source workflows; creates no task and costs nothing.
 
@@ -162,16 +159,9 @@ Routing rules:
 - 6 (images) / v6 (video): ModelZoo search entry (see 04)
 - 7 (images) / v7 (video): AI app keyword search; an existing link / ID can also be used for direct access
 
-## When the user gives only a vague description (v1.12.4 ModelZoo-first / v1.12.5 capability mapping)
+## Vague / short needs
 
-For example "retouch this for me", "make a video", "change the background of this image":
-
-1. **First decide whether an app is named**: only if "AI app / community app / some app / Workflow / workflow / play" appears, or an app link/ID is given, go to AI app search.
-2. **No app named → go to ModelZoo first**: translate the need into model words/task types (e.g. `qwen image edit`, `image-to-image`, `image-to-video`, `lip-sync`, `tts`), and search with `pick-modelzoo-image` / `pick-modelzoo-video`; for audio endpoints use `modelzoo-list --keyword tts`.
-3. If an endpoint exists, `modelzoo-detail` + `modelzoo-price` + parameter card; after the user confirms, `modelzoo-run`.
-4. Explicitly want an app/play → `pick-image` / `pick-video` for **one round**; explicitly want a workflow → `search-workflows` for one round, without mixing apps.
-5. If app search returns 0 or clearly misses the mark, change the word or ask the user for a link; do not scan multiple rounds, and do not invent candidates.
-6. Only when ModelZoo truly lacks the capability (multi-step, special nodes, a specific app play) fall back to app search.
+Routing (ModelZoo-first, AI-app exception, inquiry branch) lives in `SKILL.md` → “Generation default routing”. This document covers search mechanics: translate the need into ModelZoo model words/task types and use `pick-modelzoo-image` / `pick-modelzoo-video`; explicit app links/IDs can go directly through `pick-image` / `pick-video`.
 
 ## ModelZoo search
 

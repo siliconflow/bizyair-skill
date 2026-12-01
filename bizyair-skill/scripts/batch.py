@@ -204,17 +204,20 @@ def fail_invalid_params(exc, *, task_index: int | None = None, endpoint: str | N
     sys.exit(2)
 
 def resolve_task_run_manifest_path(output_path: str | None) -> Path | None:
-    """Locate the run.json the subprocess should write; --output may be a directory or a file basename."""
+    """Locate the per-task run.json; --output may be a directory or a file basename.
+
+    Directory outputs use ``<dir>/run.json``. File outputs use the sidecar
+    ``<file>.run.json`` so tasks writing different files into the same directory cannot
+    overwrite or read each other's manifest.
+    """
     if not output_path:
         return None
     candidate = Path(output_path)
-    # A single task's --output may be a directory or a file basename; try both, so a
-    # directory name containing a dot does not make the run.json lookup miss into the parent directory.
-    candidates = [candidate / 'run.json', candidate.parent / 'run.json']
-    for manifest_path in candidates:
-        if manifest_path.exists():
-            return manifest_path
-    return None
+    if candidate.is_dir() or not candidate.suffix:
+        manifest_path = candidate / 'run.json'
+        return manifest_path if manifest_path.exists() else None
+    sidecar = candidate.with_name(candidate.name + '.run.json')
+    return sidecar if sidecar.exists() else None
 
 
 def inspect_task_run_manifest(output_path: str | None) -> tuple[dict | None, str | None, str | None]:
@@ -372,9 +375,34 @@ def _watchdog_env_float(name: str, default: float) -> float:
     return value if value >= 0 else default
 
 
+def _windows_pid_is_alive(pid: int) -> bool:
+    """Windows check via OpenProcess/GetExitCodeProcess.
+
+    On Windows os.kill(pid, 0) does not probe liveness: Python maps non-console signals
+    to TerminateProcess, so calling it would kill the worker it is supposed to check.
+    """
+    import ctypes
+    from ctypes import wintypes
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    STILL_ACTIVE = 259
+    kernel32 = ctypes.windll.kernel32
+    handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+    if not handle:
+        return False
+    try:
+        code = wintypes.DWORD()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return False
+        return code.value == STILL_ACTIVE
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 def pid_is_alive(pid: int | None) -> bool:
     if not isinstance(pid, int) or pid <= 0:
         return False
+    if os.name == 'nt':
+        return _windows_pid_is_alive(pid)
     try:
         os.kill(pid, 0)
         return True
