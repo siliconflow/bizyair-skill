@@ -36,7 +36,7 @@ International-site wallet fields are counted in **credits**. The current convers
 Current available balance $19.265 (19,265 credits; top-up —, gifted 19,265 credits)
 ```
 
-Returns: `charge_balance_amount` + `gift_balance_amount` + `total_balance_amount`
+Returns: `recharge_balance` / `recharge_balance_amount` (charge balance), `gift_balance` / `gift_balance_amount`, and `total_balance` / `total_balance_amount`. Legacy payloads may use `charge_balance*` instead of `recharge_balance*`.
 (all credits values).
 
 BizyAir may currently return only `gift_balance`, with `charge_balance` missing. Missing fields are shown
@@ -44,7 +44,7 @@ as "—" in the summary and no longer as `None`. JSON fields fall into two group
 
 | Field | Meaning |
 |---|---|
-| `charge_balance_amount` / `gift_balance_amount` / `total_balance_amount` | credits values, compatibility fields |
+| `recharge_balance*` / `charge_balance*` / `gift_balance*` / `total_balance*` | credits values; `recharge_balance*` is the current charge-balance field, `charge_balance*` is the compatibility name |
 | `charge_display` / `gift_display` / `total_display` | credits value or "—", for legacy callers |
 | `charge_text` / `gift_text` / `total_text` | directly displayable, e.g. `$19.265 (19,265 credits)` |
 | `charge_usd` / `gift_usd` / `total_usd` | USD amount, e.g. `$19.265` |

@@ -367,6 +367,8 @@ def _upload_one(api_key: str, item: dict[str, Any], model_type: str, index: int,
             checkpoint_name=signature['sign'],
         )
         upload_progress.done()
+        # A resumed session may use a different object_key than this request's new token.
+        object_key = str(info.get('object_key') or object_key)
         if info.get('resumed_parts'):
             print(f'[{index}/{total}] Resumed {info["resumed_parts"]} parts (of {info.get("total_parts")})', file=sys.stderr)
         if info.get('restarted'):

@@ -95,6 +95,8 @@ def _supplied_media_types(args) -> set[str]:
     supplied: set[str] = set()
     if getattr(args, 'image', None):
         supplied.add('images')
+    if getattr(args, 'image_url', None):
+        supplied.add('images')
     if getattr(args, 'audio', None):
         supplied.add('audios')
     if getattr(args, 'video', None):
@@ -308,6 +310,7 @@ def main():
     p.add_argument('--run-with-defaults', action='store_true')
     p.add_argument('--confirm-run', action='store_true')
     p.add_argument('--image', action='append')
+    p.add_argument('--image-url', action='append', help='Remote image URL for a ModelZoo image field (repeatable)')
     p.add_argument('--audio', action='append')
     p.add_argument('--video', action='append')
     p.add_argument('--aspect-ratio')
@@ -350,6 +353,9 @@ def main():
         batch.handle_batch_status(args.batch_status)
         return
     if args.batch_json:
+        if args.batch_run and args.batch_concurrency is not None and args.batch_concurrency < 1:
+            print(json.dumps({'error': 'BATCH_CONCURRENCY_INVALID', 'message': '--batch-concurrency must be an integer >= 1', 'requested_concurrency': args.batch_concurrency}, ensure_ascii=False, indent=2), file=sys.stderr)
+            sys.exit(2)
         if args.batch_prefill == args.batch_run:
             print(json.dumps({'error': 'INVALID_BATCH_MODE', 'message': 'Use exactly one of --batch-prefill or --batch-run with --batch-json'}, ensure_ascii=False, indent=2), file=sys.stderr)
             sys.exit(2)
@@ -459,6 +465,9 @@ def main():
         return
     app_id = dispatch_common.resolve_model(args.task, model)
     is_endpoint = dispatch_common.is_modelzoo_endpoint(app_id)
+    if args.image_url and app_id not in ROUTE_TABLE and not is_endpoint:
+        print(json.dumps({'error': 'IMAGE_URL_REQUIRES_MODELZOO', 'message': '--image-url is only supported for ModelZoo tasks; for an AI app use --image with a local file or --param for an app input field.', 'model': app_id}, ensure_ascii=False), file=sys.stderr)
+        sys.exit(2)
     parameter_state = card.determine_parameter_state(args, app_id)
     if parameter_state in ('missing_required', 'awaiting_confirmation'):
         if app_id in ROUTE_TABLE:

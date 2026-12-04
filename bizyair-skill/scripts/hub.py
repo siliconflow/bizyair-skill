@@ -159,7 +159,8 @@ def page_url_for(item: dict[str, Any], *, page_variant: str='publicity') -> str 
     if kind == 'Application':
         versions = item.get('versions') or []
         version_id = versions[0].get('id') if versions and isinstance(versions[0], dict) else None
-        return APP_PAGE_URL.format(id=version_id or model_id)
+        # App pages require the version ID; an asset ID can be empty or point at another app.
+        return APP_PAGE_URL.format(id=version_id) if version_id is not None else None
     if kind == 'Workflow':
         return MODEL_PAGE_URL.format(id=model_id)
     return (MY_MODEL_PAGE_URL if page_variant == 'my' else MODEL_PAGE_URL).format(id=model_id)

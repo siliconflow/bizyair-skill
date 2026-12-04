@@ -167,7 +167,7 @@ def parse_batch_payload_or_exit(raw: str) -> tuple[list[dict], int | None]:
 def build_task_args(base_args: argparse.Namespace, task: dict) -> argparse.Namespace:
     prompt = task.get('prompt')
     card_input = task.get('card_input')
-    task_args = argparse.Namespace(api_key=base_args.api_key, check=False, wallet=False, browse=False, search=None, modality=None, stability=None, info=None, task=task.get('task') or getattr(base_args, 'task', None), model=task.get('model') or base_args.model, scene=task.get('scene') or getattr(base_args, 'scene', None), image_menu=False, video_menu=False, prompt='' if prompt is None else str(prompt), param_help=bool(task.get('param_help', False)), prefill_card=False, card_input='' if card_input is None else str(card_input), run_with_defaults=bool(task.get('run_with_defaults', getattr(base_args, 'run_with_defaults', False))), confirm_run=bool(task.get('confirm_run', False)), image=listify_task_value(task.get('image')), audio=listify_task_value(task.get('audio')), video=listify_task_value(task.get('video')), aspect_ratio=task.get('aspect_ratio'), resolution=task.get('resolution'), steps=task.get('steps'), duration=task.get('duration'), seed=task.get('seed'), random_seed=bool(task.get('random_seed', False)), model_name=task.get('model_name'), width=task.get('width'), height=task.get('height'), param=listify_task_value(task.get('param')), output=task.get('output'), sync=bool(task.get('sync', getattr(base_args, 'sync', False))), batch_json=None, batch_prefill=False, batch_run=False, batch_concurrency=None, batch_concurrency_approved=False, batch_task_count_approved=False, batch_worker_file=None)
+    task_args = argparse.Namespace(api_key=base_args.api_key, check=False, wallet=False, browse=False, search=None, modality=None, stability=None, info=None, task=task.get('task') or getattr(base_args, 'task', None), model=task.get('model') or base_args.model, scene=task.get('scene') or getattr(base_args, 'scene', None), image_menu=False, video_menu=False, prompt='' if prompt is None else str(prompt), param_help=bool(task.get('param_help', False)), prefill_card=False, card_input='' if card_input is None else str(card_input), run_with_defaults=bool(task.get('run_with_defaults', getattr(base_args, 'run_with_defaults', False))), confirm_run=bool(task.get('confirm_run', False)), image=listify_task_value(task.get('image')), image_url=listify_task_value(task.get('image_urls')), audio=listify_task_value(task.get('audio')), video=listify_task_value(task.get('video')), aspect_ratio=task.get('aspect_ratio'), resolution=task.get('resolution'), steps=task.get('steps'), duration=task.get('duration'), seed=task.get('seed'), random_seed=bool(task.get('random_seed', False)), model_name=task.get('model_name'), width=task.get('width'), height=task.get('height'), param=listify_task_value(task.get('param')), output=task.get('output'), sync=bool(task.get('sync', getattr(base_args, 'sync', False))), batch_json=None, batch_prefill=False, batch_run=False, batch_concurrency=None, batch_concurrency_approved=False, batch_task_count_approved=False, batch_worker_file=None)
     return task_args
 
 def should_batch_use_defaults(task_args: argparse.Namespace, model: str | None) -> bool:
@@ -302,23 +302,45 @@ def write_json_file_atomic(path: Path, payload: dict) -> None:
             pass
 
 
+def _acquire_file_lock(handle) -> None:
+    if fcntl is not None:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        return
+    if os.name == 'nt':
+        import msvcrt
+        handle.seek(0, os.SEEK_END)
+        if handle.tell() == 0:
+            handle.write('\0')
+            handle.flush()
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+
+
+def _release_file_lock(handle) -> None:
+    if fcntl is not None:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        return
+    if os.name == 'nt':
+        import msvcrt
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+
+
 @contextmanager
 def batch_status_lock(status_path: Path) -> Iterator[None]:
-    """Serialize read-modify-write of batch-status so the watchdog cannot overwrite the worker's final state."""
+    """Serialize read-modify-write of batch-status on POSIX and Windows."""
     status_path = Path(status_path)
     status_path.parent.mkdir(parents=True, exist_ok=True)
     lock_path = status_path.with_name(status_path.name + '.lock')
     lock_handle = open(lock_path, 'a+', encoding='utf-8')
     try:
-        if fcntl is not None:
-            fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
+        _acquire_file_lock(lock_handle)
         yield
     finally:
-        if fcntl is not None:
-            try:
-                fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
-            except OSError:
-                pass
+        try:
+            _release_file_lock(lock_handle)
+        except OSError:
+            pass
         lock_handle.close()
 
 
@@ -624,11 +646,24 @@ def enforce_task_output_paths(tasks: list[dict], *, phase: str) -> None:
     A legitimate workspace explicit output (including CJK, spaces, relative paths) is unaffected;
     only paths under a protected root are rejected.
     """
+    seen_outputs: dict[str, int] = {}
     for (index, task) in enumerate(tasks, start=1):
         raw = task.get('output') if isinstance(task, dict) else None
         if raw is None or str(raw).strip() == '':
             continue
         candidate = Path(str(raw))
+        output_key = os.path.normcase(str(candidate.expanduser().resolve()))
+        if output_key in seen_outputs:
+            print(json.dumps({
+                'error': 'BATCH_OUTPUT_PATH_DUPLICATE',
+                'message': f'batch tasks #{seen_outputs[output_key]} and #{index} use the same output path; results and manifests would overwrite each other. Give each task its own output path.',
+                'task_index': index,
+                'conflict_task_index': seen_outputs[output_key],
+                'output': str(candidate),
+                'phase': phase,
+            }, ensure_ascii=False, indent=2), file=sys.stderr)
+            sys.exit(2)
+        seen_outputs[output_key] = index
         if is_protected_output_path(candidate):
             print(json.dumps({
                 'error': 'BATCH_OUTPUT_PATH_FORBIDDEN',
@@ -650,6 +685,7 @@ def build_batch_child_command(task: dict) -> list[str]:
     if task.get('prompt'):
         command += ['--prompt', str(task['prompt'])]
     command += build_cli_arg_list('--image', task.get('image'))
+    command += build_cli_arg_list('--image-url', task.get('image_url'))
     command += build_cli_arg_list('--audio', task.get('audio'))
     command += build_cli_arg_list('--video', task.get('video'))
     if task.get('aspect_ratio'):
@@ -806,6 +842,9 @@ def handle_batch_prefill(base_args: argparse.Namespace) -> None:
             model = SCENE_NUMBER_MAP.get(task_args.scene, task_args.scene)
         target = dispatch_common.resolve_model(task_args.task, model)
         reject_search_flow_target(target, task_index=index, phase='batch_prefill')
+        if task_args.image_url and not (target in ROUTE_TABLE or dispatch_common.is_modelzoo_endpoint(target)):
+            print(json.dumps({'error': 'BATCH_IMAGE_URLS_UNSUPPORTED_TARGET', 'message': f'batch task #{index} uses image_urls, but the target {target} is an AI app. Use local image files or --param for AI apps.', 'task_index': index, 'phase': 'batch_prefill'}, ensure_ascii=False, indent=2), file=sys.stderr)
+            sys.exit(2)
         card.apply_compiled_selection(task_args, target)
         is_endpoint_target = dispatch_common.is_modelzoo_endpoint(target)
         if target in ROUTE_TABLE or is_endpoint_target:
@@ -887,6 +926,9 @@ def handle_batch_run(base_args: argparse.Namespace) -> None:
             model = SCENE_NUMBER_MAP.get(task_args.scene, task_args.scene)
         target = dispatch_common.resolve_model(task_args.task, model)
         reject_search_flow_target(target, task_index=index, phase='batch_run')
+        if task_args.image_url and not (target in ROUTE_TABLE or dispatch_common.is_modelzoo_endpoint(target)):
+            print(json.dumps({'error': 'BATCH_IMAGE_URLS_UNSUPPORTED_TARGET', 'message': f'batch task #{index} uses image_urls, but the target {target} is an AI app. Use local image files or --param for AI apps.', 'task_index': index, 'phase': 'batch_run'}, ensure_ascii=False, indent=2), file=sys.stderr)
+            sys.exit(2)
         card.apply_compiled_selection(task_args, target)
         is_endpoint_target = dispatch_common.is_modelzoo_endpoint(target)
         if target in ROUTE_TABLE or is_endpoint_target:
@@ -929,7 +971,7 @@ def handle_batch_run(base_args: argparse.Namespace) -> None:
             run_mode = 'run_with_defaults'
         else:
             run_mode = 'confirm_run'
-        payload_tasks.append({'index': index, 'label': task_label(task, index), 'model': target, 'display_name': dispatch_common.display_model_name(target), 'status': 'queued', 'log_path': str(log_path.resolve()), 'output_path': str(Path(task.get('output') or output_path).resolve()), 'prompt': task_args.prompt, 'image': list(task_args.image or []), 'audio': list(task_args.audio or []), 'video': list(task_args.video or []), 'aspect_ratio': task_args.aspect_ratio, 'resolution': task_args.resolution, 'steps': task_args.steps, 'duration': task_args.duration, 'seed': task_args.seed, 'random_seed': bool(task_args.random_seed), 'model_name': task_args.model_name, 'width': task_args.width, 'height': task_args.height, 'param': list(task_args.param or []), 'sync': child_sync, 'run_mode': run_mode, 'command_preview': redact_command_args(build_batch_child_command({'model': target, 'prompt': task_args.prompt, 'image': list(task_args.image or []), 'audio': list(task_args.audio or []), 'video': list(task_args.video or []), 'aspect_ratio': task_args.aspect_ratio, 'resolution': task_args.resolution, 'steps': task_args.steps, 'duration': task_args.duration, 'seed': task_args.seed, 'random_seed': bool(task_args.random_seed), 'model_name': task_args.model_name, 'width': task_args.width, 'height': task_args.height, 'param': list(task_args.param or []), 'output_path': str(Path(task.get('output') or output_path).resolve()), 'sync': child_sync, 'run_mode': run_mode}))})
+        payload_tasks.append({'index': index, 'label': task_label(task, index), 'model': target, 'display_name': dispatch_common.display_model_name(target), 'status': 'queued', 'log_path': str(log_path.resolve()), 'output_path': str(Path(task.get('output') or output_path).resolve()), 'prompt': task_args.prompt, 'image': list(task_args.image or []), 'image_url': list(task_args.image_url or []), 'audio': list(task_args.audio or []), 'video': list(task_args.video or []), 'aspect_ratio': task_args.aspect_ratio, 'resolution': task_args.resolution, 'steps': task_args.steps, 'duration': task_args.duration, 'seed': task_args.seed, 'random_seed': bool(task_args.random_seed), 'model_name': task_args.model_name, 'width': task_args.width, 'height': task_args.height, 'param': list(task_args.param or []), 'sync': child_sync, 'run_mode': run_mode, 'command_preview': redact_command_args(build_batch_child_command({'model': target, 'prompt': task_args.prompt, 'image': list(task_args.image or []), 'image_url': list(task_args.image_url or []), 'audio': list(task_args.audio or []), 'video': list(task_args.video or []), 'aspect_ratio': task_args.aspect_ratio, 'resolution': task_args.resolution, 'steps': task_args.steps, 'duration': task_args.duration, 'seed': task_args.seed, 'random_seed': bool(task_args.random_seed), 'model_name': task_args.model_name, 'width': task_args.width, 'height': task_args.height, 'param': list(task_args.param or []), 'output_path': str(Path(task.get('output') or output_path).resolve()), 'sync': child_sync, 'run_mode': run_mode}))})
     reply_markdown = f"These tasks are queued for batch execution as separate tasks.\n\n- Configured task limit: {policy['max_tasks']}\n- Task count this time: {len(payload_tasks)}\n- Configured concurrency limit: {policy['max_concurrency']}\n- Concurrency you requested: {requested_concurrency}\n- Effective concurrency limit: {effective_concurrency}\n\n" + build_batch_run_reply(payload_tasks)
     payload = {'mode': 'batch_run', 'version': 2, 'task_count': len(payload_tasks), 'requested_concurrency': requested_concurrency, 'effective_concurrency': effective_concurrency, 'configured_max_concurrency': policy['max_concurrency'], 'system_max_concurrency': policy['system_max_concurrency'], 'configured_max_tasks': policy['max_tasks'], 'system_max_tasks': policy['system_max_tasks'], 'batch_dir': str(batch_dir.resolve()), 'batch_output_dir': str(batch_output_dir.resolve()), 'status_path': str(status_path.resolve()), 'supervisor_log': str(supervisor_log.resolve()), 'worker_heartbeat_path': str(heartbeat_path.resolve()), 'scheduler_status': 'queued', 'reply_markdown': reply_markdown, 'tasks': payload_tasks}
     write_batch_status_file(status_path, payload)

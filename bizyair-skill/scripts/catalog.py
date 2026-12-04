@@ -35,7 +35,7 @@ def _escape(value: Any) -> str:
     return str(value if value is not None else '').replace('|', '\\|')
 
 
-def fetch_all_modelzoo(api_key: str) -> tuple[list[dict[str, Any]], Any]:
+def fetch_all_modelzoo(api_key: str) -> tuple[list[dict[str, Any]], Any, bool]:
     items: list[dict[str, Any]] = []
     total = None
     for page in range(1, MAX_PAGES + 1):
@@ -51,25 +51,29 @@ def fetch_all_modelzoo(api_key: str) -> tuple[list[dict[str, Any]], Any]:
         items.extend(page_items)
         if len(page_items) < MODELZOO_PAGE_SIZE or (total is not None and len(items) >= int(total)):
             break
-    return items, total
+    truncated = total is not None and len(items) < int(total)
+    return items, total, truncated
 
 
-def modelzoo_markdown(items: list[dict[str, Any]], total: Any) -> str:
+def modelzoo_markdown(items: list[dict[str, Any]], total: Any, truncated: bool=False) -> str:
     groups: dict[str, list[dict[str, Any]]] = {}
     for item in items:
         groups.setdefault(str(item.get('category') or 'Other'), []).append(item)
-    lines = ['# BizyAir ModelZoo catalog', '', f'{total if total is not None else len(items)} endpoints in total', '']
+    head = f'{total if total is not None else len(items)} endpoints in total; exported {len(items)}'
+    if truncated:
+        head += ' (truncated at the page cap)'
+    lines = ['# BizyAir ModelZoo catalog', '', head, '']
     for category in sorted(groups):
         lines += [f'## {category}', '', '| Endpoint | Name | Price (credits/run) | Version |', '|---|---|---:|---|']
         for item in sorted(groups[category], key=lambda x: str(x.get('endpoint') or '')):
             lines.append('| `{}` | {} | {} | {} |'.format(
                 _escape(item.get('endpoint')), _escape(item.get('display_name')),
-                _escape(item.get('min_credits') or '-'), _escape(item.get('edition') or '-')))
+                _escape(item.get('min_credits') if item.get('min_credits') is not None else '-'), _escape(item.get('edition') or '-')))
         lines.append('')
     return '\n'.join(lines)
 
 
-def fetch_all_apps(api_key: str) -> tuple[list[dict[str, Any]], Any]:
+def fetch_all_apps(api_key: str) -> tuple[list[dict[str, Any]], Any, bool]:
     items: list[dict[str, Any]] = []
     total = None
     for page in range(1, MAX_PAGES + 1):
@@ -83,7 +87,8 @@ def fetch_all_apps(api_key: str) -> tuple[list[dict[str, Any]], Any]:
         items.extend(page_items)
         if len(page_items) < 100 or (total is not None and len(items) >= int(total)):
             break
-    return items, total
+    truncated = total is not None and len(items) < int(total)
+    return items, total, truncated
 
 
 def _public_version(item: dict[str, Any]) -> dict[str, Any]:
@@ -94,8 +99,11 @@ def _public_version(item: dict[str, Any]) -> dict[str, Any]:
     return versions[0] if versions else {}
 
 
-def apps_markdown(items: list[dict[str, Any]], total: Any) -> str:
-    lines = ['# BizyAir community AI apps', '', f'{total if total is not None else len(items)} in total', '',
+def apps_markdown(items: list[dict[str, Any]], total: Any, truncated: bool=False) -> str:
+    head = f'{total if total is not None else len(items)} in total; exported {len(items)}'
+    if truncated:
+        head += ' (truncated at the page cap)'
+    lines = ['# BizyAir community AI apps', '', head, '',
              '| Name | Base model | web_app_id | Version |', '|---|---|---|---|']
     for item in items:
         version = _public_version(item)
@@ -118,16 +126,16 @@ def _cmd(rest: list[str], *, kind: str) -> None:
             api_key_arg = arg.split('=', 1)[1]
     api_key = api.require_api_key(api_key_arg)
     if kind == 'modelzoo':
-        items, total = fetch_all_modelzoo(api_key)
-        text = modelzoo_markdown(items, total)
+        items, total, truncated = fetch_all_modelzoo(api_key)
+        text = modelzoo_markdown(items, total, truncated)
         default_name = 'MODELS.md'
     else:
-        items, total = fetch_all_apps(api_key)
-        text = apps_markdown(items, total)
+        items, total, truncated = fetch_all_apps(api_key)
+        text = apps_markdown(items, total, truncated)
         default_name = 'APPS.md'
     print(text)
     if save:
-        payload = {'saved_to': _save(text, target, default_name), 'count': len(items), 'total': total}
+        payload = {'saved_to': _save(text, target, default_name), 'count': len(items), 'total': total, 'truncated': truncated}
         print('\n' + json.dumps(payload, ensure_ascii=False))
 
 

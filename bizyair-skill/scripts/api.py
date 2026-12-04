@@ -1053,6 +1053,19 @@ def resolve_indexed_output_path(output_path: str | None, *, index: int, total: i
         return str(base_path.with_name(f'{base_name}-{index:02d}{suffix or base_path.suffix}').resolve())
     return str(base_path.with_name(f"{base_path.name}-{index:02d}{suffix or ''}").resolve())
 
+def new_run_dir(slug: str | None, request_id: str | None=None) -> Path:
+    """Create a unique default run directory for a single task.
+
+    The old default result.png/run.json paths were shared by every run without --output,
+    so a later task overwrote the previous result and manifest.
+    """
+    from paths import resolve_output_root
+    token = re.sub(r'[^0-9A-Za-z._-]+', '-', str(request_id or '')).strip('-') or str(time.time_ns())
+    run_dir = (resolve_output_root() / f"{time.strftime('%Y%m%d-%H%M%S')}-{slug or 'run'}-{token}").resolve()
+    run_dir.mkdir(parents=True, exist_ok=True)
+    return run_dir
+
+
 def download_outputs(outputs: list[dict[str, Any]], output_path: str | None) -> list[str]:
     saved_paths: list[str] = []
     total = len(outputs)

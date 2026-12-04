@@ -60,7 +60,7 @@ def _wallet_total(data: dict):
     and charge_balance>0, the old logic read gift_balance first, got 0, and misjudged
     it as no_balance.
     """
-    charge = _wallet_amount(data, 'charge_balance_amount', 'charge_balance')
+    charge = _wallet_amount(data, 'recharge_balance_amount', 'recharge_balance', 'charge_balance_amount', 'charge_balance')
     gift = _wallet_amount(data, 'gift_balance_amount', 'gift_balance')
     if charge is not None or gift is not None:
         return (charge or 0) + (gift or 0)
@@ -220,7 +220,7 @@ def cmd_wallet(api_key_arg: str | None):
             verdict = 'Getting tight; top up soon so a run does not stall halfway through.'
     else:
         verdict = 'Balance fields are incomplete; hold off on running tasks for now and retry later or check the endpoint response.'
-    charge_display = _wallet_amount(data, 'charge_balance', 'charge_balance_amount')
+    charge_display = _wallet_amount(data, 'recharge_balance', 'recharge_balance_amount', 'charge_balance', 'charge_balance_amount')
     gift_display = _wallet_amount(data, 'gift_balance', 'gift_balance_amount')
     total_display = total_amount if isinstance(total_amount, (int, float)) else None
 
@@ -401,9 +401,6 @@ def cmd_run(args: argparse.Namespace):
             sys.exit(1)
         preflight = remote.preflight_remote_app_run(api_key, raw_app)
         id_diagnosis = api.diagnose_remote_numeric_id(api_key, raw_app)
-        uploaded_urls = [api.upload_input_file(api_key, p) for p in args.image or []]
-        uploaded_audios = [api.upload_input_file(api_key, p) for p in args.audio or []]
-        uploaded_videos = [api.upload_input_file(api_key, p) for p in args.video or []]
         preflight_summary = remote.build_remote_info_summary(bizy_model_id=str(raw_app), detail_result=preflight.get('detail'), webapp_detail=preflight.get('webapp_detail'), fallback_model=None, version_detail=preflight.get('version_detail'), workflow=preflight.get('workflow'), execution_target=preflight.get('execution_target'), resolved_contract=preflight.get('resolved_contract'))
         param_issues = api.validate_remote_param_keys(preflight, args)
         if param_issues:
@@ -417,10 +414,13 @@ def cmd_run(args: argparse.Namespace):
         if not runtime_webapp.get('id'):
             print(json.dumps({'error': 'REMOTE_APP_RUN_NOT_SUPPORTED', 'message': raw_app, 'detail': 'I have the parameters and description for this object, but the backend execution channel is not fully wired up yet. To avoid a bad run, I will not submit it this round; we can try again once the route is open!', 'reason': 'missing_execution_webapp_id', 'preflight': {'id_diagnosis': id_diagnosis, 'summary': preflight_summary}}, ensure_ascii=False, indent=2), file=sys.stderr)
             sys.exit(1)
-        missing_media = remote.summarize_missing_remote_media(preflight, args, uploaded_urls=uploaded_urls, uploaded_audios=uploaded_audios, uploaded_videos=uploaded_videos)
+        missing_media = remote.summarize_missing_remote_media(preflight, args, uploaded_urls=args.image or [], uploaded_audios=args.audio or [], uploaded_videos=args.video or [])
         if missing_media:
             print(json.dumps({'error': 'REMOTE_APP_RUN_REQUIRES_USER_MEDIA', 'message': raw_app, 'detail': 'This app ships with on-site demo media, but a run must use your own media; the on-site media cannot be reused as-is.', 'reason': 'station_demo_media_must_be_replaced', 'missing_inputs': missing_media, 'classification': {'bucket': 'user_or_material', 'reason': 'missing_user_media', 'retryable': False}, 'preflight': {'id_diagnosis': id_diagnosis, 'summary': preflight_summary}}, ensure_ascii=False, indent=2), file=sys.stderr)
             sys.exit(1)
+        uploaded_urls = [api.upload_input_file(api_key, p) for p in args.image or []]
+        uploaded_audios = [api.upload_input_file(api_key, p) for p in args.audio or []]
+        uploaded_videos = [api.upload_input_file(api_key, p) for p in args.video or []]
         final_attempt = None
         last_poll_result = None
         for retry_index in range(WEBAPP_RETRY_LIMIT + 1):
@@ -439,6 +439,8 @@ def cmd_run(args: argparse.Namespace):
                 if not outputs:
                     print(json.dumps({'error': 'NO_OUTPUTS', 'detail': outputs_resp}, ensure_ascii=False), file=sys.stderr)
                     sys.exit(1)
+                if not args.output:
+                    args.output = str(api.new_run_dir(raw_app, request_id))
                 saved_outputs, saved_paths, download_errors = api.download_outputs_safe(outputs, args.output)
                 try:
                     api.write_run_manifest(
@@ -449,6 +451,7 @@ def cmd_run(args: argparse.Namespace):
                         download_errors=download_errors,
                         slug=raw_app,
                         prompt=args.prompt,
+                        params=(final_attempt or {}).get('payload') or {},
                     )
                 except Exception as exc:
                     print(json.dumps({'error': 'RUN_MANIFEST_WRITE_FAILED', 'message': str(exc), 'output': args.output, 'request_id': request_id}, ensure_ascii=False), file=sys.stderr)

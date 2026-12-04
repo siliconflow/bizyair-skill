@@ -566,7 +566,7 @@ def save_task_outputs(
             run_dir = candidate
             download_base = str(candidate)
     else:
-        run_dir = (resolve_output_root() / f"{time.strftime('%Y%m%d-%H%M%S')}-{slug or 'modelzoo'}").resolve()
+        run_dir = api.new_run_dir(slug or 'modelzoo', request_id)
         download_base = str(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
 

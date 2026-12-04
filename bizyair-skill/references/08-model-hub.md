@@ -51,6 +51,7 @@ List parameters: `current`, `page_size`, `sort`, optionally `keyword`, `model_ty
 
 - `/community/models/{id}` (without `publicity`) is **404**.
 - Using `/community/models/*` for an Application renders the generic "Model Details" page, not the app page.
+- App pages require the version ID; if an app item has no version ID, omit the page link instead of falling back to the asset ID.
 - Do not add a `/zh` prefix on BizyAir.
 
 ## Behavior

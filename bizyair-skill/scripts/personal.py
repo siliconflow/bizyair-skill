@@ -267,9 +267,11 @@ def build_list_markdown(payload: dict[str, Any]) -> str:
     counts = payload.get('counts') or {}
     bits = []
     if sources.get('creations', {}).get('requested'):
-        bits.append(f"Works {sources['creations'].get('total', '?')}")
+        total = sources['creations'].get('total')
+        bits.append(f"Works {total if total is not None else '?'}")
     if sources.get('assets', {}).get('requested'):
-        bits.append(f"Models/AI apps/workflows {sources['assets'].get('total', '?')}")
+        total = sources['assets'].get('total')
+        bits.append(f"Models/AI apps/workflows {total if total is not None else '?'}")
     lines = [f"**{title}**" + (' · ' + ' · '.join(bits) if bits else ''), '']
     groups = payload.get('groups') or {}
     emitted = False

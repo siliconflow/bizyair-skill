@@ -383,9 +383,24 @@ def _modelzoo_list(rest: list[str]):
         if idx + 1 < len(rest):
             keyword = rest[idx + 1]
 
+    limit = None
+    if "--limit" in rest:
+        idx = rest.index("--limit")
+        value = rest[idx + 1] if idx + 1 < len(rest) else None
+        try:
+            limit = int(str(value).strip())
+        except (TypeError, ValueError):
+            print("--limit must be an integer >= 1", file=sys.stderr)
+            sys.exit(2)
+        if limit < 1:
+            print("--limit must be an integer >= 1", file=sys.stderr)
+            sys.exit(2)
+
     result = _api.require_ok(modelzoo.list_endpoints(key, keyword=keyword), 'modelzoo-list')
     data = (result.get("data") or {}).get("data") or result.get("data") or {}
     items = data.get("list") or []
+    if limit is not None:
+        items = items[:limit]
     print(f"{data.get('total', len(items))} endpoints in total:")
     for item in items:
         print(f"  {item.get('endpoint'):50} | {item.get('display_name')} | {item.get('category')}")
@@ -450,39 +465,53 @@ def _modelzoo_run(rest: list[str]):
 
     key = _get_key(rest)
 
-    # Parse --param / --image / --audio / --video / --output
+    # Parse --param / --image / --image-url / --audio / --video / --output.
+    # Unknown flags and missing values are rejected before any network request; a typo must
+    # not silently fall through to a paid submission with a default output path.
     params: dict[str, str] = {}
     images: list[str] = []
+    image_urls: list[str] = []
     audios: list[str] = []
     videos: list[str] = []
     output = None
     image_mode = "auto"
+    value_flags = {"--param", "--image", "--image-url", "--image-mode", "--audio", "--video", "--output", "-o", "--api-key"}
     i = 1
     while i < len(rest):
-        if rest[i] == "--param" and i + 1 < len(rest):
-            kv = rest[i + 1]
-            parsed, issues = modelzoo.parse_param_pairs([kv])
-            if issues:
-                _emit_param_error(modelzoo.ParamError(issues))
-            params.update(parsed)
-            i += 2
-        elif rest[i] == "--image" and i + 1 < len(rest):
-            images.append(rest[i + 1])
-            i += 2
-        elif rest[i] == "--image-mode" and i + 1 < len(rest):
-            image_mode = rest[i + 1]
-            i += 2
-        elif rest[i] == "--audio" and i + 1 < len(rest):
-            audios.append(rest[i + 1])
-            i += 2
-        elif rest[i] == "--video" and i + 1 < len(rest):
-            videos.append(rest[i + 1])
-            i += 2
-        elif rest[i] in ("--output", "-o") and i + 1 < len(rest):
-            output = rest[i + 1]
-            i += 2
-        else:
+        flag = rest[i]
+        if flag == "--confirm-run":
             i += 1
+            continue
+        if flag in value_flags:
+            if i + 1 >= len(rest):
+                print(json.dumps({"error": "INVALID_PARAM", "message": f"{flag} is missing a value"}, ensure_ascii=False), file=sys.stderr)
+                sys.exit(2)
+            value = rest[i + 1]
+            if flag == "--param":
+                parsed, issues = modelzoo.parse_param_pairs([value])
+                if issues:
+                    _emit_param_error(modelzoo.ParamError(issues))
+                params.update(parsed)
+            elif flag == "--image":
+                images.append(value)
+            elif flag == "--image-url":
+                image_urls.append(value)
+            elif flag == "--image-mode":
+                image_mode = value
+            elif flag == "--audio":
+                audios.append(value)
+            elif flag == "--video":
+                videos.append(value)
+            elif flag in ("--output", "-o"):
+                output = value
+            # --api-key is consumed by _get_key; keep it in rest but do not store it here.
+            i += 2
+            continue
+        if flag.startswith("--"):
+            print(json.dumps({"error": "UNKNOWN_OPTION", "message": f"Unknown option: {flag}; no task was submitted.", "option": flag}, ensure_ascii=False), file=sys.stderr)
+            sys.exit(2)
+        print(json.dumps({"error": "INVALID_PARAM", "message": f"Unexpected positional argument: {flag}; no task was submitted."}, ensure_ascii=False), file=sys.stderr)
+        sys.exit(2)
 
     if image_mode not in ("auto", "base64", "oss"):
         print(json.dumps({
@@ -502,8 +531,11 @@ def _modelzoo_run(rest: list[str]):
         }, ensure_ascii=False), file=sys.stderr)
         sys.exit(1)
 
+    if image_urls:
+        params["image_urls"] = image_urls
+
     supplied_media: set[str] = set()
-    if images:
+    if images or image_urls:
         supplied_media.add("images")
     if audios:
         supplied_media.add("audios")
@@ -519,7 +551,14 @@ def _modelzoo_run(rest: list[str]):
     params = normalized_params
 
     if "--confirm-run" not in rest:
-        payload = modelzoo.build_task_payload(detail_data, params)
+        display_overrides: dict[str, list[str]] = {}
+        if images:
+            display_overrides["images"] = [f"<local file: {p}>" for p in images]
+        if audios:
+            display_overrides["audios"] = [f"<local file: {p}>" for p in audios]
+        if videos:
+            display_overrides["videos"] = [f"<local file: {p}>" for p in videos]
+        payload = modelzoo.build_task_payload(detail_data, params, media_overrides=display_overrides)
         # Compute red line: without explicit confirmation, emit only the parameter card and never create a task.
         print("🧾 **ModelZoo prefill confirmation card (not submitted yet)**")
         print(f"- **endpoint**: `{endpoint}`")

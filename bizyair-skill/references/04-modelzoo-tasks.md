@@ -44,7 +44,7 @@ The picker exposes a discovery branch for “what services are available / can i
 2. The response has `discovery_mode=true`, `followup_sources=["ai_apps","workflows"]`, and `followup_query` is the short phrase with the question removed (e.g. `image style transfer`).
 3. The end of reply_markdown asks "do you want to continue searching AI apps / workflows?"; after the user replies "search apps / search workflows / search both",
    then run `pick-image "<followup_query>" --remote` / `search-workflows "<followup_query>"` separately.
-4. **Do not search automatically before the user agrees**; each source gets at most one round, with no consecutive paging.
+4. **Do not search automatically before the user agrees**; each source gets at most one command invocation (one round), with no consecutive paging.
 
 ## Standard flow
 
@@ -177,6 +177,7 @@ Rules:
 - `--video` maps to `field_type=videos` fields
 - If both `--image` and `--param image_urls=...` are passed, `--image` wins
 - Multiple images are supported: `--image a.jpg --image b.jpg`
+- Remote image URLs can be passed directly with repeatable `--image-url https://...`; batch tasks may use `"image_urls": ["https://..."]` instead
 - **Images go through base64 directly by default**: local images ≤1.5 MB are converted to `data:image/<mime>;base64,...` and put straight into `image_urls`, with no OSS round trip; larger images fall back to OSS automatically
 - `--image-mode auto|base64|oss` forces the mode (`auto` is the default)
 - Audio/video always go through OSS upload to get a real HTTP URL

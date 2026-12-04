@@ -582,20 +582,30 @@ def current_user_id(api_key: str) -> str | None:
     return data.get('id') or data.get('user_id')
 
 
-def fetch_published_output_map(api_key: str, *, max_pages: int=5, page_size: int=50) -> dict[int, int]:
-    """Output id → work id for published works.
+def fetch_published_output_map(api_key: str, *, max_pages: int=5, page_size: int=50) -> tuple[dict[int, int], bool]:
+    """Return (output id → work id, complete).
 
-    `objects[].comfy_task_output_id` in work detail/list stores the **row id** from the "my generated"
-    list (`outputs[].id`), not the comfy-internal id in `outputs[].comfy_task_output_id`,
-    so the mapping is keyed by row id.
+    `complete` is false when a page request fails or the page cap is reached before the
+    server's total is covered; callers must not label an unmatched output as definitively
+    unpublished in that case.
     """
     mapping: dict[int, int] = {}
+    complete = True
+    total: int | None = None
+    pages_read = 0
     for page in range(1, max_pages + 1):
         result = request('GET', MY_URL, api_key, params={'current': page, 'page_size': page_size, 'sort': 'Recently'})
         if not api.result_is_ok(result):
+            complete = False
             break
         data = api.extract_result_data(result) or {}
+        if total is None:
+            try:
+                total = int(data.get('total')) if data.get('total') is not None else None
+            except (TypeError, ValueError):
+                total = None
         items = data.get('list') or []
+        pages_read += 1
         for item in items:
             if not isinstance(item, dict):
                 continue
@@ -611,7 +621,9 @@ def fetch_published_output_map(api_key: str, *, max_pages: int=5, page_size: int
                     continue
         if len(items) < page_size:
             break
-    return mapping
+    if total is not None and pages_read * page_size < total:
+        complete = False
+    return mapping, complete
 
 
 def list_my_outputs(api_key: str, *, user_id: str, page: int=1, page_size: int=20, types: list[str] | None=None) -> dict[str, Any]:
@@ -635,7 +647,7 @@ def output_kind(item: dict[str, Any]) -> str:
     return 'file'
 
 
-def summarize_output(item: dict[str, Any], published: dict[int, int]) -> dict[str, Any]:
+def summarize_output(item: dict[str, Any], published: dict[int, int], *, published_complete: bool=True) -> dict[str, Any]:
     output_id = item.get('id')
     try:
         work_id = published.get(int(output_id)) if output_id is not None else None
@@ -663,7 +675,7 @@ def summarize_output(item: dict[str, Any], published: dict[int, int]) -> dict[st
         'expired_at': expired_at,
         'expired': expired,
         'publishable': publishable,
-        'status': 'published' if work_id else ('unpublished' if publishable else 'not_publishable'),
+        'status': 'published' if work_id else ('not_publishable' if not publishable else ('unpublished' if published_complete else 'unknown')),
         'work_id': work_id,
         'work_url': CREATION_PAGE_URL.format(id=work_id) if work_id else None,
     }
@@ -823,6 +835,18 @@ def _take_value(rest: list[str], index: int, flag: str) -> str:
     return rest[index + 1]
 
 
+def _strict_limit(value: str, flag: str) -> int:
+    try:
+        number = int(str(value).strip())
+    except (TypeError, ValueError):
+        print(f'{flag} must be an integer >= 1', file=sys.stderr)
+        raise SystemExit(2)
+    if number < 1:
+        print(f'{flag} must be an integer >= 1', file=sys.stderr)
+        raise SystemExit(2)
+    return min(100, number)
+
+
 def _parse_common_args(rest: list[str]) -> dict[str, Any]:
     """Parse the common arguments of list-style commands; the first non-flag positional is the keyword."""
     options: dict[str, Any] = {
@@ -849,7 +873,7 @@ def _parse_common_args(rest: list[str]) -> dict[str, Any]:
             elif flag == '--page-size':
                 options['page_size'] = normalize_page_size(value)
             elif flag == '--limit':
-                options['limit'] = max(1, min(100, normalize_page_size(value, 20, 100)))
+                options['limit'] = _strict_limit(value, flag)
             elif flag == '--reply-format':
                 options['reply_format'] = value
             elif flag == '--api-key':
@@ -924,7 +948,7 @@ def cmd_gallery_app_works(rest: list[str]) -> None:
             if flag == '--page':
                 options['page'] = normalize_page(value)
             elif flag == '--limit':
-                options['limit'] = max(1, min(100, normalize_page_size(value, 20, 100)))
+                options['limit'] = _strict_limit(value, flag)
             elif flag == '--sort':
                 options['sort'] = value
             elif flag == '--reply-format':
@@ -1061,27 +1085,29 @@ def build_my_generated_markdown(payload: dict[str, Any]) -> str:
     results = payload.get('results') or []
     counts = payload.get('counts') or {}
     status_filter = (payload.get('query') or {}).get('status') or 'all'
-    labels = {'all': 'all', 'published': 'published', 'unpublished': 'unpublished'}
+    labels = {'all': 'all', 'published': 'published', 'unpublished': 'unpublished', 'unknown': 'unknown'}
     head = f"**My generated** · {labels.get(status_filter, status_filter)}"
     if counts.get('total') is not None:
         head += f" · {counts['total']} works"
         scanned = counts.get('scanned') or 0
         if scanned and scanned < int(counts['total']):
-            head += f" (scanned {scanned}: {counts.get('published', 0)} published / {counts.get('unpublished', 0)} unpublished)"
+            head += f" (scanned {scanned}: {counts.get('published', 0)} published / {counts.get('unpublished', 0)} unpublished / {counts.get('unknown', 0)} unknown)"
         else:
-            head += f" ({counts.get('published', 0)} published / {counts.get('unpublished', 0)} unpublished)"
+            head += f" ({counts.get('published', 0)} published / {counts.get('unpublished', 0)} unpublished / {counts.get('unknown', 0)} unknown)"
     lines = [head, '']
     if payload.get('error'):
         lines.append(f"Query failed: {payload.get('message') or 'unknown error'}")
         return '\n'.join(lines)
     if not results:
-        lines.append('No works under this filter. Try `--status all` or loosen `--type`.')
+        lines.append('No works under this filter. Try `--status all`, add `--type PLAYGROUND` for ModelZoo outputs, or loosen `--type`.')
         return '\n'.join(lines)
     for index, item in enumerate(results, start=1):
         if item.get('status') == 'published':
             badge = '✅ published'
         elif item.get('status') == 'not_publishable':
             badge = '🚫 ModelZoo output (no work page)'
+        elif item.get('status') == 'unknown':
+            badge = '❔ publication status unknown (published list incomplete)'
         else:
             badge = '⬜ unpublished'
         if item.get('expired'):
@@ -1122,7 +1148,7 @@ def cmd_my_generated(rest: list[str]) -> None:
             elif flag == '--page-size':
                 options['page_size'] = normalize_page_size(value)
             elif flag == '--limit':
-                options['limit'] = max(1, min(100, normalize_page_size(value, 20, 100)))
+                options['limit'] = _strict_limit(value, flag)
             elif flag == '--reply-format':
                 options['reply_format'] = value
             elif flag == '--api-key':
@@ -1147,13 +1173,14 @@ def cmd_my_generated(rest: list[str]) -> None:
         print('Cannot get user_id: first use `cli.py profile` to confirm the API Key is valid', file=sys.stderr)
         raise SystemExit(1)
 
-    published_map = fetch_published_output_map(key)
+    published_map, published_complete = fetch_published_output_map(key)
     collected: list[dict[str, Any]] = []
     total: Any = None
     page = options['page']
     scanned = 0
     published_count = 0
     unpublished_count = 0
+    unknown_count = 0
     error_payload: dict[str, Any] | None = None
     # Status is determined locally, so keep paging until limit is reached or everything is scanned (at most 10 pages)
     while page < options['page'] + 10 and len(collected) < options['limit']:
@@ -1168,11 +1195,13 @@ def cmd_my_generated(rest: list[str]) -> None:
             break
         for item in outputs:
             scanned += 1
-            summary = summarize_output(item, published_map)
+            summary = summarize_output(item, published_map, published_complete=published_complete)
             if summary['status'] == 'published':
                 published_count += 1
             elif summary['status'] == 'unpublished':
                 unpublished_count += 1
+            elif summary['status'] == 'unknown':
+                unknown_count += 1
             if options['status'] != 'all' and summary['status'] != options['status']:
                 continue
             collected.append(summary)
@@ -1195,6 +1224,7 @@ def cmd_my_generated(rest: list[str]) -> None:
             'scanned': scanned,
             'published': published_count,
             'unpublished': unpublished_count,
+            'unknown': unknown_count,
         },
         'count': len(collected),
         'results': collected,

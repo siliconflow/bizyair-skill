@@ -58,7 +58,7 @@ python3 scripts/cli.py my-profile published --reply-format json
 
 ## generated: output list (read-only)
 
-- `my-profile generated` is equivalent to `my-generated`; it lists task outputs and marks them `published` / `unpublished` / `not_publishable`.
+- `my-profile generated` is equivalent to `my-generated`; it lists task outputs and marks them `published` / `unpublished` / `unknown` / `not_publishable`.
 - Publishing generated outputs is not available in this skill. `--publish` / `--output-id` / `--confirm-publish` return `GALLERY_PUBLISH_REMOVED` (exit 2) and send no request.
 - Read-only examples:
 
@@ -128,7 +128,7 @@ python3 scripts/cli.py my-profile edit --nickname "New Nickname" --confirm
 
 - The list returns `notifications[]`: `id`, `type`, `title`, `content`, `sender_user_nick_name`, `related_type`, `related_ids`, `created_at`.
 - `unread_count` returns two parallel arrays `types[]` and `counts[]`; the code zips them into `{type,label,count}` and sums them.
-- Type mapping (observed so far): `1` system, `2` follow, `3` comment, `4` post, `101` like, `102` favorite; unknown types show the raw number rather than being guessed.
+- Type mapping (observed so far): `1` system, `2` credits/account, `3` comment, `4` feed, `101` like, `102` favorite; unknown types show the raw number rather than being guessed.
 - Liking your own work also creates a notification (one like produces one type=101 entry).
 
 ## Not possible / not done

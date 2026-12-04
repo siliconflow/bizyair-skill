@@ -58,7 +58,7 @@ def collect_modelzoo_params(slug: str, args: argparse.Namespace) -> dict[str, st
         params['steps'] = str(args.steps)
     if getattr(args, 'duration', None):
         params['duration'] = str(args.duration)
-    if getattr(args, 'seed', None):
+    if getattr(args, 'seed', None) is not None:
         params['seed'] = str(args.seed)
     elif getattr(args, 'random_seed', False):
         params['seed'] = '-1'
@@ -73,6 +73,9 @@ def collect_modelzoo_params(slug: str, args: argparse.Namespace) -> dict[str, st
     if issues:
         raise modelzoo.ParamError(issues)
     params.update(parsed)
+    image_urls = getattr(args, 'image_url', None)
+    if image_urls:
+        params['image_urls'] = [str(url) for url in image_urls if str(url or '').strip()]
     return params
 
 
@@ -194,10 +197,10 @@ def inherit_previous_run(args: argparse.Namespace, model: str | None) -> bool:
     if not args.duration and previous.get('duration') is not None:
         args.duration = previous.get('duration')
         inherited_any = True
-    if not args.seed and previous.get('seed') is not None:
+    if getattr(args, 'seed', None) is None and previous.get('seed') is not None:
         args.seed = previous.get('seed')
         inherited_any = True
-    if previous.get('random_seed') and (not args.seed) and (not args.random_seed):
+    if previous.get('random_seed') and getattr(args, 'seed', None) is None and (not args.random_seed):
         args.random_seed = True
         inherited_any = True
     if not args.model_name and previous.get('model_name'):
@@ -384,7 +387,7 @@ def apply_compiled_selection(args: argparse.Namespace, target: str) -> None:
         args.resolution = str(compiled['resolution'])
     if compiled.get('duration') and (not args.duration):
         args.duration = int(compiled['duration'])
-    if compiled.get('seed') and (not args.seed):
+    if compiled.get('seed') is not None and getattr(args, 'seed', None) is None:
         args.seed = int(compiled['seed'])
     if compiled.get('random_seed'):
         args.random_seed = True

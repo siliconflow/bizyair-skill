@@ -40,7 +40,7 @@ python3 scripts/cli.py my-profile generated --type PLAYGROUND    # only ModelZoo
 
 | Parameter | Description |
 |---|---|
-| `--status` | `all` (default) / `published` / `unpublished` |
+| `--status` | `all` (default) / `published` / `unpublished`; an incomplete published-list scan marks unmatched outputs `unknown` under `all` |
 | `--type` | `WEBAPP,API` by default; `PLAYGROUND` (ModelZoo, no work page) can be added |
 | `--page` / `--page-size` | Which page to start from and how many per page (default 1 / 20) |
 | `--limit` | Maximum number of items to return (default 20, cap 100) |
@@ -61,7 +61,9 @@ In work details, `objects[].comfy_task_output_id` actually stores the **output r
 therefore:
 
 - Fetch `/v1/creations/my` to build the map `outputs[].id → work id`
-- Output present in the map → `published` + `work_url`; otherwise → `unpublished`
+- Output present in the map → `published` + `work_url`
+- Not present and the published list was fully scanned → `unpublished`
+- Not present because the scan hit the page cap or a request failed → `unknown` (never claim unpublished)
 
 Do **not** match against `outputs[].comfy_task_output_id` (that is a comfy-internal id, it does not line up, and it makes published works look unpublished).
 

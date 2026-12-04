@@ -11,7 +11,7 @@ Nearly every module depends on this file (api / contract / remote / search ...).
 Change it carefully: the blast radius is large.
 """
 from __future__ import annotations
-import argparse, json, os, re, sys
+import argparse, json, os, re, shlex, subprocess, sys
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from paths import config_display_path as preferred_config_display_path
@@ -236,9 +236,11 @@ def config_display_path() -> str:
 
 def local_script_command(script_name: str, *args: str) -> str:
     script_path = (SCRIPT_DIR / script_name).resolve()
-    parts = ['python3', str(script_path)]
+    parts = [sys.executable, str(script_path)]
     parts.extend((str(arg) for arg in args))
-    return ' '.join(parts)
+    if os.name == 'nt':
+        return subprocess.list2cmdline(parts)
+    return ' '.join(shlex.quote(part) for part in parts)
 
 def safe_int(value: Any) -> int:
     try:

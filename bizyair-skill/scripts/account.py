@@ -41,7 +41,7 @@ CREDITS_URL = FINANCE_BASE + '/v1/credits'
 # Notification type id -> display label. Unknown types show the raw id; no guessing.
 NOTIFICATION_TYPES = {
     1: 'System',
-    2: 'Follow',
+    2: 'Credits',
     3: 'Comment',
     4: 'Feed',
     101: 'Like',

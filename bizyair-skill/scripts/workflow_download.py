@@ -319,7 +319,7 @@ def main(argv: list[str] | None = None) -> None:
         version_detail_resp = version_detail_future.result()
         workflow_resp = workflow_future.result()
     version_detail = api.extract_result_data(version_detail_resp)
-    workflow = _fetch_workflow_from_response(key, object_id, workflow_resp)
+    workflow = _fetch_workflow_from_response(key, version_id or object_id, workflow_resp)
     if not isinstance(workflow, dict) or not isinstance(workflow.get("nodes"), list):
         _fail(
             "WORKFLOW_FORMAT_UNSUPPORTED",

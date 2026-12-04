@@ -31,8 +31,24 @@ def _request(api_key: str | None, url: str) -> dict[str, Any]:
     return api.safe_request_json('GET', url, key)
 
 
+def _positionals(rest: list[str], *, value_flags: set[str]) -> list[str]:
+    """Return positional arguments while skipping option values such as --reply-format markdown."""
+    positionals: list[str] = []
+    index = 0
+    while index < len(rest):
+        flag = rest[index]
+        if flag in value_flags:
+            index += 2
+            continue
+        if not flag.startswith('-'):
+            positionals.append(flag)
+        index += 1
+    return positionals
+
+
 def cmd_status(rest: list[str]) -> None:
-    request_id = next((arg for arg in rest if not arg.startswith('--')), None)
+    positionals = _positionals(rest, value_flags={'--reply-format'})
+    request_id = positionals[0] if positionals else None
     reply_format = 'json'
     if '--reply-format' in rest:
         reply_format = rest[rest.index('--reply-format') + 1]
@@ -66,7 +82,8 @@ def cmd_status(rest: list[str]) -> None:
 
 
 def cmd_outputs(rest: list[str]) -> None:
-    request_id = next((arg for arg in rest if not arg.startswith('--')), None)
+    positionals = _positionals(rest, value_flags={'--reply-format', '-o', '--output'})
+    request_id = positionals[0] if positionals else None
     reply_format = 'json'
     output_dir = None
     index = 0
@@ -114,13 +131,15 @@ def cmd_outputs(rest: list[str]) -> None:
         lines.append(f"![output]({url})" if ext in ('.png', '.jpg', '.jpeg', '.webp') else url)
     if payload.get('saved_files'):
         lines.append('Downloaded: ' + ', '.join(payload['saved_files']))
+    if payload.get('download_error'):
+        lines.append(f"Download failed: {payload['download_error']}")
     payload['reply_markdown'] = '\n'.join(lines)
 
     if reply_format == 'markdown':
         print(payload['reply_markdown'])
     else:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
-    if not payload['ok']:
+    if not payload['ok'] or payload.get('download_error'):
         raise SystemExit(1)
 
 
