@@ -1,0 +1,152 @@
+{
+  "_comment": "Intent -> ModelZoo capability map. English aliases only; prefer dedicated endpoints, then general editing endpoints. Never fall back to AI-app search automatically.",
+  "capabilities": {
+    "background_removal": {
+      "label": "Background removal / cutout",
+      "aliases": [
+        "background removal",
+        "remove background",
+        "remove bg",
+        "rmbg",
+        "background remover",
+        "cutout",
+        "product cutout",
+        "remove the background"
+      ],
+      "search_terms": [
+        "background",
+        "background remover"
+      ],
+      "preferred_endpoints": [
+        "bizyair/image-tools/background-remover"
+      ],
+      "prompt_required": false,
+      "suggested_prompt": "Remove the background completely and keep only the product in the image. Preserve the product shape, color, material and edges exactly; do not add or redesign anything; clean transparent background with no halo.",
+      "fallback_capability": "image_edit",
+      "do_not_search_apps": true,
+      "dedicated_endpoints": [
+        "bizyair/image-tools/background-remover"
+      ]
+    },
+    "image_edit": {
+      "label": "Image editing / image-to-image",
+      "aliases": [
+        "inpaint",
+        "retouch",
+        "image edit",
+        "image to image",
+        "edit image",
+        "change background",
+        "replace background",
+        "photo edit",
+        "change the background",
+        "replace the background"
+      ],
+      "search_terms": [
+        "image edit",
+        "image to image"
+      ],
+      "preferred_endpoints": [
+        "seedream-5-0-flash-official/image-to-image/edit",
+        "qwen-image-2-1-official/image-to-image"
+      ],
+      "prompt_required": true,
+      "suggested_prompt": null,
+      "fallback_capability": null,
+      "do_not_search_apps": true
+    },
+    "image_to_video": {
+      "label": "Image to video",
+      "aliases": [
+        "image to video",
+        "i2v",
+        "animate image",
+        "photo to video"
+      ],
+      "search_terms": [
+        "image to video",
+        "i2v"
+      ],
+      "preferred_endpoints": [
+        "pixverse-v6-official/image-to-video"
+      ],
+      "prompt_required": true,
+      "suggested_prompt": null,
+      "fallback_capability": null,
+      "do_not_search_apps": true
+    },
+    "watermark_removal": {
+      "label": "Watermark removal",
+      "aliases": [
+        "watermark removal",
+        "remove watermark",
+        "watermark remover",
+        "remove the watermark"
+      ],
+      "search_terms": [
+        "watermark",
+        "watermark remover"
+      ],
+      "preferred_endpoints": [
+        "bizyair/image-tools/watermark-remover"
+      ],
+      "prompt_required": false,
+      "suggested_prompt": null,
+      "fallback_capability": null,
+      "do_not_search_apps": true,
+      "dedicated_endpoints": [
+        "bizyair/image-tools/watermark-remover"
+      ]
+    },
+    "outpaint": {
+      "label": "Outpaint / expand canvas",
+      "aliases": [
+        "outpaint",
+        "outpainting",
+        "uncrop",
+        "expand canvas",
+        "expand image",
+        "extend canvas"
+      ],
+      "search_terms": [
+        "outpaint",
+        "expand canvas"
+      ],
+      "preferred_endpoints": [
+        "bizyair/image-tools/outpaint",
+        "bria-expand-official/image-tools/outpaint"
+      ],
+      "dedicated_endpoints": [
+        "bizyair/image-tools/outpaint",
+        "bria-expand-official/image-tools/outpaint"
+      ],
+      "prompt_required": false,
+      "suggested_prompt": "Expand the scene naturally while preserving the subject, lighting, perspective and edge continuity; do not change the original content or add text.",
+      "fallback_capability": "image_edit",
+      "do_not_search_apps": true
+    },
+    "style_transfer": {
+      "label": "Image style transfer",
+      "aliases": [
+        "style transfer",
+        "style migration",
+        "stylize",
+        "img2img",
+        "image style transfer"
+      ],
+      "search_terms": [
+        "image edit",
+        "image to image",
+        "qwen image edit"
+      ],
+      "preferred_endpoints": [
+        "seedream-5-0-flash-official/image-to-image/edit",
+        "qwen-image-2-1-official/image-to-image"
+      ],
+      "prompt_required": true,
+      "suggested_prompt": "Apply the reference image's style to the content of the input image: keep the composition, subject and details unchanged; change only brushwork, color, material and overall style; do not change the subject's identity or add text.",
+      "fallback_capability": "image_edit",
+      "do_not_search_apps": true
+    }
+  }
+}
