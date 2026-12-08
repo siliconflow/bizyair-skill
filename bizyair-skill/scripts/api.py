@@ -1228,7 +1228,7 @@ def poll_until_done(api_key: str, request_id: str) -> dict[str, Any]:
             outputs_resp = query_outputs(api_key, request_id)
             if isinstance(outputs_resp, dict) and outputs_resp.get('ok') is False:
                 return {'ok': False, 'error': 'OUTPUTS_QUERY_FAILED', 'detail': outputs_resp.get('error'), 'request_id': request_id}
-            return outputs_resp
+            return {**outputs_resp, 'task': data}
         if status in {'Failed', 'Canceled'}:
             return {'ok': False, 'error': 'TASK_FAILED', 'status': status, 'detail': data, 'request_id': request_id}
         time.sleep(poll_delay(time.time() - start))

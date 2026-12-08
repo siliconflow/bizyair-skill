@@ -576,7 +576,7 @@ def should_show_remote_contract_field(field: dict[str, Any]) -> bool:
         return True
     return bool(field.get('user_input')) or bool(field.get('system_inject'))
 
-def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespace, *, input_kind: str | None=None, original_object_id: str | None=None, resolved_object_id: str | None=None, draft_resolution: dict[str, Any] | None=None, webapp_detail_data: dict[str, Any] | None=None) -> str:
+def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespace, *, input_kind: str | None=None, original_object_id: str | None=None, resolved_object_id: str | None=None, draft_resolution: dict[str, Any] | None=None, webapp_detail_data: dict[str, Any] | None=None, gpu_rates: dict[str, float] | None=None) -> str:
     """**The single confirmation-card renderer after routes A and B were merged.**
     The 10 fixed menu models (5 image + 5 video) + any remote app/workflow all go through it.
     summary comes from build_remote_info_output; args is an argparse.Namespace (overrides the user
@@ -597,7 +597,7 @@ def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespac
         lines.append('I gathered what could be confirmed this round into one card; for this kind of object we currently stop at the parameter layer and do not submit a run.')
     lines.append('')
     lines.append(f'- **Object**: {name}')
-    lines.append(run_report.NO_ESTIMATE_LINE)
+    lines.append(run_report.pricing_line(gpu_rates))
     lines.append(f'- **Type**: {remote_identity_label_zh(identity)}')
     # App pages / execution only accept the version ID; an asset ID (e.g. 56818) must not appear as the
     # executing "ID".

@@ -84,6 +84,8 @@ MODELZOO_PRICE_URL = 'https://pricing.bizyair.ai/v1/modelzoo/price_table/{endpoi
 
 MODELZOO_INDICATIVE_PRICE_URL = 'https://pricing.bizyair.ai/v1/modelzoo/indicative_price/{endpoint}'
 
+GPU_PRICING_URL = 'https://pricing.bizyair.ai/v1/modelzoo/gpu_pricing'
+
 MODELZOO_TASK_URL = 'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/{key}'
 
 
