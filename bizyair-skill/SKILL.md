@@ -68,7 +68,7 @@ Reason: AI app search is literal keyword matching, slow and prone to missing or 
 
 Every generation command (`modelzoo-run`, menu models, `run` for AI apps) prints the same two blocks. Relay them to the user as printed.
 
-- **Before the run** (confirmation card, exit code 3): the model, the estimated cost and the parameters. ModelZoo shows BizyAir's estimate, with "the final charge depends on usage" for token, character or input-length billing; AI apps say the cost is shown after the run. Submit only after the user says to run it.
+- **Before the run** (confirmation card, exit code 3): the model, the estimated cost and the parameters. ModelZoo shows BizyAir's estimate, with "the final charge depends on usage" for token, character or input-length billing. AI apps are billed by runtime, so their card shows the pricing method (seconds × the GPU's hourly rate, with the current rates) instead of a number. Submit only after the user says to run it.
 - **After the run**: `✅ Done` / `❌ Failed` / `⏳ Still running` with the model and the time BizyAir took, then the cost measured from the balance change and the balance left, then the outputs. A failure says `Not charged` when the balance did not change; a timeout never does, because the task may still finish and be charged. Tasks inside a batch show no per-task cost.
 
 ## Capability + command quick reference

@@ -147,6 +147,7 @@ For English-model scenarios: the agent writes the user's Chinese into a natural 
 ### Output delivery
 
 - `run` ends with the generation template from SKILL.md: model, BizyAir time, cost from the balance change, balance left, then the outputs
+- AI apps are billed by runtime: seconds × the GPU's hourly rate (`gpu_pricing`, USD per hour) ÷ 3600, rounded up to $0.001. The summary shows the charge worked out this way, e.g. `$0.079 = 112.8 s × $2.50/h (H200)`, or the implied hourly rate when no single GPU explains it
 - Images: forward as-is with `![generated result](url)`
 - Video: bare URL on its own line (do not wrap it as a markdown link)
 - One task may have multiple outputs (workflows with multiple save nodes)
