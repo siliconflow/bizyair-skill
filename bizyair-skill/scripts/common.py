@@ -150,6 +150,10 @@ DEFAULT_TIMEOUT = 60
 
 POLL_INTERVAL = 5
 
+
+def poll_delay(elapsed_seconds: float) -> int:
+    return 1 if elapsed_seconds < 15 else 2 if elapsed_seconds < 60 else POLL_INTERVAL
+
 MAX_POLL_SECONDS = 900
 
 # Paid submissions are never retried automatically: a lost response may already have

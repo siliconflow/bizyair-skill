@@ -30,6 +30,7 @@ from typing import Any
 import api
 import contract
 import common
+import run_report
 from common import (
     BIZYAIR_INFO_HOSTS, BIZY_MODEL_DETAIL_URL, COMMUNITY_URL, OFFICIAL_URL,
 )
@@ -596,6 +597,7 @@ def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespac
         lines.append('I gathered what could be confirmed this round into one card; for this kind of object we currently stop at the parameter layer and do not submit a run.')
     lines.append('')
     lines.append(f'- **Object**: {name}')
+    lines.append(run_report.NO_ESTIMATE_LINE)
     lines.append(f'- **Type**: {remote_identity_label_zh(identity)}')
     # App pages / execution only accept the version ID; an asset ID (e.g. 56818) must not appear as the
     # executing "ID".

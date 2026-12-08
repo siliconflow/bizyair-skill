@@ -25,6 +25,7 @@ import api
 import remote
 import search
 import common
+import run_report
 from common import WALLET_URL, WEBAPP_RETRY_LIMIT
 
 def _wallet_request(key: str, *, attempts: int = 3) -> dict:
@@ -418,6 +419,8 @@ def cmd_run(args: argparse.Namespace):
         if missing_media:
             print(json.dumps({'error': 'REMOTE_APP_RUN_REQUIRES_USER_MEDIA', 'message': raw_app, 'detail': 'This app ships with on-site demo media, but a run must use your own media; the on-site media cannot be reused as-is.', 'reason': 'station_demo_media_must_be_replaced', 'missing_inputs': missing_media, 'classification': {'bucket': 'user_or_material', 'reason': 'missing_user_media', 'retryable': False}, 'preflight': {'id_diagnosis': id_diagnosis, 'summary': preflight_summary}}, ensure_ascii=False, indent=2), file=sys.stderr)
             sys.exit(1)
+        track_cost = not run_report.in_batch_child()
+        balance_before = run_report.balance(api_key) if track_cost else None
         uploaded_urls = [api.upload_input_file(api_key, p) for p in args.image or []]
         uploaded_audios = [api.upload_input_file(api_key, p) for p in args.audio or []]
         uploaded_videos = [api.upload_input_file(api_key, p) for p in args.video or []]
@@ -436,7 +439,12 @@ def cmd_run(args: argparse.Namespace):
                 print(f'REQUEST_ID:{request_id}')
                 outputs_resp = api.poll_until_done(api_key, request_id)
                 outputs = api.extract_result_data(outputs_resp).get('outputs', [])
+                app_name = f"{(preflight_summary.get('identity') or {}).get('name') or 'AI app'} (`{raw_app}`)"
                 if not outputs:
+                    failed_status = 'Timeout' if outputs_resp.get('error') == 'TIMEOUT' else 'Failed'
+                    print(run_report.headline(failed_status, app_name, '?', outputs_resp.get('message') or outputs_resp.get('error'), None, request_id, status_command='status'))
+                    if track_cost:
+                        print('\n'.join(run_report.cost_lines(balance_before, run_report.balance(api_key), failed_status)))
                     print(json.dumps({'error': 'NO_OUTPUTS', 'detail': outputs_resp}, ensure_ascii=False), file=sys.stderr)
                     sys.exit(1)
                 if not args.output:
@@ -456,6 +464,10 @@ def cmd_run(args: argparse.Namespace):
                 except Exception as exc:
                     print(json.dumps({'error': 'RUN_MANIFEST_WRITE_FAILED', 'message': str(exc), 'output': args.output, 'request_id': request_id}, ensure_ascii=False), file=sys.stderr)
                     sys.exit(1)
+                durations = [o['cost_time'] for o in outputs if isinstance(o.get('cost_time'), (int, float))]
+                print(run_report.headline('Success', app_name, run_report.seconds_text(max(durations) if durations else None), None, None, request_id))
+                if track_cost:
+                    print('\n'.join(run_report.cost_lines(balance_before, run_report.balance(api_key), 'Success')))
                 api.emit_downloaded_outputs(saved_outputs, saved_paths)
                 if download_errors:
                     print(json.dumps({'warning': 'DOWNLOAD_ERRORS', 'request_id': request_id, 'download_errors': download_errors, 'message': 'The task succeeded; some outputs could not be downloaded. They are recorded in run.json and the original URLs remain available.'}, ensure_ascii=False), file=sys.stderr)

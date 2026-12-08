@@ -21,7 +21,7 @@ from typing import Any
 from common import (
     MODELZOO_DETAIL_URL, MODELZOO_INDICATIVE_PRICE_URL, MODELZOO_LIST_URL, MODELZOO_PRICE_URL,
     MODELZOO_TASK_URL,
-    POLL_INTERVAL, MAX_POLL_SECONDS, is_discovery_query,
+    MAX_POLL_SECONDS, poll_delay, is_discovery_query,
 )
 
 import api
@@ -516,8 +516,7 @@ def poll_until_done(api_key: str, request_id: str) -> dict[str, Any]:
             )
             return data
 
-        elapsed = time.time() - start
-        time.sleep(1 if elapsed < 15 else 2 if elapsed < 60 else POLL_INTERVAL)
+        time.sleep(poll_delay(time.time() - start))
 
     print(
         json.dumps({"error": "TIMEOUT", "message": "Polling timed out", "request_id": request_id}, ensure_ascii=False),

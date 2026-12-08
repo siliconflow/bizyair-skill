@@ -135,6 +135,8 @@ def _modelzoo_execute(slug: str, args, *, endpoint: str | None=None, display_nam
     """Run a ModelZoo task (fixed route or arbitrary endpoint) through the shared pipeline."""
     import modelzoo
     import api as _api
+    import run_report
+    from concurrent.futures import ThreadPoolExecutor
 
     if endpoint is None:
         endpoint = ROUTE_TABLE[slug]['endpoint']
@@ -142,15 +144,17 @@ def _modelzoo_execute(slug: str, args, *, endpoint: str | None=None, display_nam
     manifest_slug = slug if slug in ROUTE_TABLE else endpoint.replace('/', '-')
     key = _api.require_api_key(args.api_key)
 
-    # Fetch detail first: both validation and payload construction depend on the remote schema.
-    detail_result = modelzoo.get_detail(key, endpoint)
+    track_cost = not run_report.in_batch_child()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        before_future = pool.submit(run_report.balance, key) if track_cost else None
+        detail_result = pool.submit(modelzoo.get_detail, key, endpoint).result()
+    balance_before = before_future.result() if before_future else None
     _api.require_ok(detail_result, 'modelzoo detail')
     detail_data = (detail_result.get('data') or {}).get('data') or detail_result.get('data') or {}
     if not (detail_data.get('input_params') or []):
         print(json.dumps({'error': 'MODELZOO_DETAIL_EMPTY', 'message': f'Could not load the parameter schema for {endpoint}; nothing was submitted', 'endpoint': endpoint}, ensure_ascii=False), file=sys.stderr)
         sys.exit(1)
 
-    # Collect and validate parameters; unknown params, invalid combos and missing prompts are blocked before submission.
     try:
         user_params = _collect_modelzoo_params(slug, args)
     except modelzoo.ParamError as exc:
@@ -163,7 +167,6 @@ def _modelzoo_execute(slug: str, args, *, endpoint: str | None=None, display_nam
     if issues:
         _emit_param_error(modelzoo.ParamError(issues), extra={'endpoint': endpoint})
 
-    # Upload media only after validation passes, to avoid wasted uploads.
     media_overrides: dict[str, list[str]] = {}
     if args.image:
         media_overrides['images'] = [_api.upload_input_file(key, p) for p in args.image]
@@ -179,7 +182,6 @@ def _modelzoo_execute(slug: str, args, *, endpoint: str | None=None, display_nam
 
     print(json.dumps({'action': 'modelzoo_submit', 'endpoint': endpoint, 'payload_preview': {k: (v if len(str(v)) < 100 else str(v)[:100] + '...') for k, v in payload.items()}}, ensure_ascii=False), file=sys.stderr)
 
-    # Create the task
     create_result = _api.require_ok(modelzoo.create_task(key, endpoint, payload), 'modelzoo create')
     create_data = (create_result.get('data') or {}).get('data') or create_result.get('data') or {}
     request_id = create_data.get('request_id')
@@ -189,20 +191,15 @@ def _modelzoo_execute(slug: str, args, *, endpoint: str | None=None, display_nam
 
     print(f'REQUEST_ID:{request_id}', file=sys.stderr)
 
-    # Announce only after a successful submit; never say "submitted" when creation failed.
     print(dispatch_common.build_run_dispatch_message(slug))
 
-    # Poll
     final = modelzoo.poll_until_done(key, request_id)
     outputs = final.get('outputs') or {}
     status = final.get('status')
 
-    if status == 'Success':
-        # Collect outputs and save them (batch children pass --output; single tasks use the default output root).
-        result_items: list[dict[str, str]] = []
-        for media_type in ('texts', 'images', 'videos', 'audios'):
-            for url in (outputs.get(media_type) or []):
-                result_items.append({'type': media_type, 'url': url})
+    ok = status == 'Success'
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        after_future = pool.submit(run_report.balance, key) if track_cost else None
         manifest = modelzoo.save_task_outputs(
             outputs,
             getattr(args, 'output', None),
@@ -211,12 +208,23 @@ def _modelzoo_execute(slug: str, args, *, endpoint: str | None=None, display_nam
             request_id=request_id,
             prompt=normalized_params.get('prompt'),
             params=payload,
-        )
-        summary = f'{display} finished!'
-        if result_items:
-            summary += f' {len(result_items)} output(s).'
+        ) if ok else {}
+    balance_after = after_future.result() if after_future else None
+    name = f"{detail_data.get('display_name') or display} (`{endpoint}`)"
+    seconds = run_report.seconds_text((final.get('cost_times') or {}).get('total_cost_time'))
+    headline = run_report.headline(status, name, seconds, final.get('message') or 'Unknown error', final.get('error_code'), request_id)
+    cost_lines = run_report.cost_lines(balance_before, balance_after, status) if track_cost else []
+
+    if ok:
+        result_items: list[dict[str, str]] = []
+        for media_type in ('texts', 'images', 'videos', 'audios'):
+            for url in (outputs.get(media_type) or []):
+                result_items.append({'type': media_type, 'url': url})
+        summary = f'{headline} {len(result_items)} output(s).' if result_items else headline
         print(json.dumps({
             'status': 'ok',
+            'headline': headline,
+            'cost_lines': cost_lines,
             'summary': summary,
             'verdict': '\n'.join(f"[{item['type']}] {item['url']}" for item in result_items),
             'outputs': result_items,
@@ -226,11 +234,12 @@ def _modelzoo_execute(slug: str, args, *, endpoint: str | None=None, display_nam
             'request_id': request_id,
         }, ensure_ascii=False, indent=2))
     else:
-        message = final.get('message') or 'Unknown error'
         print(json.dumps({
             'error': 'TASK_FAILED',
-            'message': message,
+            'message': final.get('message') or 'Unknown error',
             'status': status,
+            'headline': headline,
+            'cost_lines': cost_lines,
             'request_id': request_id,
         }, ensure_ascii=False), file=sys.stderr)
         sys.exit(1)
@@ -240,12 +249,17 @@ def _modelzoo_prefill(slug: str, args, *, endpoint: str | None=None, display_nam
     """Render a confirmation card from ModelZoo detail input_params (fixed route or endpoint)."""
     import modelzoo
     import api as _api
+    import run_report
+    from concurrent.futures import ThreadPoolExecutor
 
     if endpoint is None:
         endpoint = ROUTE_TABLE[slug]['endpoint']
     display = display_name or dispatch_common.display_model_name(slug)
     key = _api.require_api_key(args.api_key)
-    detail_result = modelzoo.get_detail(key, endpoint)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        price_future = pool.submit(modelzoo.get_price, key, endpoint)
+        detail_result = pool.submit(modelzoo.get_detail, key, endpoint).result()
+    price_result = price_future.result()
     _api.require_ok(detail_result, 'modelzoo prefill detail')
     detail_data = (detail_result.get('data') or {}).get('data') or detail_result.get('data') or {}
     input_params = detail_data.get('input_params') or []
@@ -253,7 +267,6 @@ def _modelzoo_prefill(slug: str, args, *, endpoint: str | None=None, display_nam
         print(json.dumps({'error': 'MODELZOO_DETAIL_EMPTY', 'message': f'Could not load the parameter schema for {endpoint}; no card was generated', 'endpoint': endpoint}, ensure_ascii=False), file=sys.stderr)
         sys.exit(1)
 
-    # The card may leave prompt empty (shown as "enter a value"), but malformed parameters must fail.
     try:
         user_params = _collect_modelzoo_params(slug, args)
     except modelzoo.ParamError as exc:
@@ -267,11 +280,16 @@ def _modelzoo_prefill(slug: str, args, *, endpoint: str | None=None, display_nam
     if issues:
         _emit_param_error(modelzoo.ParamError(issues), extra={'endpoint': endpoint})
 
+    media = {'images': args.image, 'audios': args.audio, 'videos': args.video}
+    payload = modelzoo.build_task_payload(detail_data, normalized_params, media_overrides={k: [f'<local file: {p}>' for p in v] for k, v in media.items() if v})
+    price_data = (price_result.get('data') or {}).get('data') or price_result.get('data') or {}
+    line = run_report.estimate_line(modelzoo.get_indicative_price(key, endpoint, payload), run_report.usage_based(price_data, payload))
     print(card.build_modelzoo_prefill_card(
         display,
         endpoint,
         input_params,
         normalized_params,
+        line,
     ))
 
 

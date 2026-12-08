@@ -27,7 +27,7 @@ import common
 import oss_multipart
 from common import (
     BIZY_MODEL_DETAIL_URL, CREATE_URL, DEFAULT_TIMEOUT, DETAIL_URL,
-    INPUT_COMMIT_URL, MAX_POLL_SECONDS, OUTPUTS_URL, POLL_INTERVAL,
+    INPUT_COMMIT_URL, MAX_POLL_SECONDS, OUTPUTS_URL, poll_delay,
     RESOLVE_VERSION_URL, UPLOAD_TOKEN_URL, WEBAPP_DETAIL_URL_TEMPLATE,
 )
 
@@ -1216,7 +1216,7 @@ def poll_until_done(api_key: str, request_id: str) -> dict[str, Any]:
             consecutive_errors += 1
             if consecutive_errors >= 3:
                 return {'ok': False, 'error': 'POLL_QUERY_FAILED', 'detail': resp.get('error'), 'request_id': request_id}
-            time.sleep(POLL_INTERVAL)
+            time.sleep(poll_delay(time.time() - start))
             continue
         consecutive_errors = 0
         data = extract_result_data(resp)
@@ -1231,5 +1231,5 @@ def poll_until_done(api_key: str, request_id: str) -> dict[str, Any]:
             return outputs_resp
         if status in {'Failed', 'Canceled'}:
             return {'ok': False, 'error': 'TASK_FAILED', 'status': status, 'detail': data, 'request_id': request_id}
-        time.sleep(POLL_INTERVAL)
+        time.sleep(poll_delay(time.time() - start))
     return {'ok': False, 'error': 'TIMEOUT', 'message': 'Polling timed out', 'request_id': request_id}
