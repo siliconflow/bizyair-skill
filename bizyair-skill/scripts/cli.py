@@ -447,6 +447,38 @@ def _emit_param_error(exc):
     sys.exit(2)
 
 
+def _usage_based(price_data: dict, payload: dict) -> bool:
+    for table in price_data.get("price_tables") or []:
+        unit = table.get("unit_name")
+        if unit in ("M Tokens", "1000 chars"):
+            return True
+        if unit == "second" and (table.get("pricing_name") != "Output" or "duration" not in payload):
+            return True
+        if any("bizyair_pixels" in str(c.get("variable_name")) for c in table.get("columns") or []):
+            return True
+    return False
+
+
+def _balance(key: str):
+    import app
+    import api as _api
+    resp = app._wallet_request(key)
+    return app._wallet_total(_api.extract_result_data(resp)) if _api.result_is_ok(resp) else None
+
+
+def _balance_lines(before, after, ok: bool) -> list[str]:
+    usd = common.format_usd
+    if before is None or after is None:
+        if after is not None:
+            return [f"- Balance: {usd(after)}"]
+        return ["- Cost unknown: could not read the balance"]
+    span = f"(balance {usd(before)} → {usd(after)})"
+    delta = before - after
+    if ok:
+        return [f"- Cost: {usd(delta)} {span}"] if delta >= 0 else [f"- Cost unknown: the balance rose during the run {span}"]
+    return [f"- Not charged {span}"] if delta == 0 else [f"- Balance changed by {usd(delta)} {span}"]
+
+
 def _modelzoo_run(rest: list[str]):
     import modelzoo
     import api as _api
@@ -523,7 +555,11 @@ def _modelzoo_run(rest: list[str]):
         price_data = (price_result.get("data") or {}).get("data") or price_result.get("data") or {}
         price = _price_text(price_data) if _api.result_is_ok(price_result) else None
     else:
-        detail_result = _api.require_ok(modelzoo.get_detail(key, endpoint), 'modelzoo-run detail')
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            before_future = pool.submit(_balance, key)
+            detail_result = _api.require_ok(pool.submit(modelzoo.get_detail, key, endpoint).result(), 'modelzoo-run detail')
+        balance_before = before_future.result()
     detail_data = (detail_result.get("data") or {}).get("data") or detail_result.get("data") or {}
     if not (detail_data.get("input_params") or []):
         print(json.dumps({
@@ -561,11 +597,12 @@ def _modelzoo_run(rest: list[str]):
         if videos:
             display_overrides["videos"] = [f"<local file: {p}>" for p in videos]
         payload = modelzoo.build_task_payload(detail_data, params, media_overrides=display_overrides)
+        estimate = modelzoo.get_indicative_price(key, endpoint, payload)
         print("🧾 **ModelZoo confirmation card (not submitted yet)**")
         print(f"- **Model**: {detail_data.get('display_name') or endpoint} (`{endpoint}`)")
-        estimate = modelzoo.estimate_cost(price_data, payload)
-        if estimate:
-            print(f"- **Estimated cost**: ${estimate[0]:.3f} ({' + '.join(estimate[1])})")
+        if estimate and common.format_usd(estimate):
+            note = "; the final charge depends on usage" if _usage_based(price_data, payload) else ""
+            print(f"- **Estimated cost**: {common.format_usd(estimate)} (BizyAir estimate{note})")
         elif price:
             print(f"- **Price**: {price}")
         print("- **Parameters**:")
@@ -627,8 +664,11 @@ def _modelzoo_run(rest: list[str]):
     final = modelzoo.poll_until_done(key, request_id)
     status = final.get("status")
     outputs = final.get("outputs") or {}
+    ok = status == "Success"
 
-    if status == "Success":
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        after_future = pool.submit(_balance, key)
         manifest = modelzoo.save_task_outputs(
             outputs,
             output,
@@ -636,11 +676,25 @@ def _modelzoo_run(rest: list[str]):
             request_id=request_id,
             prompt=params.get("prompt"),
             params=payload,
-        )
-        print(f"\n✅ Success!")
+        ) if ok else {}
+    balance_after = after_future.result()
+
+    name = f"{detail_data.get('display_name') or endpoint} (`{endpoint}`)"
+    millis = (final.get("cost_times") or {}).get("total_cost_time")
+    seconds = f"{millis / 1000:.1f}" if isinstance(millis, (int, float)) else "?"
+    if ok:
+        print(f"\n✅ Done: {name}, {seconds} s on BizyAir")
+    elif status == "Timeout":
+        print(f"\n⏳ Still running: {name}. Stopped waiting; check it with `cli.py modelzoo-status {request_id}`. It may still be charged when it finishes.")
+        balance_before = None
+    else:
+        code = f" (code {final['error_code']})" if final.get("error_code") is not None else ""
+        print(f"\n❌ Failed: {name} after {seconds} s on BizyAir: {final.get('message', '')}{code}")
+    for line in _balance_lines(balance_before, balance_after, ok):
+        print(line)
+    if ok:
         for media_type in ("texts", "images", "videos", "audios"):
-            items = outputs.get(media_type) or []
-            for url in items:
+            for url in outputs.get(media_type) or []:
                 print(f"  [{media_type}] {url}")
         for saved in manifest.get("saved_files") or []:
             print(f"  [saved] {saved}")
@@ -649,7 +703,6 @@ def _modelzoo_run(rest: list[str]):
         for error in manifest.get("download_errors") or []:
             print(f"  [download_error] {json.dumps(error, ensure_ascii=False)}", file=sys.stderr)
     else:
-        print(f"\n❌ {status}: {final.get('message', '')}")
         sys.exit(1)
 
 

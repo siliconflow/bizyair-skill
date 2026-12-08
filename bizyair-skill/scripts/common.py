@@ -82,6 +82,8 @@ MODELZOO_DETAIL_URL = 'https://meta.bizyair.ai/v1/modelzoo/detail/{endpoint}'
 
 MODELZOO_PRICE_URL = 'https://pricing.bizyair.ai/v1/modelzoo/price_table/{endpoint}'
 
+MODELZOO_INDICATIVE_PRICE_URL = 'https://pricing.bizyair.ai/v1/modelzoo/indicative_price/{endpoint}'
+
 MODELZOO_TASK_URL = 'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/{key}'
 
 
