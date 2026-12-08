@@ -138,6 +138,11 @@ def _format_price_tables(tables: list) -> str:
     return ' | '.join(parts)
 
 
+def _price_text(data: dict) -> str | None:
+    tables = data.get("price_tables") or []
+    return (data.get("price_table") or {}).get("simple_price_text") or (_format_price_tables(tables) if tables else None)
+
+
 def _run_script_command(module_name: str, flags: list[str], rest: list[str]) -> None:
     """Run a legacy argparse entry point with a fixed flag prefix."""
     import importlib
@@ -422,8 +427,7 @@ def _modelzoo_price(rest: list[str]):
     key = _get_key(rest)
     result = _api.require_ok(modelzoo.get_price(key, endpoint), 'modelzoo-price')
     data = (result.get("data") or {}).get("data") or result.get("data") or {}
-    tables = data.get("price_tables") or []
-    simple = (data.get("price_table") or {}).get("simple_price_text") or (_format_price_tables(tables) if tables else None)
+    simple = _price_text(data)
     if simple:
         print(f"Price: {simple}")
     if "--full" in rest or not simple:
@@ -509,8 +513,17 @@ def _modelzoo_run(rest: list[str]):
         }, ensure_ascii=False), file=sys.stderr)
         sys.exit(2)
 
-    # Validate parameters against the detail (unknown parameters / illegal combos / missing prompt are all caught before submitting)
-    detail_result = _api.require_ok(modelzoo.get_detail(key, endpoint), 'modelzoo-run detail')
+    card_mode = "--confirm-run" not in rest
+    if card_mode:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            price_future = pool.submit(modelzoo.get_price, key, endpoint)
+            detail_result = _api.require_ok(pool.submit(modelzoo.get_detail, key, endpoint).result(), 'modelzoo-run detail')
+        price_result = price_future.result()
+        price_data = (price_result.get("data") or {}).get("data") or price_result.get("data") or {}
+        price = _price_text(price_data) if _api.result_is_ok(price_result) else None
+    else:
+        detail_result = _api.require_ok(modelzoo.get_detail(key, endpoint), 'modelzoo-run detail')
     detail_data = (detail_result.get("data") or {}).get("data") or detail_result.get("data") or {}
     if not (detail_data.get("input_params") or []):
         print(json.dumps({
@@ -539,7 +552,7 @@ def _modelzoo_run(rest: list[str]):
         _emit_param_error(modelzoo.ParamError(issues))
     params = normalized_params
 
-    if "--confirm-run" not in rest:
+    if card_mode:
         display_overrides: dict[str, list[str]] = {}
         if images:
             display_overrides["images"] = [f"<local file: {p}>" for p in images]
@@ -548,14 +561,32 @@ def _modelzoo_run(rest: list[str]):
         if videos:
             display_overrides["videos"] = [f"<local file: {p}>" for p in videos]
         payload = modelzoo.build_task_payload(detail_data, params, media_overrides=display_overrides)
-        # Compute red line: without explicit confirmation, emit only the parameter card and never create a task.
-        print("🧾 **ModelZoo prefill confirmation card (not submitted yet)**")
-        print(f"- **endpoint**: `{endpoint}`")
-        print(f"- **Parameters**: {json.dumps(payload, ensure_ascii=False)[:2000]}")
-        if images or audios or videos:
-            print(f"- **Media assets**: {json.dumps({'images': len(images), 'audios': len(audios), 'videos': len(videos)}, ensure_ascii=False)}")
+        print("🧾 **ModelZoo confirmation card (not submitted yet)**")
+        print(f"- **Model**: {detail_data.get('display_name') or endpoint} (`{endpoint}`)")
+        if price:
+            print(f"- **Price**: {price}")
+        print("- **Parameters**:")
+        for field in sorted(detail_data.get("input_params") or [], key=lambda f: f.get("sort") or 0):
+            name = field.get("field_name")
+            if not name:
+                continue
+            value = payload.get(name)
+            if name not in payload:
+                text = "(not set)"
+            else:
+                text = ", ".join(str(v) for v in value) if isinstance(value, list) else str(value)
+            line = f"  - `{name}` = {text[:500]}"
+            if field.get("required"):
+                line += " (required)"
+            options = (field.get("field_options") or {}).get("values")
+            tooltip = field.get("field_tooltip")
+            if options:
+                line += " — options: " + " / ".join(str(o) for o in options)
+            elif tooltip and tooltip != field.get("field_label"):
+                line += f" — {tooltip}"
+            print(line)
         print("")
-        print("If everything looks right, append `--confirm-run` to the end of the same command and run it again to submit (billed at platform prices).")
+        print("Change a value with `--param name=value`. Show this card to the user; submit only after they say to run it, by appending `--confirm-run` to the same command.")
         sys.exit(3)
 
     # Upload media files -> build media_overrides (replaces the default sample assets wholesale)
