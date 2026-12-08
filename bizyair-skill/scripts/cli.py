@@ -44,9 +44,6 @@ Works gallery (new in v1.8.2):
   python3 scripts/cli.py gallery-like <work ID or link>
   python3 scripts/cli.py gallery-favorite <work ID or link>
   python3 scripts/cli.py gallery-unfavorite <work ID or link>
-  python3 scripts/cli.py my-generated [--status all|published|unpublished] [--type WEBAPP,API] [--limit 20]
-  python3 scripts/cli.py my-works                 # legacy entry: works I published
-  python3 scripts/cli.py my-favorites             # legacy entry: works I forked
 
 Personal center (restructured in v1.12.0, recommended):
   python3 scripts/cli.py my-profile                          # profile lookup
@@ -60,9 +57,7 @@ Personal center (restructured in v1.12.0, recommended):
 Model hub / personal center / membership benefits (new in v1.9):
   python3 scripts/cli.py models ["keyword"] [--type LoRA] [--base-model Qwen-Image] [--source community|official]
   python3 scripts/cli.py model-detail <model ID or link>
-  python3 scripts/cli.py my-models
   python3 scripts/cli.py model-types
-  python3 scripts/cli.py profile [show|edit|share]   # legacy entry; edit/share behave like my-profile
   python3 scripts/cli.py plan [--with-tiers]
   python3 scripts/cli.py plan-tiers
   python3 scripts/cli.py notifications [--limit 20]
@@ -194,7 +189,6 @@ _CLI_COMMANDS: dict[str, tuple[str | None, str, dict]] = {
     'gallery': ('gallery', 'cmd_gallery', {}),
     'gallery-search': ('gallery', 'cmd_gallery', {}),
     'gallery-app-works': ('gallery', 'cmd_gallery_app_works', {}),
-    'app-works': ('gallery', 'cmd_gallery_app_works', {}),
     'gallery-detail': ('gallery', 'cmd_gallery_detail', {}),
     'gallery-like': ('gallery', 'cmd_gallery_like', {}),
     'gallery-favorite': ('gallery', 'cmd_gallery_favorite', {}),
@@ -204,15 +198,10 @@ _CLI_COMMANDS: dict[str, tuple[str | None, str, dict]] = {
     'status': ('tasks', 'cmd_status', {}),
     'outputs': ('tasks', 'cmd_outputs', {}),
     'upload': ('tasks', 'cmd_upload', {}),
-    'my-generated': ('gallery', 'cmd_my_generated', {}),
-    'my-works': ('gallery', 'cmd_gallery', {'mine': True}),
-    'my-favorites': ('gallery', 'cmd_gallery', {'favorites': True}),
     'models': ('hub', 'cmd_models', {}),
     'model-detail': ('hub', 'cmd_model_detail', {}),
-    'my-models': ('hub', 'cmd_my_models', {}),
     'model-types': ('hub', 'cmd_model_types', {}),
     'my-profile': ('personal', 'cmd_my_profile', {}),
-    'profile': ('personal', 'cmd_profile', {}),
     'plan': ('account', 'cmd_plan', {}),
     'plan-tiers': ('account', 'cmd_plan_tiers', {}),
     'notifications': ('account', 'cmd_notifications', {}),

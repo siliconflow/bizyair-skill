@@ -16,7 +16,6 @@ The model hub (bizy_models) and ModelZoo are two different things; tell them apa
 | `models ["keyword"]` | Model hub list / search (community by default; `--source official` shows official models) |
 | `model-detail <model ID or link>` | A single model plus all versions |
 | `my-profile published --kind model` | **Models** I published (recommended personal-center entry point; use `--kind app\|workflow` for apps/workflows) |
-| `my-models` | Legacy entry point, models only; `--include-non-models` lists the others as well |
 | `model-types` | Samples which types currently exist, as a reference for `--type` |
 
 Common parameters:
@@ -26,7 +25,6 @@ Common parameters:
 - `--source community|official`
 - `--sort "Most Used"|Recently|Auto` (only these three values are valid; anything else exits locally with code 2)
 - `--page` / `--page-size` (≤100) / `--limit` (≤100)
-- `--include-non-models`: the legacy `my-models` lists only model assets by default; add this to list AI apps / workflows too (the new entry point uses `my-profile published --kind app|workflow` directly)
 - `--reply-format markdown|json`
 
 ## Endpoints

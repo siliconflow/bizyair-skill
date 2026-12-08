@@ -41,11 +41,6 @@ MODEL_PAGE_URL = 'https://www.bizyair.ai/community/models/publicity/{id}'
 MY_MODEL_PAGE_URL = 'https://www.bizyair.ai/community/models/my/{id}'
 APP_PAGE_URL = 'https://www.bizyair.ai/community/app/{id}'
 
-# These two types are not "model assets": Application is an AI app, Workflow is a workflow.
-# my-models lists only real models by default; models also excludes Application by default
-# (Workflow still counts as an asset in the model hub).
-NON_MODEL_TYPES = {'Application', 'Workflow'}
-
 SUPPORTED_SORTS = {'Most Used', 'Recently', 'Auto'}
 DEFAULT_SORT = 'Most Used'
 
@@ -116,11 +111,6 @@ def my_models(api_key: str, user_id: str, *, keyword: str | None=None, sort: str
     if keyword:
         params.append(('keyword', keyword))
     return api.safe_request_json('GET', USER_MODELS_URL.format(user_id=user_id), api_key, params=params)
-
-
-def current_user_id(api_key: str) -> str | None:
-    data = api.extract_result_data(api.safe_request_json('GET', META_BASE + '/v1/user/info', api_key)) or {}
-    return data.get('id')
 
 
 # ---------------------------------------------------------------------------
@@ -196,24 +186,6 @@ def extract_page(result: dict[str, Any]) -> dict[str, Any]:
         data = data['data']
     items = data.get('list') or []
     return {'list': items if isinstance(items, list) else [], 'total': data.get('total')}
-
-
-def filter_model_assets(items: list[Any], *, keep_types: list[str] | None=None, include_non_models: bool=False) -> list[Any]:
-    """Keep only real model assets by default.
-
-    - With an explicit `--type Application` / `--type Workflow`, respect the user's choice
-      (keep whatever matches keep_types);
-    - `--include-non-models` keeps everything.
-    """
-    keep = {str(t) for t in (keep_types or [])}
-    results = []
-    for item in items or []:
-        if not isinstance(item, dict):
-            continue
-        kind = str(item.get('type') or '')
-        if include_non_models or kind not in NON_MODEL_TYPES or kind in keep:
-            results.append(item)
-    return results
 
 
 def _fmt_size(size: Any) -> str:
@@ -336,7 +308,7 @@ def _parse_list_args(rest: list[str]) -> dict[str, Any]:
     options: dict[str, Any] = {
         'keyword': '', 'source': 'community', 'model_types': [], 'base_models': [],
         'sort': None, 'page': 1, 'page_size': 20, 'limit': 20,
-        'reply_format': 'markdown', 'api_key': None, 'include_non_models': False,
+        'reply_format': 'markdown', 'api_key': None,
     }
     positionals: list[str] = []
     index = 0
@@ -366,10 +338,6 @@ def _parse_list_args(rest: list[str]) -> dict[str, Any]:
             elif flag == '--api-key':
                 options['api_key'] = value
             index += 2
-            continue
-        if flag == '--include-non-models':
-            options['include_non_models'] = True
-            index += 1
             continue
         if not flag.startswith('--'):
             positionals.append(flag)
@@ -441,46 +409,6 @@ def cmd_model_detail(rest: list[str]) -> None:
     model['description'] = data.get('user_description')
     payload['model'] = model
     payload['reply_markdown'] = build_detail_markdown(payload)
-    print(json.dumps(payload, ensure_ascii=False, indent=2) if options['reply_format'] == 'json' else payload['reply_markdown'])
-
-
-def cmd_my_models(rest: list[str]) -> None:
-    options = _parse_list_args(rest)
-    key = api.require_api_key(options['api_key'])
-    user_id = current_user_id(key)
-    if not user_id:
-        print('Cannot read the current user info; check that the API key is valid', file=sys.stderr)
-        raise SystemExit(1)
-
-    result = my_models(key, user_id, keyword=options['keyword'] or None, sort=options['sort'],
-                       page=options['page'], page_size=options['page_size'])
-    page = extract_page(result) if api.result_is_ok(result) else {'list': [], 'total': None}
-    server_total = page['total']
-    if api.result_is_ok(result):
-        page['list'] = filter_model_assets(page['list'], keep_types=options['model_types'],
-                                            include_non_models=options['include_non_models'])
-        page['total'] = len(page['list'])
-    payload: dict[str, Any] = {
-        'scope': 'my-models',
-        'user_id': user_id,
-        'query': {'keyword': options['keyword'] or None, 'sort': resolve_sort(options['sort']), 'page': options['page']},
-        'count': min(len(page['list']), options['limit']),
-        'total': page['total'],
-        'server_total': server_total,
-        'results': summarize_models(page['list'], page_variant='my')[: options['limit']],
-    }
-    if not api.result_is_ok(result):
-        payload.update({'error': 'REMOTE_REQUEST_FAILED', 'message': api.request_error_message(result),
-                        'http_status': result.get('status')})
-        payload['reply_markdown'] = build_list_markdown(payload)
-        print(json.dumps(payload, ensure_ascii=False, indent=2), file=sys.stderr)
-        raise SystemExit(1)
-
-    markdown = build_list_markdown(payload).replace('**Model hub**', '**Models I published**', 1)
-    hidden = (server_total or 0) - len(page['list']) if server_total is not None else 0
-    if hidden > 0 and not options['include_non_models']:
-        markdown = markdown.rstrip() + f"\n\n({hidden} non-model objects -- AI apps or workflows -- are excluded; `--include-non-models` lists them too.)\n"
-    payload['reply_markdown'] = markdown
     print(json.dumps(payload, ensure_ascii=False, indent=2) if options['reply_format'] == 'json' else payload['reply_markdown'])
 
 

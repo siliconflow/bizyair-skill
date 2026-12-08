@@ -293,7 +293,7 @@ def _success_markdown(payload: dict[str, Any]) -> str:
             f"- Source link: {payload.get('source_url')}\n"
             + (f"- Model name: {payload['model'].get('name')}\n" if payload.get('model', {}).get('name') else '')
             + '\nWhen the platform already has a model with the same name and type, the official CLI skips it. '
-              'To repost: delete the old model in `my-models`, or pass `--name` with a different name.'
+              'To repost: delete the old model on BizyAir (find it with `my-profile published --kind model`), or pass `--name` with a different name.'
         )
     model = payload.get('model') or {}
     lines = [f"Model reposted: **{model.get('name') or '(name not parsed)'}** ({payload.get('source')})"]

@@ -218,25 +218,6 @@ def summarize_credits(data: dict[str, Any]) -> dict[str, Any]:
 # markdown
 # ---------------------------------------------------------------------------
 
-def build_profile_markdown(payload: dict[str, Any]) -> str:
-    if payload.get('error'):
-        return f"Lookup failed: {payload.get('message') or 'unknown error'}"
-    p = payload.get('profile') or {}
-    lines = [f"**{p.get('nick_name') or '(no nickname)'}**", '']
-    lines.append(f"Membership level: {p.get('level_name') or 'unknown'} (level {p.get('level')})")
-    if p.get('email'):
-        lines.append(f"Email: {p['email']}")
-    if p.get('language'):
-        lines.append(f"Language: {p['language']}")
-    binds = p.get('binds') or {}
-    if binds:
-        bound = [name for name, ok in binds.items() if ok]
-        lines.append('Third-party bindings: ' + (', '.join(bound) if bound else 'none'))
-    if p.get('avatar'):
-        lines.extend(['', f"![avatar]({p['avatar']})"])
-    return '\n'.join(lines) + '\n'
-
-
 def build_plan_markdown(payload: dict[str, Any]) -> str:
     if payload.get('error'):
         return f"Lookup failed: {payload.get('message') or 'unknown error'}"
@@ -366,19 +347,6 @@ def _fail(payload: dict[str, Any], options: dict[str, Any], markdown_builder) ->
     payload['reply_markdown'] = markdown_builder(payload)
     print(json.dumps(payload, ensure_ascii=False, indent=2), file=sys.stderr)
     raise SystemExit(1)
-
-
-def cmd_profile(rest: list[str]) -> None:
-    options = _parse_args(rest)
-    key = api.require_api_key(options['api_key'])
-    result = get_profile(key)
-    payload: dict[str, Any] = {}
-    if not api.result_is_ok(result):
-        payload.update({'error': 'REMOTE_REQUEST_FAILED', 'message': api.request_error_message(result), 'http_status': result.get('status')})
-        _fail(payload, options, build_profile_markdown)
-    payload['profile'] = summarize_profile(api.extract_result_data(result) or {})
-    payload['reply_markdown'] = build_profile_markdown(payload)
-    _emit(payload, options)
 
 
 def cmd_plan(rest: list[str]) -> None:

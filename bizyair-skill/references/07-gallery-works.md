@@ -15,7 +15,6 @@ and authenticates with the same API Key (`Authorization: Bearer sk-…`), with n
 | `gallery-detail <ID or link>` | Work details | read |
 | `my-profile published --kind creation` | Works I published (recommended entry point, aggregated under the personal center) | read |
 | `my-profile forked --kind creation` | Works I forked (recommended entry point) | read |
-| `my-works` / `my-favorites` | Legacy entry points, each equivalent to one of the two above | read |
 | `gallery-like <ID or link>` | Like | write (additive, cannot be undone) |
 | `gallery-favorite <ID or link>` | Favorite | write (reversible) |
 | `gallery-unfavorite <ID or link>` | Remove favorite | write (reversible) |
@@ -28,7 +27,7 @@ Search by model adds: `--model` (= `--generated-by`), `--max-scan` (2 pages by d
 ## My generated outputs
 
 The web page "Personal center → My generated" corresponds to the endpoint: `GET /v1/userspace/{user_id}/task/outputs`.
-In the personal center prefer `my-profile generated`; it is equivalent to `my-generated`.
+Use `my-profile generated`.
 It is different data from "My published": this list contains both published and unpublished outputs.
 
 ```bash

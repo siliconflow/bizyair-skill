@@ -744,7 +744,7 @@ def _fmt_dimensions(work: dict[str, Any]) -> str:
 
 def build_list_markdown(payload: dict[str, Any]) -> str:
     scope = payload.get('scope') or 'community'
-    scope_label = {'community': 'Work gallery', 'search': 'Work search', 'mine': 'My published', 'favorites': 'My favorites', 'app-works': 'App works'}.get(scope, scope)
+    scope_label = {'community': 'Work gallery', 'search': 'Work search', 'app-works': 'App works'}.get(scope, scope)
     keyword = (payload.get('query') or {}).get('keyword')
     model_query = (payload.get('query') or {}).get('model')
     sort_label = {'Recently': 'recent', 'Recommend': 'recommended'}.get((payload.get('query') or {}).get('sort'), payload.get('query', {}).get('sort'))
@@ -1008,7 +1008,7 @@ def cmd_gallery_app_works(rest: list[str]) -> None:
         raise SystemExit(1)
 
 
-def cmd_gallery(rest: list[str], *, mine: bool=False, favorites: bool=False) -> None:
+def cmd_gallery(rest: list[str]) -> None:
     options = _parse_common_args(rest)
     resolved_sort = resolve_sort(options['sort'])
     if resolved_sort not in SUPPORTED_SORTS:
@@ -1029,7 +1029,7 @@ def cmd_gallery(rest: list[str], *, mine: bool=False, favorites: bool=False) -> 
     key = api.require_api_key(options['api_key'])
     keyword = options['keyword']
 
-    if options['model'] and not mine and not favorites:
+    if options['model']:
         payload = _model_search_payload(key, options)
         if options['reply_format'] == 'json':
             print(json.dumps(payload, ensure_ascii=False, indent=2))
@@ -1039,7 +1039,7 @@ def cmd_gallery(rest: list[str], *, mine: bool=False, favorites: bool=False) -> 
             raise SystemExit(1)
         return
 
-    scope = 'mine' if mine else ('favorites' if favorites else ('search' if keyword else 'community'))
+    scope = 'search' if keyword else 'community'
 
     result = list_works(
         key,
@@ -1047,13 +1047,9 @@ def cmd_gallery(rest: list[str], *, mine: bool=False, favorites: bool=False) -> 
         sort=options['sort'],
         page=options['page'],
         page_size=options['page_size'],
-        mine=mine,
-        favorites=favorites,
     )
     page = extract_page(result) if api.result_is_ok(result) else {'list': [], 'total': None}
-    # "My published" falls back to "me" when owner is missing; "my favorites" are other people's works, so they must not be labeled "me".
-    owner_fallback = 'me' if mine else None
-    results = summarize_works(page['list'], owner_fallback=owner_fallback)[: options['limit']]
+    results = summarize_works(page['list'])[: options['limit']]
     payload: dict[str, Any] = {
         'scope': scope,
         'query': {
@@ -1170,7 +1166,7 @@ def cmd_my_generated(rest: list[str]) -> None:
     key = api.require_api_key(options['api_key'])
     user_id = current_user_id(key)
     if not user_id:
-        print('Cannot get user_id: first use `cli.py profile` to confirm the API Key is valid', file=sys.stderr)
+        print('Cannot get user_id: first use `cli.py my-profile` to confirm the API Key is valid', file=sys.stderr)
         raise SystemExit(1)
 
     published_map, published_complete = fetch_published_output_map(key)
@@ -1312,7 +1308,7 @@ def _single_work_command(rest: list[str], *, action: str) -> None:
         if action == 'gallery-like':
             payload['reply_markdown'] += '\n\nNote: the like endpoint is additive, so liking repeatedly keeps raising the count; there is currently no available endpoint to unlike.'
         elif action == 'gallery-favorite':
-            payload['reply_markdown'] += '\n\nThe platform "favorite" forks a copy; see it with `my-favorites`. Unfavoriting deletes that fork copy and leaves the original work untouched.'
+            payload['reply_markdown'] += '\n\nThe platform "favorite" forks a copy; see it with `my-profile forked`. Unfavoriting deletes that fork copy and leaves the original work untouched.'
         elif action == 'gallery-unfavorite':
             payload['reply_markdown'] += '\n\nThe platform "unfavorite" deletes the copy forked when you favorited it (the original work is untouched).'
     else:

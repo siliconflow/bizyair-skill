@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """personal.py — personal center (my-profile), new in v1.12.0.
 
-Consolidates the previously scattered my-works / my-favorites / my-models / profile
-into one clear hierarchy:
+Subcommands:
 
   my-profile published   what I published: works / AI apps / workflows / models
   my-profile forked      what I forked: works / AI apps / workflows / models
@@ -663,21 +662,6 @@ def cmd_my_profile(rest: list[str]) -> None:
     else:
         print(f'Unknown subcommand: {sub}; choose published / forked / generated / show / edit / share', file=sys.stderr)
         raise SystemExit(2)
-
-
-def cmd_profile(rest: list[str]) -> None:
-    """Legacy entry point: profile shows the profile by default; profile edit/share use the new logic."""
-    if rest and rest[0].lower() in {'edit', 'update', 'share', 'link', 'show', 'info'}:
-        sub = rest[0].lower()
-        tail = rest[1:]
-        if sub in {'edit', 'update'}:
-            cmd_edit(tail)
-        elif sub in {'share', 'link'}:
-            cmd_share(tail)
-        else:
-            cmd_show(tail)
-        return
-    cmd_show(rest)
 
 
 def _cmd_generated(rest: list[str]) -> None:

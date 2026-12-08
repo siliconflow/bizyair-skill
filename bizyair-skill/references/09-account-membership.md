@@ -10,8 +10,6 @@ my-profile
   4. show / edit / share   Profile query, edit, share
 ```
 
-The legacy commands `my-works` / `my-favorites` / `my-models` / `profile` are kept for compatibility, but new requests should use `my-profile`.
-
 ## Commands
 
 | Command | Purpose | Endpoint |
@@ -58,7 +56,7 @@ python3 scripts/cli.py my-profile published --reply-format json
 
 ## generated: output list (read-only)
 
-- `my-profile generated` is equivalent to `my-generated`; it lists task outputs and marks them `published` / `unpublished` / `unknown` / `not_publishable`.
+- `my-profile generated` lists task outputs and marks them `published` / `unpublished` / `unknown` / `not_publishable`.
 - Publishing generated outputs is not available in this skill. `--publish` / `--output-id` / `--confirm-publish` return `GALLERY_PUBLISH_REMOVED` (exit 2) and send no request.
 - Read-only examples:
 

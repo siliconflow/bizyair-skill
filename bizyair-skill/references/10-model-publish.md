@@ -121,7 +121,7 @@ A plain sha256 yields `40021 file signature error`, and creating the model then 
 
 - Review: after publishing, the model enters platform review; until it passes it is visible only on the "My models" page and does not enter the community list
 - Cost: uploading model files does not deduct credits; only generation tasks that use the model are billed
-- Verified in `my-models`: the new model appears in my model list (type LoRA etc.)
+- Verified in `my-profile published --kind model`: the new model appears in my model list (type LoRA etc.)
 
 ## Error reference
 
