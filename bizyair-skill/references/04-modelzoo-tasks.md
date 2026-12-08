@@ -142,7 +142,7 @@ python3 scripts/cli.py modelzoo-price qwen-image-2-1-official/text-to-image
 When `price_tables` is empty it shows the fallback: "no price information is available for this model, charged per actual usage".
 Add `--full` to also print the raw JSON.
 
-The `indicative_price` endpoint currently returns 500 and is unavailable; do not call it.
+The confirmation card of `modelzoo-run` shows BizyAir's own estimate for the exact parameters (`POST /v1/modelzoo/indicative_price/{endpoint}`). For token, character or input-length billing it is a floor, and the card says the final charge depends on usage.
 
 ## Create task
 

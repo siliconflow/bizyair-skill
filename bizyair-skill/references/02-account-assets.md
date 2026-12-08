@@ -56,5 +56,4 @@ The `POST /x/v1/modelzoo/mycalls` in the upstream docs is a path that does not a
 `https://meta.bizyair.ai/v1/modelzoo/mycalls` (GET / POST) **returns 404**, and single-record detail is equally
 unavailable. Therefore this edition has **no** call-records subcommand, and will not pretend it can query them.
 
-To check historical consumption, use the task status command per `request_id`:
-`python3 scripts/cli.py modelzoo-status <request_id> --full` (it shows the exact charge when `usage` is included).
+Task results carry no charge field. `modelzoo-run` ends every confirmed run with the cost measured from the wallet balance before and after the run, and the remaining balance.
