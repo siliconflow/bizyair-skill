@@ -93,11 +93,11 @@ When an LLM receives a user request, look at this table first and find the match
 | Search ModelZoo underlying endpoints (stable per-run billing, explicit parameters) | `cli.py pick-modelzoo-image "<word>"` / `pick-modelzoo-video "<word>"` | generate |
 | **Explicitly want a community AI app / a specific play (non-default)** | `cli.py pick-image "<word>" --remote` / `pick-video "<word>" --remote` | apps-workflows |
 | Search workflows (workflows only, no AI apps mixed in) | `cli.py search-workflows "<word>" [--sort "Recently"] [--limit 20]` | apps-workflows |
-| Run a known AI app / a workflow with a linked app (direct via link or numeric ID) | `cli.py info <link-or-id>` → `prefill` → `run` | apps-workflows |
+| Run a known AI app / a workflow with a linked app (direct via link or numeric ID) | `cli.py info <link-or-id>` → `run` card → `run --confirm-run` | apps-workflows |
 | See what a BizyAir object (link / ID) is for | `cli.py info <link-or-id>` | apps-workflows |
 | Export a public workflow as ComfyUI JSON (read-only, no charge) | `cli.py download-workflow <link-or-id> [-o path] [--version v1.0]` | apps-workflows |
 | See details / price of a ModelZoo endpoint | `cli.py modelzoo-detail <endpoint>` / `modelzoo-price <endpoint>` | generate |
-| Run an AI app | `cli.py prefill <link-or-id>` → user confirms → `cli.py run <link-or-id>` | apps-workflows |
+| Run an AI app | `cli.py run <link-or-id>` (card) → user confirms → the same command with `--confirm-run` | apps-workflows |
 | Run a ModelZoo task | `cli.py modelzoo-run <endpoint> --param k=v --confirm-run` | generate |
 | Check a task status (resume check after run) | `cli.py status <request_id>` | tasks |
 | Get task outputs / download | `cli.py outputs <request_id> [-o dir]` | tasks |
@@ -154,7 +154,7 @@ Only look at the matching reference by problem type, to avoid loading everything
 1. **Execution permission**: a plain app can be executed directly; a workflow with a linked app can be executed; a workflow without a linked app cannot run.
 2. **Default ≠ execution**: "default / you decide / go with the recommendation" only authorizes prefilling the parameter card, and is not an execution signal.
 3. **Multiple tasks go through batch**: when the user says "multiple / separately / in parallel / batch", use `batch-prefill` instead of looping single tasks.
-4. **Compute red line**: every run consumes the user's real balance. Without receiving "start / just run / confirm execution", never add `--confirm-run` or `--run`. The same applies to `modelzoo-run` — **without `--confirm-run` it only produces a parameter card and does not submit** (exit code 3); after confirmation, add the flag and run again. **`batch-run` is subject to the same gate**: without `--confirm-run` it only outputs the batch parameter card and exits with code 3, creating no tasks.
+4. **Compute red line**: every run consumes the user's real balance. Without receiving "start / just run / confirm execution", never add `--confirm-run`. `run` and `modelzoo-run` **without `--confirm-run` only produce a parameter card and do not submit** (exit code 3); after confirmation, add the flag and run again. **`batch-run` is subject to the same gate**: without `--confirm-run` it only outputs the batch parameter card and exits with code 3, creating no tasks.
    - **One confirmation submits once**: what the user confirms is the current set of parameters and this one run, not authorization to "run until satisfied".
    - **Never auto-rerun because you are dissatisfied yourself**: the agent must not submit again just because it thinks the image does not look good, the style is wrong, or the quality is insufficient. Show the result and the problem to the user first; only after the user explicitly says "rerun / run again / try other parameters" and reconfirms the cost, may it resubmit.
    - **Check first when the submit result is unknown**: if `run` did not return a request_id, do not infer the task result from `credits` — `credits` is a recharge/gift ledger, not a task-billing log. Ask the user for the task ID/link, or have them check the BizyAir task page; `status` / `modelzoo-status` also require a task ID. For a batch, use `batch-status`. Never rerun directly; better to check once more than to be charged twice.

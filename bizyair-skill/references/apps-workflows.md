@@ -12,8 +12,8 @@ Community AI apps (a form you fill in and run) and workflows (ComfyUI node graph
 | `cli.py search "<keyword>"` | One raw list request over all object types | `--modality` (`Application`, `Workflow` or a model type), `--compact` (short table of `--limit` rows); sort default Recently | read |
 | `cli.py browse` | Lists objects with no keyword | `--modality` as for `search`; sort default Recently | read |
 | `cli.py info <link or ID>` | Shows name, type, `page_url`, execution ID, whether it can run, inputs and fields | none | read |
-| `cli.py prefill <link or ID>` | Builds the confirmation card with the `PRICE:` line; submits nothing | run options below | read |
-| `cli.py run <link or ID>` | Submits the app task at once, waits up to 15 minutes, downloads the outputs | run options below; `-o <dir or file>` (default a new folder under `bizyair-outputs/`) | charges |
+| `cli.py prefill <link or ID>` | Prints the same card as `run` without `--confirm-run` | run options below | read |
+| `cli.py run <link or ID>` | Without `--confirm-run`: prints the confirmation card with the `PRICE:` line, submits nothing, exits 3. With it: submits the app task, waits up to 15 minutes, downloads the outputs | run options below; `--confirm-run`; `-o <dir or file>` (default a new folder under `bizyair-outputs/`) | charges with `--confirm-run` |
 | `cli.py download-workflow <link or ID>` | Exports the workflow behind a public workflow or AI app as ComfyUI JSON plus `.meta.json` | `-o <dir or .json file>` (default `bizyair-outputs/workflows/`), `--version <version label or version ID>` (default the first), `--force` (overwrite), `--no-meta` | read; writes a local file |
 | `cli.py app-md` | Prints every community AI app (up to 2000, most used first) as a Markdown table with execution IDs | `--save` (writes `APPS.md` under `bizyair-outputs/`), `--out <dir or file>` (with `--save`) | read; `--save` writes a local file |
 
@@ -30,10 +30,10 @@ Run options, the same for `prefill` and `run`:
 
 1. Get the target. If the user gave a link or ID, use it. Otherwise run `cli.py pick-image "<keywords>"` or `cli.py pick-video "<keywords>"`, show `reply_markdown` as is, and let the user pick by number. Use that candidate's `id` or `page_url`.
 2. To learn what the app does or see all its fields, run `cli.py info <link or ID>` (fields are in `result.summary.resolved_contract.fields`).
-3. Write the prompt as described in [generate.md](generate.md), then run `cli.py prefill <link or ID> --prompt "..." [--image ./in.png] [--param "..."]`.
-4. Read the card. "Current status" says whether it can run. `[to be filled in]` and `[to provide N image(s)]` mark missing inputs: get them from the user and prefill again.
+3. Write the prompt as described in [generate.md](generate.md), then run `cli.py run <link or ID> --prompt "..." [--image ./in.png] [--param "..."]`. Without `--confirm-run` it only prints the card.
+4. Read the card. "Current status" says whether it can run. `[to be filled in]` and `[to provide N image(s)]` mark missing inputs: get them from the user and print the card again.
 5. Show the card and ask whether to run.
-6. After the go-ahead, run `cli.py run <same link or ID>` with exactly the options of the confirmed `prefill`. It submits as soon as it is called; there is no confirmation flag.
+6. After the go-ahead, run the same command with `--confirm-run` added and nothing else changed.
 7. Report from the `RESULT:` line and give the user the `OUTPUT_FILE:` paths.
 
 ## Finding and exporting workflows
@@ -41,7 +41,7 @@ Run options, the same for `prefill` and `run`:
 1. Run `cli.py search-workflows "<keyword>"` and show its `reply_markdown`.
 2. On 0 results, ask for a more specific model or task word, or a link. Do not switch to `pick-image` and offer apps as workflows.
 3. Export with `cli.py download-workflow <ID or page_url>` and give the user `saved_path`.
-4. To run a workflow, pass its ID to `prefill` and `run`. This works only when it has a linked app, which is what actually runs. Without one, the user can only open it in the ComfyUI editor on bizyair.ai.
+4. To run a workflow, pass its ID to `run`. This works only when it has a linked app, which is what actually runs. Without one, the user can only open it in the ComfyUI editor on bizyair.ai.
 
 ## Good to know
 

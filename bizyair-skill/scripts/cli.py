@@ -18,7 +18,7 @@ Usage:
   python3 scripts/cli.py info <link_or_id>
   python3 scripts/cli.py download-workflow <link_or_id> [-o output path] [--version v1.0]
   python3 scripts/cli.py prefill <link_or_id> --prompt "xxx"
-  python3 scripts/cli.py run <app_id> --prompt "xxx"
+  python3 scripts/cli.py run <app_id> --prompt "xxx" [--confirm-run]
   python3 scripts/cli.py pick-image "<keyword>" --remote
   python3 scripts/cli.py pick-video "<keyword>" --remote
   python3 scripts/cli.py batch-prefill --model <route> --batch-json '[...]'

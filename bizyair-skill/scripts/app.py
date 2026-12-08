@@ -12,7 +12,7 @@ Entry points:
                                             _strip_info_debug_payload)
   --prefill-card <link-or-id>              build a confirmation card (single renderer, used by
                                             the 10 fixed menu models and any remote app)
-  --run <app-id>                           actually submit a run (create task, poll, download)
+  --run <app-id>                           the card; with --confirm-run, submit, poll and download
 
 api.py / remote.py / contract.py are the muscles behind app.py; this file mainly does
 CLI parsing + routing.
@@ -531,6 +531,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--base-models')
     p.add_argument('--with-workflow', action='store_true', help='When used with --info --remote, also resolve the first version workflow JSON')
     p.add_argument('--run', dest='app')
+    p.add_argument('--confirm-run', action='store_true')
     p.add_argument('--prompt')
     p.add_argument('--image', action='append')
     p.add_argument('--audio', action='append')
@@ -582,6 +583,9 @@ def main():
         cmd_info(args.info, remote=args.remote, api_key_arg=args.api_key, include_workflow=args.with_workflow)
         return
     if args.app:
+        if not args.confirm_run:
+            cmd_prefill_card(args.app, args)
+            sys.exit(3)
         cmd_run(args)
         return
     build_parser().print_help()

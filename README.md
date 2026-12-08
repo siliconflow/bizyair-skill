@@ -175,10 +175,10 @@ python3 scripts/cli.py pick-modelzoo-image "remove background"
 python3 scripts/cli.py modelzoo-run <endpoint> --param image_urls="https://..."
 python3 scripts/cli.py modelzoo-run <endpoint> --param image_urls="https://..." --confirm-run
 
-# Inspect, prefill, and run an AI app
+# Inspect and run an AI app (card first, then --confirm-run)
 python3 scripts/cli.py info <id-or-url> --with-workflow
-python3 scripts/cli.py prefill <id-or-url> --image ./input.jpg
 python3 scripts/cli.py run <id-or-url> --image ./input.jpg
+python3 scripts/cli.py run <id-or-url> --image ./input.jpg --confirm-run
 
 # Resume or download a task
 python3 scripts/cli.py status <request_id>

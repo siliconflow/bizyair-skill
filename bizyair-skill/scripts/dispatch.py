@@ -514,7 +514,7 @@ def main():
         return
 
     # Non-fixed model: legacy webapp path (user-provided AI app link / ID)
-    cmd = list(base_cmd) + ['--run', app_id]
+    cmd = list(base_cmd) + ['--run', app_id, '--confirm-run']
     prompt_bundle = card.build_prompt_bundle_for_model(app_id, args)
     execution_prompt = prompt_bundle.get('execution_prompt', '') or (args.prompt or '')
     if execution_prompt:
