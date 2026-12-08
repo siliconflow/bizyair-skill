@@ -11,6 +11,7 @@ Differences from webapp (AI app):
 from __future__ import annotations
 
 import json
+import re
 import sys
 import time
 import urllib.parse
@@ -1024,3 +1025,117 @@ def pick_endpoint_candidates(
             discovery_query=followup_query,
         ),
     }
+
+
+_UNKNOWN = object()
+
+
+def _count_of(value: Any) -> int:
+    if isinstance(value, list):
+        return len([v for v in value if v not in (None, '')])
+    return 1 if value not in (None, '') else 0
+
+
+def _number(value: Any) -> Any:
+    m = re.search(r'-?\d+(?:\.\d+)?', str(value)) if value not in (None, '') else None
+    return float(m.group(0)) if m else _UNKNOWN
+
+
+def _pixels(params: dict) -> Any:
+    for key in ('image_size', 'size'):
+        m = re.fullmatch(r'\s*(\d+)\s*[x×*]\s*(\d+)\s*', str(params.get(key) or ''))
+        if m:
+            return int(m.group(1)) * int(m.group(2))
+    width, height = _number(params.get('width')), _number(params.get('height'))
+    if width is not _UNKNOWN and height is not _UNKNOWN:
+        return width * height
+    megapixels = _number(params.get('megapixels'))
+    return _UNKNOWN if megapixels is _UNKNOWN else megapixels * 1_000_000
+
+
+def _column_value(name: str, params: dict) -> Any:
+    counts = re.findall(r'Count\((\w+)\)', name)
+    if counts:
+        return sum(_count_of(params.get(c)) for c in counts)
+    if name == 'pixels':
+        return _pixels(params)
+    value = params.get(name, _UNKNOWN)
+    return _UNKNOWN if value in (None, '') else value
+
+
+def _cell_matches(cell: Any, value: Any) -> Any:
+    cell = str(cell).strip()
+    if cell in ('', '-', '—'):
+        return True
+    if value is _UNKNOWN:
+        return _UNKNOWN
+    if re.search(r'[<>=]', cell):
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return _UNKNOWN
+        for part in re.split(r'&&|\bAND\b', cell):
+            m = re.fullmatch(r'\s*(?:\w+\s*)?(<=|>=|<|>|==)\s*(-?\d+(?:\.\d+)?)\s*', part)
+            if not m:
+                return _UNKNOWN
+            bound = float(m.group(2))
+            ok = {'<=': number <= bound, '>=': number >= bound, '<': number < bound, '>': number > bound, '==': number == bound}[m.group(1)]
+            if not ok:
+                return False
+        return True
+    return str(value).strip().lower() in [o.strip().lower() for o in cell.split('/')]
+
+
+def _matched_row(table: dict, params: dict) -> Any:
+    cols = [c.get('variable_name') or '' for c in table.get('columns') or []]
+    for index, row in enumerate(table.get('cells_v2') or [[]]):
+        results = [_cell_matches(cell, _column_value(col, params)) for col, cell in zip(cols, row)]
+        if False in results:
+            continue
+        return _UNKNOWN if _UNKNOWN in results else index
+    return None
+
+
+def _quantity(table: dict, row: int, params: dict) -> Any:
+    unit = table.get('unit_name')
+    if unit in ('call', 'song'):
+        return 1
+    if unit == 'image':
+        cols = [c.get('variable_name') or '' for c in table.get('columns') or []]
+        for col, cell in zip(cols, (table.get('cells_v2') or [[]])[row]):
+            m = re.fullmatch(r'\s*>\s*(\d+)\s*', str(cell))
+            if col.startswith('Count(') and m:
+                return max(0, _column_value(col, params) - int(m.group(1)))
+        return 1 if params.get('num_images') in (None, '') else _number(params['num_images'])
+    if unit == 'second' and table.get('pricing_name') == 'Output':
+        return _number(params.get('duration'))
+    if unit == 'MP':
+        pixels = _pixels(params)
+        return _UNKNOWN if pixels is _UNKNOWN else pixels / 1_000_000
+    return _UNKNOWN
+
+
+def estimate_cost(price_data: dict, params: dict) -> tuple[float, list[str]] | None:
+    tables = price_data.get('price_tables') or []
+    if not tables:
+        return None
+    total, parts = 0.0, []
+    for table in tables:
+        row = _matched_row(table, params)
+        if row is _UNKNOWN:
+            return None
+        if row is None:
+            if table.get('pricing_name') == 'Output':
+                return None
+            continue
+        qty = _quantity(table, row, params)
+        if qty is _UNKNOWN:
+            return None
+        values = table.get('pricing_values') or []
+        unit_price = _number(values[row]) if row < len(values) else _UNKNOWN
+        if unit_price is _UNKNOWN:
+            return None
+        unit_price /= 1000
+        total += unit_price * qty
+        parts.append(f"{table.get('pricing_name')} ${unit_price:.3f} × {qty:g} {table.get('unit_name')}")
+    return (round(total, 6), parts) if parts else None

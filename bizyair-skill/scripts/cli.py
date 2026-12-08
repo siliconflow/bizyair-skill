@@ -563,7 +563,10 @@ def _modelzoo_run(rest: list[str]):
         payload = modelzoo.build_task_payload(detail_data, params, media_overrides=display_overrides)
         print("🧾 **ModelZoo confirmation card (not submitted yet)**")
         print(f"- **Model**: {detail_data.get('display_name') or endpoint} (`{endpoint}`)")
-        if price:
+        estimate = modelzoo.estimate_cost(price_data, payload)
+        if estimate:
+            print(f"- **Estimated cost**: ${estimate[0]:.3f} ({' + '.join(estimate[1])})")
+        elif price:
             print(f"- **Price**: {price}")
         print("- **Parameters**:")
         for field in sorted(detail_data.get("input_params") or [], key=lambda f: f.get("sort") or 0):
