@@ -661,15 +661,21 @@ def _modelzoo_status(rest: list[str]):
     import modelzoo
     import api as _api
 
-    request_id = rest[0] if rest and not rest[0].startswith("--") else ""
+    request_id = rest[0] if rest and not rest[0].startswith("-") else ""
     if not request_id:
-        print("Usage: cli.py modelzoo-status <request_id> [--full]")
+        print("Usage: cli.py modelzoo-status <request_id> [-o DIR] [--full]")
         sys.exit(2)
 
     key = _get_key(rest)
     result = _api.require_ok(modelzoo.query_task(key, request_id), 'modelzoo-status')
     data = (result.get("data") or {}).get("data") or result.get("data") or {}
+    output = next((rest[i + 1] for i, flag in enumerate(rest[:-1]) if flag in ("-o", "--output")), None)
+    if output and data.get("status") == "Success":
+        manifest = modelzoo.save_task_outputs(data.get("outputs"), output, request_id=request_id)
+        data = {**data, **{k: manifest[k] for k in ("saved_files", "manifest_path", "download_errors")}}
     _dump_json(data, value_limit=None if "--full" in rest else DEFAULT_VALUE_LIMIT)
+    if data.get("download_errors"):
+        sys.exit(1)
 
 
 def _modelzoo_pick(rest: list[str], *, modality: str):

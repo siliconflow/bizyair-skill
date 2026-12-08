@@ -30,7 +30,7 @@ Use this when `run` ended with status `Timeout`, was interrupted, the conversati
 - Stopping a `run` process does not stop the task. There is no way to cancel a submitted task; tell the user so.
 - A failed download is not a failed task. `outputs -o` exits 1 with `download_error` but still lists the URLs, and `run` warns `DOWNLOAD_ERRORS`. Run `outputs <request_id> -o <dir>` again; never rerun the task.
 - Output links of AI app tasks expire about 15 days after the run (`expired_at` on each output), and some sit on third-party temporary storage. Download with `-o` soon and give the user local files; never promise a link stays reachable.
-- Download with `outputs -o`, not your own HTTP fetch: the storage host refuses some plain clients.
+- Download with `outputs -o` (ModelZoo: `modelzoo-status <request_id> -o <dir>`), not your own HTTP fetch: the storage host refuses some plain clients.
 - `-o` must name an existing directory. A path that does not exist is used as a file name (`<path>.png`, or `<path>-01.png`, `<path>-02.png` for several outputs).
 - Files are saved as `result.<ext>` or `result-01.<ext>`, ... Use a separate directory per task, or a second download overwrites the first.
 - `outputs` lists every output, including intermediate preview images (URLs containing `_temp_` or `rgthree.compare`). Do not show those to the user.

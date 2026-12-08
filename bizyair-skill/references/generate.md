@@ -14,7 +14,7 @@ Generates images, video, audio and text with ModelZoo endpoints: per-run model A
 | `cli.py modelzoo-detail <endpoint>` | Prints the endpoint schema as JSON: `input_params` (field names, types, options, defaults) and `outputs_example`. | `--full` (do not cut strings over 4000 characters) | read |
 | `cli.py modelzoo-price <endpoint>` | Prints the price table on one line, USD per run for each tier. | `--full` (also the raw table) | read |
 | `cli.py modelzoo-run <endpoint>` | Without `--confirm-run`: validates the parameters and prints the confirmation card (every field with its value and options, `PRICE:`), exit 3. With it: submits, waits up to 15 minutes, downloads the outputs, prints `RESULT:`. | `--param name=value` (repeatable; `seed=-1` is random), `--image <file>`, `--image-url <url>`, `--audio <file>`, `--video <file>` (each repeatable), `--image-mode` (`auto` default, `base64`, `oss`), `-o` / `--output` (directory, or file name with extension), `--confirm-run` | charges with `--confirm-run` |
-| `cli.py modelzoo-status <request_id>` | Checks a ModelZoo task once: `status` (`Success`, `Failed`, otherwise still running), `message`, output URLs. Does not wait or download. | `--full` | read |
+| `cli.py modelzoo-status <request_id>` | Checks a ModelZoo task once: `status` (`Success`, `Failed`, otherwise still running), `message`, output URLs. Does not wait. With `-o`, a `Success` task's outputs are downloaded and `run.json` written; `saved_files` lists the paths, and a failed download exits 1 with `download_errors`. | `-o <dir>` (after the request ID), `--full` | read; writes local files with `-o` |
 | `cli.py modelzoo-md` | Exports the whole ModelZoo catalog as Markdown grouped by category, with each endpoint's lowest price per run. | `--save` (also writes `bizyair-outputs/MODELS.md`), `--out <dir or file>` (target for `--save`) | read; writes a local file with `--save` |
 
 ## Running a ModelZoo model
@@ -35,7 +35,7 @@ Generates images, video, audio and text with ModelZoo endpoints: per-run model A
 4. Read the card before showing it. Every field you did not set holds the endpoint's example value, including sample image URLs and sample optional prompts. Override what does not belong to this request. If an image field still holds a sample and the user gave no image, ask for one.
 5. Show the user the model, the price and the parameters that matter, and ask. For changes, make the card again.
 6. After a clear yes, run the same command with `--confirm-run` appended. Give the user the `[saved]` local paths. Show images as `![result](url)` and a video as a bare URL on its own line.
-7. If the run timed out, or its outcome is unclear but you have the `request_id`, check with `python3 scripts/cli.py modelzoo-status <request_id>`. Never run again to find out.
+7. If the run timed out, or its outcome is unclear but you have the `request_id`, check with `python3 scripts/cli.py modelzoo-status <request_id> -o <dir>`: once it is `Success`, the outputs are saved there. Never run again to find out.
 
 ## Good to know
 
