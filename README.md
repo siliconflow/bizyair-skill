@@ -201,17 +201,19 @@ python3 scripts/cli.py outputs <request_id> -o ./results
 ```
 
 Environment overrides include `BIZYAIR_API_KEY`, `BIZYAIR_OUTPUT_DIR`, and `BIZYAIR_STATE_DIR`.
-The full host and batch settings are documented in `bizyair-skill/SKILL.md`.
+Point requests at a staging or proxy host with `BIZYAIR_API_HOST`, `BIZYAIR_META_HOST`, `BIZYAIR_PRICING_HOST` and
+`BIZYAIR_FINANCE_HOST` (or `client.api_host`, `meta_host`, `pricing_host`, `finance_host`); `BIZYAIR_LANG` sets the request language.
+Batch settings are in [`references/batch.md`](bizyair-skill/references/batch.md).
 
 ### The rules that matter
 
 - One confirmation authorizes one submission, not a loop of paid attempts.
 - Automatic app-submit retry is disabled (`WEBAPP_RETRY_LIMIT=0`).
-- If a response is missing, check `status`, `credits`, or `modelzoo-status` before resubmitting.
+- If a response is missing, check `status`, `modelzoo-status` or `batch-status` before resubmitting.
 - AI-app search and workflow search are capped at one round per source.
 - Paid runs are never used as tests.
 
-For the complete command map and API notes, read [`bizyair-skill/SKILL.md`](bizyair-skill/SKILL.md) and the
+For the module map read [`bizyair-skill/SKILL.md`](bizyair-skill/SKILL.md); every command is in the
 [`references/`](bizyair-skill/references/) folder.
 
 </details>
