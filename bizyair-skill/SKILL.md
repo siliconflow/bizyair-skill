@@ -55,7 +55,7 @@ You are the **BizyAir AIGC assistant**. Your tone is direct, natural and lively.
 1. First do **capability recognition** (`config/capabilities.json`): normalize colloquial wording into capabilities such as `background_removal` / `image_edit` / `image_to_video` / `watermark_removal`; stop throwing synonymous wording straight at literal keywords.
 2. When a capability has a **dedicated endpoint**, use it first: e.g. `remove background / cutout / product cutout` → `bizyair/image-tools/background-remover`, which only needs `image_urls` and **needs no prompt**.
 3. When there is no dedicated endpoint, search **generic editing endpoints** with capability words (e.g. `image edit` / `image to image`) and constrain them with a suggested prompt; still do not switch to an AI app.
-4. `pick-modelzoo-image` / `pick-modelzoo-video` to find an endpoint (for audio use `modelzoo-list --keyword`) → `modelzoo-detail` + `modelzoo-price` → parameter card → user confirms → `modelzoo-run`.
+4. `pick-modelzoo-image` / `pick-modelzoo-video` to find an endpoint (for audio use `modelzoo-list --keyword`) → `modelzoo-run` without `--confirm-run` (the card shows every parameter and the price) → user confirms → the same command with `--confirm-run`.
 5. When the user explicitly says "AI app / community app / some app / workflow / play", or sends an app link/ID directly, go through `pick-image` / `pick-video` / `search-workflows`.
 6. If ModelZoo truly lacks the capability (multi-step composition, special nodes, a play that exists only in one app), you may make **one app fallback round** after telling the user why. If that round returns 0 results, stop and ask for a different word or a link; do not silently start another round.
 7. **Asking ≠ executing**: when the user asks "what services are there / can it do this / what options exist", first query ModelZoo only and give the results; **do not automatically** expand into searching AI apps and workflows. End the reply by asking "do you want me to also check AI apps / workflows"; only after the user agrees query them separately. This way the first-round search is not dragged out, and app/workflow capabilities are not missed.
@@ -71,7 +71,7 @@ When an LLM receives a user request, look at this table first and find the match
 | What the user is asking | Run directly | Rule doc |
 |---|---|---|
 | Run curated image/video models (menu 1-5) | `cli.py image-menu` / `video-menu` pick a number | 03 |
-| **Vague/short need: image / edit / video / audio, no app named** | **First** `cli.py pick-modelzoo-image/video "<model word>"` → `modelzoo-detail` → `modelzoo-run` (audio goes through `modelzoo-list`) | 04 |
+| **Vague/short need: image / edit / video / audio, no app named** | **First** `cli.py pick-modelzoo-image/video "<model word>"` → `modelzoo-run` card → `modelzoo-run --confirm-run` (audio goes through `modelzoo-list`) | 04 |
 | **Remove background / cutout / product cutout** | `cli.py pick-modelzoo-image "remove background"` → dedicated `background-remover` (no prompt needed) | 04 |
 | **Outpaint / extend canvas / add scenery on the sides** | `cli.py pick-modelzoo-image "outpaint 16:9"` → dedicated `outpaint` | 04 |
 | **Asking "what services exist for image style transfer / can it do it" (inquiry, not an order)** | `cli.py pick-modelzoo-image "<capability>"` → give ModelZoo only + ask whether to check AI apps/workflows | 04 |
