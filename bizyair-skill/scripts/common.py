@@ -283,7 +283,7 @@ def format_usd(value: Any) -> str | None:
     if amount is None:
         return None
     rounded = amount.quantize(Decimal('0.001'), rounding=ROUND_HALF_UP)
-    return f'${rounded:,}'
+    return f"{'-' if rounded < 0 else ''}${abs(rounded):,}"
 
 
 def format_credits_and_usd(value: Any) -> str | None:
