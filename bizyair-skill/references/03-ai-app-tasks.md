@@ -146,6 +146,7 @@ For English-model scenarios: the agent writes the user's Chinese into a natural 
 
 ### Output delivery
 
+- `run` ends with the generation template from SKILL.md: model, BizyAir time, cost from the balance change, balance left, then the outputs
 - Images: forward as-is with `![generated result](url)`
 - Video: bare URL on its own line (do not wrap it as a markdown link)
 - One task may have multiple outputs (workflows with multiple save nodes)
