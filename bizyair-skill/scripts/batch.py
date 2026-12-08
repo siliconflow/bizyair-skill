@@ -40,6 +40,7 @@ except ImportError:  # Windows fallback: atomic replace still prevents torn read
 import card
 import dispatch_common
 import remote
+import run_report
 from dispatch_common import (
     COMPILER_RULES, CONFIGURED_MAX_BATCH_CONCURRENCY_FALLBACK,
     CONFIGURED_MAX_BATCH_TASKS_FALLBACK, ROUTE_TABLE,
@@ -242,6 +243,11 @@ def inspect_task_run_manifest(output_path: str | None) -> tuple[dict | None, str
     if not data:
         return None, 'run_manifest_invalid', 'run.json is empty'
     return data, None, str(manifest_path)
+
+def _batch_balance(api_key: str | None):
+    import api
+    key = api.resolve_api_key(api_key)
+    return run_report.balance(key) if key else None
 
 def build_batch_prefill_reply(tasks: list[dict]) -> str:
     lines = ['I have organized the parameter confirmation cards for this batch, one per task:', '']
@@ -630,6 +636,12 @@ def handle_batch_status(target: str | None) -> None:
         }, ensure_ascii=False, indent=2), file=sys.stderr)
         sys.exit(2)
     print(json.dumps(build_batch_status_summary(status_path, payload), ensure_ascii=False, indent=2))
+    tasks = [t for t in payload.get('tasks') or [] if isinstance(t, dict)]
+    if tasks and all(t.get('status') in ('completed', 'failed') for t in tasks):
+        import api
+        key = api.resolve_api_key(None)
+        facts = run_report.batch_facts(tasks=len(tasks), succeeded=sum(t['status'] == 'completed' for t in tasks), before=payload.get('balance_before_credits'), after=run_report.balance(key) if key else None)
+        print(run_report.result_line(facts), file=sys.stderr)
 
 def enforce_batch_task_limits(base_args: argparse.Namespace, *, task_count: int, policy: dict, phase: str) -> None:
     if task_count > policy['system_max_tasks']:
@@ -834,6 +846,7 @@ def handle_batch_prefill(base_args: argparse.Namespace) -> None:
     enforce_batch_task_limits(base_args, task_count=len(tasks), policy=policy, phase='batch_prefill')
     dispatch_common.ensure_api_key_ready(base_args.api_key)
     _info_cache: dict[str, dict] = {}
+    _price_cache: dict[str, Any] = {}
     payload_tasks = []
     for (index, task) in enumerate(tasks, start=1):
         task_args = build_task_args(base_args, task)
@@ -878,7 +891,14 @@ def handle_batch_prefill(base_args: argparse.Namespace) -> None:
             if issues:
                 fail_invalid_params(modelzoo.ParamError(issues), task_index=index, endpoint=endpoint)
             param_lines = card.render_modelzoo_param_lines(input_params, normalized_params)
-            card_markdown = f"**{display_name}** (ModelZoo: `{endpoint}`)\n" + '\n'.join(param_lines)
+            key = _api.require_api_key(base_args.api_key)
+            if endpoint not in _price_cache:
+                price_result = modelzoo.get_price(key, endpoint)
+                _price_cache[endpoint] = (price_result.get('data') or {}).get('data') or price_result.get('data') or {} if _api.result_is_ok(price_result) else {}
+            media = {'images': task_args.image, 'audios': task_args.audio, 'videos': task_args.video}
+            payload = modelzoo.build_task_payload(detail_data, normalized_params, media_overrides={k: [f'<local file: {p}>' for p in v] for k, v in media.items() if v})
+            price_line = run_report.price_line(run_report.price_facts(estimate_credits=modelzoo.get_indicative_price(key, endpoint, payload), price_data=_price_cache[endpoint], payload=payload))
+            card_markdown = f"**{display_name}** (ModelZoo: `{endpoint}`)\n{price_line}\n" + '\n'.join(param_lines)
         else:
             # Not a fixed model: legacy webapp path
             app_id = target
@@ -886,7 +906,10 @@ def handle_batch_prefill(base_args: argparse.Namespace) -> None:
                 _info_cache[app_id] = remote.build_remote_info_output(app_id, api_key_arg=base_args.api_key, include_workflow=True)
             info_out = _info_cache[app_id]
             summary = info_out.get('summary') or {}
-            card_markdown = remote.build_remote_prefilled_card(summary, task_args, resolved_object_id=app_id)
+            if 'gpu_rates' not in _price_cache:
+                import api as _api
+                _price_cache['gpu_rates'] = run_report.gpu_rates(_api.require_api_key(base_args.api_key))
+            card_markdown = remote.build_remote_prefilled_card(summary, task_args, resolved_object_id=app_id, price=run_report.price_facts(app=True, rates=_price_cache['gpu_rates']))
         payload_tasks.append({'index': index, 'label': task_label(task, index), 'model': target, 'display_name': dispatch_common.display_model_name(target), 'card_markdown': card_markdown})
     print(json.dumps({'mode': 'batch_prefill', 'task_count': len(payload_tasks), 'tasks': payload_tasks, 'reply_markdown': build_batch_prefill_reply(payload_tasks)}, ensure_ascii=False, indent=2))
 
@@ -973,7 +996,7 @@ def handle_batch_run(base_args: argparse.Namespace) -> None:
             run_mode = 'confirm_run'
         payload_tasks.append({'index': index, 'label': task_label(task, index), 'model': target, 'display_name': dispatch_common.display_model_name(target), 'status': 'queued', 'log_path': str(log_path.resolve()), 'output_path': str(Path(task.get('output') or output_path).resolve()), 'prompt': task_args.prompt, 'image': list(task_args.image or []), 'image_url': list(task_args.image_url or []), 'audio': list(task_args.audio or []), 'video': list(task_args.video or []), 'aspect_ratio': task_args.aspect_ratio, 'resolution': task_args.resolution, 'steps': task_args.steps, 'duration': task_args.duration, 'seed': task_args.seed, 'random_seed': bool(task_args.random_seed), 'model_name': task_args.model_name, 'width': task_args.width, 'height': task_args.height, 'param': list(task_args.param or []), 'sync': child_sync, 'run_mode': run_mode, 'command_preview': redact_command_args(build_batch_child_command({'model': target, 'prompt': task_args.prompt, 'image': list(task_args.image or []), 'image_url': list(task_args.image_url or []), 'audio': list(task_args.audio or []), 'video': list(task_args.video or []), 'aspect_ratio': task_args.aspect_ratio, 'resolution': task_args.resolution, 'steps': task_args.steps, 'duration': task_args.duration, 'seed': task_args.seed, 'random_seed': bool(task_args.random_seed), 'model_name': task_args.model_name, 'width': task_args.width, 'height': task_args.height, 'param': list(task_args.param or []), 'output_path': str(Path(task.get('output') or output_path).resolve()), 'sync': child_sync, 'run_mode': run_mode}))})
     reply_markdown = f"These tasks are queued for batch execution as separate tasks.\n\n- Configured task limit: {policy['max_tasks']}\n- Task count this time: {len(payload_tasks)}\n- Configured concurrency limit: {policy['max_concurrency']}\n- Concurrency you requested: {requested_concurrency}\n- Effective concurrency limit: {effective_concurrency}\n\n" + build_batch_run_reply(payload_tasks)
-    payload = {'mode': 'batch_run', 'version': 2, 'task_count': len(payload_tasks), 'requested_concurrency': requested_concurrency, 'effective_concurrency': effective_concurrency, 'configured_max_concurrency': policy['max_concurrency'], 'system_max_concurrency': policy['system_max_concurrency'], 'configured_max_tasks': policy['max_tasks'], 'system_max_tasks': policy['system_max_tasks'], 'batch_dir': str(batch_dir.resolve()), 'batch_output_dir': str(batch_output_dir.resolve()), 'status_path': str(status_path.resolve()), 'supervisor_log': str(supervisor_log.resolve()), 'worker_heartbeat_path': str(heartbeat_path.resolve()), 'scheduler_status': 'queued', 'reply_markdown': reply_markdown, 'tasks': payload_tasks}
+    payload = {'mode': 'batch_run', 'version': 2, 'task_count': len(payload_tasks), 'requested_concurrency': requested_concurrency, 'effective_concurrency': effective_concurrency, 'configured_max_concurrency': policy['max_concurrency'], 'system_max_concurrency': policy['system_max_concurrency'], 'configured_max_tasks': policy['max_tasks'], 'system_max_tasks': policy['system_max_tasks'], 'batch_dir': str(batch_dir.resolve()), 'batch_output_dir': str(batch_output_dir.resolve()), 'status_path': str(status_path.resolve()), 'supervisor_log': str(supervisor_log.resolve()), 'worker_heartbeat_path': str(heartbeat_path.resolve()), 'scheduler_status': 'queued', 'balance_before_credits': _batch_balance(base_args.api_key), 'reply_markdown': reply_markdown, 'tasks': payload_tasks}
     write_batch_status_file(status_path, payload)
     write_json_file_atomic(worker_file, payload)
     worker_env = dict(os.environ)

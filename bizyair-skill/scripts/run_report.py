@@ -1,15 +1,12 @@
 """One before/after template for every BizyAir generation path."""
 from __future__ import annotations
 
-import math
+import json
 import os
 import re
-from decimal import Decimal
 
 import common
 import dispatch_common
-
-NO_ESTIMATE_LINE = "- **Estimated cost**: not available before the run; the actual charge is shown after it"
 
 
 def gpu_rates(api_key: str) -> dict[str, float] | None:
@@ -25,13 +22,6 @@ def gpu_name(key: str) -> str | None:
     if not m:
         return None
     return m[1].replace("_", " ") + (f" ×{m[2]}" if m[2] != "1" else "")
-
-
-def pricing_line(rates: dict[str, float] | None) -> str:
-    singles = [f"{gpu_name(k)} ${v:.2f}/h" for k, v in (rates or {}).items() if k.startswith("NVIDIA_") and k.endswith(".1")]
-    if not singles:
-        return NO_ESTIMATE_LINE
-    return f"- **Pricing**: billed by runtime: seconds × the GPU's hourly rate ÷ 3600, rounded up to $0.001 ({', '.join(singles)} per GPU). The exact charge is shown after the run."
 
 
 def balance(api_key: str):
@@ -57,50 +47,101 @@ def usage_based(price_data: dict, payload: dict) -> bool:
     return False
 
 
-def estimate_line(credits: str | None, usage_based: bool) -> str | None:
-    usd = common.format_usd(credits) if credits else None
-    if not usd:
-        return None
-    note = "; the final charge depends on usage" if usage_based else ""
-    return f"- **Estimated cost**: {usd} (BizyAir estimate{note})"
+def _usd(credits) -> float | None:
+    amount = common.credits_to_usd(credits)
+    return None if amount is None else round(float(amount), 3)
 
 
-def seconds_text(millis) -> str:
-    return f"{millis / 1000:.1f}" if isinstance(millis, (int, float)) else "?"
+def _line(tag: str, facts: dict) -> str:
+    return f"{tag}: {json.dumps(facts, ensure_ascii=False, separators=(',', ':'))}"
 
 
-def headline(status, name: str, seconds: str, message, error_code, request_id, status_command: str = "modelzoo-status") -> str:
-    if status == "Success":
-        return f"✅ Done: {name}, {seconds} s on BizyAir"
-    if status == "Timeout":
-        return f"⏳ Still running: {name}. Stopped waiting; check it with `cli.py {status_command} {request_id}`. It may still be charged when it finishes."
-    code = f" (code {error_code})" if error_code is not None else ""
-    return f"❌ Failed: {name} after {seconds} s on BizyAir: {message or ''}{code}"
+def price_line(facts: dict) -> str:
+    return _line("PRICE", facts)
 
 
-def charge_text(credits, millis, rates) -> str:
-    usd = common.format_usd
-    if not isinstance(millis, (int, float)) or millis <= 0:
-        return usd(credits)
-    seconds = Decimal(str(millis)) / 1000
-    matches = {k: v for k, v in (rates or {}).items()
-               if math.ceil(seconds * Decimal(str(v)) / 3600 * 1000) == credits}
-    names = {gpu_name(k) for k in matches} - {None}
-    if len(set(matches.values())) == 1 and len(names) == 1:
-        return f"{usd(credits)} = {seconds:.1f} s × ${next(iter(matches.values())):.2f}/h ({names.pop()}), rounded up"
-    return f"{usd(credits)} for {seconds:.1f} s, about ${Decimal(credits) / 1000 / seconds * 3600:.2f}/h"
+def result_line(facts: dict) -> str:
+    return _line("RESULT", facts)
 
 
-def cost_lines(before, after, status, millis=None, rates=None) -> list[str]:
-    usd = common.format_usd
-    if status == "Timeout":
-        before = None
-    if before is None or after is None:
+def _tiers(price_data: dict) -> list[dict]:
+    tables = []
+    for table in price_data.get("price_tables") or []:
+        columns = [str(c.get("variable_name") or c.get("field_label") or "") for c in table.get("columns") or []]
+        tiers = []
+        for cells, value in zip(table.get("cells_v2") or [], table.get("pricing_values") or []):
+            usd = _usd(value)
+            if usd is None:
+                continue
+            cells = cells if isinstance(cells, list) else [cells]
+            parts = [c if not name or name in str(c) else f"{name} {c}" for name, c in zip(columns, cells)]
+            tiers.append({"when": " and ".join(parts), "usd": usd} if parts else {"usd": usd})
+        if tiers:
+            tables.append({"name": table.get("pricing_name"), "unit": table.get("unit_name"), "tiers": tiers})
+    return tables
+
+
+def price_facts(*, estimate_credits: str | None = None, price_data: dict | None = None, payload: dict | None = None,
+                app: bool = False, rates: dict[str, float] | None = None) -> dict:
+    if app:
+        singles = {gpu_name(k): v for k, v in (rates or {}).items() if k.startswith("NVIDIA_") and k.endswith(".1") and gpu_name(k)}
+        if not singles:
+            return {"basis": "runtime"}
+        return {"basis": "runtime", "gpu_usd_per_hour": singles, "gpu_usd_per_minute": {k: round(v / 60, 3) for k, v in singles.items()}}
+    price_data = price_data or {}
+    usd = _usd(estimate_credits) if estimate_credits else None
+    if usd is not None:
+        return {"basis": "estimate", "usd": usd, "usage_based": usage_based(price_data, payload or {})}
+    tables = _tiers(price_data)
+    return {"basis": "price_table", "tables": tables} if tables else {"basis": "unknown"}
+
+
+def result_facts(*, status, model: str, id: str, request_id, millis=None, message=None, error_code=None,
+                 before=None, after=None, batch_child: bool = False) -> dict:
+    facts: dict = {"status": status, "model": model, "id": id}
+    if isinstance(millis, (int, float)):
+        facts["seconds"] = round(millis / 1000, 1)
+    if status != "Success":
+        if message is not None:
+            facts["message"] = message
+        if error_code is not None:
+            facts["error_code"] = error_code
+    facts["request_id"] = request_id
+    notes: list[str] = []
+    if batch_child:
+        notes.append("batch_task_cost_in_batch_total")
+    else:
+        if status == "Timeout":
+            notes.append("timeout_may_still_charge")
+        elif before is None or after is None:
+            notes.append("balance_unreadable")
+        elif before - after >= 0:
+            facts["charged_usd"] = _usd(before - after)
+        else:
+            notes.append("balance_rose_during_run")
+        if before is not None:
+            facts["balance_before_usd"] = _usd(before)
         if after is not None:
-            return [f"- Balance: {usd(after)}"]
-        return ["- Cost unknown: could not read the balance"]
-    span = f"(balance {usd(before)} → {usd(after)})"
-    delta = before - after
-    if status == "Success":
-        return [f"- Cost: {charge_text(delta, millis, rates)} {span}"] if delta >= 0 else [f"- Cost unknown: the balance rose during the run {span}"]
-    return [f"- Not charged {span}"] if delta == 0 else [f"- Balance changed by {usd(delta)} {span}"]
+            facts["balance_usd"] = _usd(after)
+            if after < 0:
+                notes.append("overdrawn")
+    if notes:
+        facts["notes"] = notes
+    return facts
+
+
+def batch_facts(*, tasks: int, succeeded: int, before=None, after=None) -> dict:
+    facts: dict = {"status": "BatchDone", "tasks": tasks, "succeeded": succeeded}
+    notes: list[str] = []
+    if before is None or after is None:
+        notes.append("balance_unreadable")
+    elif before >= after:
+        facts["charged_usd"] = _usd(before - after)
+    else:
+        notes.append("balance_rose_during_run")
+    if after is not None:
+        facts["balance_usd"] = _usd(after)
+        if after < 0:
+            notes.append("overdrawn")
+    facts["notes"] = notes + ["other_tasks_may_overlap"]
+    return facts

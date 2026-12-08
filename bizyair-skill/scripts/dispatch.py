@@ -210,21 +210,21 @@ def _modelzoo_execute(slug: str, args, *, endpoint: str | None=None, display_nam
             params=payload,
         ) if ok else {}
     balance_after = after_future.result() if after_future else None
-    name = f"{detail_data.get('display_name') or display} (`{endpoint}`)"
-    seconds = run_report.seconds_text((final.get('cost_times') or {}).get('total_cost_time'))
-    headline = run_report.headline(status, name, seconds, final.get('message') or 'Unknown error', final.get('error_code'), request_id)
-    cost_lines = run_report.cost_lines(balance_before, balance_after, status) if track_cost else []
+    result = run_report.result_facts(
+        status=status, model=detail_data.get('display_name') or display, id=endpoint, request_id=request_id,
+        millis=(final.get('cost_times') or {}).get('total_cost_time'), message=final.get('message') or 'Unknown error',
+        error_code=final.get('error_code'), before=balance_before, after=balance_after, batch_child=not track_cost)
+    print(run_report.result_line(result), file=sys.stderr)
 
     if ok:
         result_items: list[dict[str, str]] = []
         for media_type in ('texts', 'images', 'videos', 'audios'):
             for url in (outputs.get(media_type) or []):
                 result_items.append({'type': media_type, 'url': url})
-        summary = f'{headline} {len(result_items)} output(s).' if result_items else headline
+        summary = f'{display} finished!' + (f' {len(result_items)} output(s).' if result_items else '')
         print(json.dumps({
             'status': 'ok',
-            'headline': headline,
-            'cost_lines': cost_lines,
+            'result': result,
             'summary': summary,
             'verdict': '\n'.join(f"[{item['type']}] {item['url']}" for item in result_items),
             'outputs': result_items,
@@ -238,8 +238,7 @@ def _modelzoo_execute(slug: str, args, *, endpoint: str | None=None, display_nam
             'error': 'TASK_FAILED',
             'message': final.get('message') or 'Unknown error',
             'status': status,
-            'headline': headline,
-            'cost_lines': cost_lines,
+            'result': result,
             'request_id': request_id,
         }, ensure_ascii=False), file=sys.stderr)
         sys.exit(1)
@@ -283,7 +282,7 @@ def _modelzoo_prefill(slug: str, args, *, endpoint: str | None=None, display_nam
     media = {'images': args.image, 'audios': args.audio, 'videos': args.video}
     payload = modelzoo.build_task_payload(detail_data, normalized_params, media_overrides={k: [f'<local file: {p}>' for p in v] for k, v in media.items() if v})
     price_data = (price_result.get('data') or {}).get('data') or price_result.get('data') or {}
-    line = run_report.estimate_line(modelzoo.get_indicative_price(key, endpoint, payload), run_report.usage_based(price_data, payload))
+    line = run_report.price_line(run_report.price_facts(estimate_credits=modelzoo.get_indicative_price(key, endpoint, payload), price_data=price_data if _api.result_is_ok(price_result) else {}, payload=payload))
     print(card.build_modelzoo_prefill_card(
         display,
         endpoint,

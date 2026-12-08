@@ -131,10 +131,10 @@ def render_modelzoo_param_lines(input_params: list[dict], user_params: dict) -> 
     return lines
 
 
-def build_modelzoo_prefill_card(model_name: str, endpoint: str, input_params: list[dict], user_params: dict, estimate_line: str | None=None) -> str:
+def build_modelzoo_prefill_card(model_name: str, endpoint: str, input_params: list[dict], user_params: dict, price_line: str | None=None) -> str:
     lines = [f'## {model_name} parameter confirmation', '', f'- **endpoint**: `{endpoint}`']
-    if estimate_line:
-        lines.append(estimate_line)
+    if price_line:
+        lines.append(price_line)
     lines.extend(render_modelzoo_param_lines(input_params, user_params))
     lines.extend(['', '- **Billing confirmation**: credits are charged only on submit; one confirmation submits once. If you are not happy with the result, look at the output first and do not rerun automatically; a rerun requires a new confirmation.'])
     lines.extend(['', 'Once the parameters are confirmed, add `--confirm-run` to start execution.'])

@@ -518,7 +518,7 @@ def _modelzoo_run(rest: list[str]):
             detail_result = _api.require_ok(pool.submit(modelzoo.get_detail, key, endpoint).result(), 'modelzoo-run detail')
         price_result = price_future.result()
         price_data = (price_result.get("data") or {}).get("data") or price_result.get("data") or {}
-        price = _price_text(price_data) if _api.result_is_ok(price_result) else None
+        price_data = price_data if _api.result_is_ok(price_result) else {}
     else:
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -565,11 +565,7 @@ def _modelzoo_run(rest: list[str]):
         estimate = modelzoo.get_indicative_price(key, endpoint, payload)
         print("🧾 **ModelZoo confirmation card (not submitted yet)**")
         print(f"- **Model**: {detail_data.get('display_name') or endpoint} (`{endpoint}`)")
-        line = run_report.estimate_line(estimate, run_report.usage_based(price_data, payload))
-        if line:
-            print(line)
-        elif price:
-            print(f"- **Price**: {price}")
+        print(run_report.price_line(run_report.price_facts(estimate_credits=estimate, price_data=price_data, payload=payload)))
         print("- **Parameters**:")
         for field in sorted(detail_data.get("input_params") or [], key=lambda f: f.get("sort") or 0):
             name = field.get("field_name")
@@ -643,11 +639,10 @@ def _modelzoo_run(rest: list[str]):
         ) if ok else {}
     balance_after = after_future.result()
 
-    name = f"{detail_data.get('display_name') or endpoint} (`{endpoint}`)"
-    seconds = run_report.seconds_text((final.get("cost_times") or {}).get("total_cost_time"))
-    print("\n" + run_report.headline(status, name, seconds, final.get("message"), final.get("error_code"), request_id))
-    for line in run_report.cost_lines(balance_before, balance_after, status):
-        print(line)
+    print("\n" + run_report.result_line(run_report.result_facts(
+        status=status, model=detail_data.get("display_name") or endpoint, id=endpoint, request_id=request_id,
+        millis=(final.get("cost_times") or {}).get("total_cost_time"), message=final.get("message"),
+        error_code=final.get("error_code"), before=balance_before, after=balance_after)))
     if ok:
         for media_type in ("texts", "images", "videos", "audios"):
             for url in outputs.get(media_type) or []:

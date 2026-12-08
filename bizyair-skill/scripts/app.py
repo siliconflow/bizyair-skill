@@ -19,7 +19,6 @@ CLI parsing + routing.
 """
 from __future__ import annotations
 import argparse, json, sys, time
-from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import api
@@ -383,7 +382,7 @@ def cmd_prefill_card(target: str, args: argparse.Namespace):
     webapp_detail_data = execution_target.get('webapp_detail') or raw.get('webapp_detail') or {}
     if isinstance(webapp_detail_data, dict) and isinstance(webapp_detail_data.get('data'), dict):
         webapp_detail_data = webapp_detail_data.get('data', {})
-    print(remote.build_remote_prefilled_card(summary, args, input_kind=target_info.get('input_kind'), original_object_id=target_info.get('original_object_id'), resolved_object_id=target_info.get('resolved_object_id'), draft_resolution=target_info.get('draft_resolution'), webapp_detail_data=webapp_detail_data, gpu_rates=run_report.gpu_rates(api.resolve_api_key(args.api_key))))
+    print(remote.build_remote_prefilled_card(summary, args, input_kind=target_info.get('input_kind'), original_object_id=target_info.get('original_object_id'), resolved_object_id=target_info.get('resolved_object_id'), draft_resolution=target_info.get('draft_resolution'), webapp_detail_data=webapp_detail_data, price=run_report.price_facts(app=True, rates=run_report.gpu_rates(api.resolve_api_key(args.api_key)))))
     return
 
 def cmd_run(args: argparse.Namespace):
@@ -440,12 +439,13 @@ def cmd_run(args: argparse.Namespace):
                 print(f'REQUEST_ID:{request_id}')
                 outputs_resp = api.poll_until_done(api_key, request_id)
                 outputs = api.extract_result_data(outputs_resp).get('outputs', [])
-                app_name = f"{(preflight_summary.get('identity') or {}).get('name') or 'AI app'} (`{raw_app}`)"
+                app_name = f"{(preflight_summary.get('identity') or {}).get('name') or 'AI app'}"
                 if not outputs:
                     failed_status = 'Timeout' if outputs_resp.get('error') == 'TIMEOUT' else 'Failed'
-                    print(run_report.headline(failed_status, app_name, '?', outputs_resp.get('message') or outputs_resp.get('error'), None, request_id, status_command='status'))
-                    if track_cost:
-                        print('\n'.join(run_report.cost_lines(balance_before, run_report.balance(api_key), failed_status)))
+                    print(run_report.result_line(run_report.result_facts(
+                        status=failed_status, model=app_name, id=raw_app, request_id=request_id,
+                        message=outputs_resp.get('message') or outputs_resp.get('error'),
+                        before=balance_before, after=run_report.balance(api_key) if track_cost else None, batch_child=not track_cost)))
                     print(json.dumps({'error': 'NO_OUTPUTS', 'detail': outputs_resp}, ensure_ascii=False), file=sys.stderr)
                     sys.exit(1)
                 if not args.output:
@@ -467,12 +467,9 @@ def cmd_run(args: argparse.Namespace):
                     sys.exit(1)
                 durations = [o['cost_time'] for o in outputs if isinstance(o.get('cost_time'), (int, float))]
                 millis = (outputs_resp.get('task', {}).get('cost_times') or {}).get('total_cost_time') or (max(durations) if durations else None)
-                print(run_report.headline('Success', app_name, run_report.seconds_text(millis), None, None, request_id))
-                if track_cost:
-                    with ThreadPoolExecutor() as pool:
-                        rates_future = pool.submit(run_report.gpu_rates, api_key)
-                        balance_after = run_report.balance(api_key)
-                    print('\n'.join(run_report.cost_lines(balance_before, balance_after, 'Success', millis, rates_future.result())))
+                print(run_report.result_line(run_report.result_facts(
+                    status='Success', model=app_name, id=raw_app, request_id=request_id, millis=millis,
+                    before=balance_before, after=run_report.balance(api_key) if track_cost else None, batch_child=not track_cost)))
                 api.emit_downloaded_outputs(saved_outputs, saved_paths)
                 if download_errors:
                     print(json.dumps({'warning': 'DOWNLOAD_ERRORS', 'request_id': request_id, 'download_errors': download_errors, 'message': 'The task succeeded; some outputs could not be downloaded. They are recorded in run.json and the original URLs remain available.'}, ensure_ascii=False), file=sys.stderr)
