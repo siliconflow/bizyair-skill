@@ -187,7 +187,7 @@ def cmd_check(api_key_arg: str | None):
     data = api.extract_result_data(resp)
     total_amount = _wallet_total(data)
     if isinstance(total_amount, (int, float)) and total_amount <= 0:
-        print(json.dumps({'status': 'no_balance', 'key_prefix': key[:4] + '****', 'source': api.get_key_source(api_key_arg), 'message': 'The API key is valid but the balance is 0; top up before use'}, ensure_ascii=False))
+        print(json.dumps({'status': 'no_balance', 'key_prefix': key[:4] + '****', 'source': api.get_key_source(api_key_arg), 'balance_usd': common.format_usd(total_amount), 'message': f'The API key is valid but the balance is {common.format_usd(total_amount)}; top up before use'}, ensure_ascii=False))
         sys.exit(1)
     print(json.dumps({'status': 'ok', 'key_prefix': key[:4] + '****', 'source': api.get_key_source(api_key_arg)}, ensure_ascii=False))
 
@@ -267,7 +267,7 @@ def cmd_wallet(api_key_arg: str | None):
         'raw': resp,
     }, ensure_ascii=False, indent=2))
 
-def cmd_browse(modality: str | None=None, stability: str | None=None, *, api_key_arg: str | None=None, remote_source: str='community', page: int=1, page_size: int=10, base_models: str | None=None, sort: str | None=None):
+def cmd_browse(modality: str | None=None, *, api_key_arg: str | None=None, remote_source: str='community', page: int=1, page_size: int=10, base_models: str | None=None, sort: str | None=None):
     # The list endpoint is public; an invalid key would 401, so no key is enforced here.
     api_key = api_key_arg or ''
     model_types, resolved_sort, page, page_size = _validated_remote_query(
@@ -299,20 +299,14 @@ def cmd_search(query: str, *, api_key_arg: str | None=None, remote_source: str='
         return
     api.finish_remote_result(resp, payload, action='search')
 
-def cmd_info(app_id: str, *, remote: bool=False, api_key_arg: str | None=None, include_workflow: bool=False):
-    # Note: the parameter name `remote` shadows the `remote` module imported at the top;
-    # calling `remote.build_remote_info_output(...)` directly raises AttributeError.
-    # Fetch the module explicitly through globals() to avoid the shadow.
-    if remote:
-        remote_module = globals()['remote']
-        resolved = remote_module.resolve_info_target(app_id)
-        if not resolved.get('ok'):
-            print(json.dumps(resolved, ensure_ascii=False, indent=2), file=sys.stderr)
-            sys.exit(2)
-        out = remote_module.build_remote_info_output(str(resolved['resolved_object_id']), api_key_arg=api_key_arg, include_workflow=include_workflow)
-        ensure_remote_info_found(out, str(resolved['resolved_object_id']))
-        print(json.dumps(out, ensure_ascii=False, indent=2))
-        return
+def cmd_info(app_id: str, *, api_key_arg: str | None=None, include_workflow: bool=False):
+    resolved = remote.resolve_info_target(app_id)
+    if not resolved.get('ok'):
+        print(json.dumps(resolved, ensure_ascii=False, indent=2), file=sys.stderr)
+        sys.exit(2)
+    out = remote.build_remote_info_output(str(resolved['resolved_object_id']), api_key_arg=api_key_arg, include_workflow=include_workflow)
+    ensure_remote_info_found(out, str(resolved['resolved_object_id']))
+    print(json.dumps(out, ensure_ascii=False, indent=2))
 
 def cmd_info_from_link(target: str, *, api_key_arg: str | None=None, include_workflow: bool=True, debug: bool=False):
     """`--info-from-link X`. Print the full info JSON for the remote object.
@@ -507,7 +501,7 @@ def _validated_pick_args(args: argparse.Namespace) -> tuple[str, int, int, int]:
     )
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description='BizyAir curated AI app client')
+    p = argparse.ArgumentParser(description='BizyAir curated AI app client', allow_abbrev=False)
     p.add_argument('--api-key')
     p.add_argument('--check', action='store_true')
     p.add_argument('--wallet', action='store_true')
@@ -516,11 +510,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--pick-image-candidates')
     p.add_argument('--pick-video-candidates')
     p.add_argument('--modality')
-    p.add_argument('--stability')
     p.add_argument('--info')
     p.add_argument('--info-from-link', help='Accept a BizyAir app/workflow link or raw numeric id and return remote info')
     p.add_argument('--prefill-card', help='Accept a BizyAir app/workflow link or raw numeric id and return a remote prefilled confirmation card')
-    p.add_argument('--remote', action='store_true', help='Use API-key-backed remote discovery/detail')
     p.add_argument('--remote-source', choices=['community', 'official'], default='community')
     p.add_argument('--page', type=int, default=1)
     p.add_argument('--page-size', type=int, default=10)
@@ -529,7 +521,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--limit', type=int, default=10, help='Top-N candidates returned by picker commands. Default 10. Use a smaller value (e.g. 3) for concise recommendations or a larger value (e.g. 20) when user asks to inventory all available models.')
     p.add_argument('--sort')
     p.add_argument('--base-models')
-    p.add_argument('--with-workflow', action='store_true', help='When used with --info --remote, also resolve the first version workflow JSON')
+    p.add_argument('--with-workflow', action='store_true', help='When used with --info, also resolve the first version workflow JSON')
     p.add_argument('--run', dest='app')
     p.add_argument('--confirm-run', action='store_true')
     p.add_argument('--prompt')
@@ -560,7 +552,7 @@ def main():
         cmd_wallet(args.api_key)
         return
     if args.browse:
-        cmd_browse(args.modality, args.stability, api_key_arg=args.api_key, remote_source=args.remote_source, page=args.page, page_size=args.page_size, base_models=args.base_models, sort=args.sort)
+        cmd_browse(args.modality, api_key_arg=args.api_key, remote_source=args.remote_source, page=args.page, page_size=args.page_size, base_models=args.base_models, sort=args.sort)
         return
     if args.search:
         cmd_search(args.search, api_key_arg=args.api_key, remote_source=args.remote_source, page=args.page, page_size=args.page_size, modality=args.modality, sort=args.sort, base_models=args.base_models, compact=bool(args.compact), limit=args.limit)
@@ -580,7 +572,7 @@ def main():
         cmd_prefill_card(args.prefill_card, args)
         return
     if args.info:
-        cmd_info(args.info, remote=args.remote, api_key_arg=args.api_key, include_workflow=args.with_workflow)
+        cmd_info(args.info, api_key_arg=args.api_key, include_workflow=args.with_workflow)
         return
     if args.app:
         if not args.confirm_run:

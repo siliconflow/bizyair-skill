@@ -49,7 +49,7 @@ Common failures:
 - Route by input: a local file goes to `model-publish`, a site link to `model-repost`. Each rejects the other's input with exit 2. Links on other hosts are not supported; if the user has the file locally, use `model-publish`.
 - This skill cannot rename, edit, delete, add versions to, or change the visibility of a published model. Get name, type and visibility right on the card. The user makes later changes on bizyair.ai.
 - After publishing, the model goes through platform review. Until approved it shows only on the user's own model page (`page_url`), not in community lists.
-- Publishing costs no credits. Only `--generate-covers` spends credits, and no `PRICE:` fact is printed for it, so tell the user before confirming.
+- Publishing costs no credits. Only `--generate-covers` spends credits: the card prints `PRICE:` with basis `unknown` and the confirmed run prints `RESULT:` with the measured cost, both on stderr.
 - A model with the same name and type: `model-publish` refuses with exit 1, `model-repost` skips. Pick another `--name`, or the user deletes the old model on bizyair.ai.
 - A base model not in the platform dictionary: `model-publish` refuses with exit 2 and lists the allowed values.
 - Without a cover, `model-publish` makes a 1024x1024 placeholder showing type, base model, and the name only if it is ASCII. Suggest a real cover if the user cares how the page looks.

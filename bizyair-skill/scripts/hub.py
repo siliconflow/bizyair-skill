@@ -386,12 +386,12 @@ def cmd_models(rest: list[str]) -> None:
 
 def cmd_model_detail(rest: list[str]) -> None:
     options = _parse_list_args(rest)
-    args = [r for r in rest if not r.startswith('--')]
-    if not args:
+    target = options['keyword']
+    if not target:
         print('Usage: cli.py model-detail <model ID or link> [--api-key KEY] [--reply-format json]', file=sys.stderr)
         raise SystemExit(2)
     key = api.require_api_key(options['api_key'])
-    model_id = api.extract_remote_target_id(args[0]) or args[0]
+    model_id = api.extract_remote_target_id(target) or target
 
     result = model_detail(key, model_id)
     payload: dict[str, Any] = {'model_id': model_id}

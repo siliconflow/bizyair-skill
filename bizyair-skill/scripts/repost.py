@@ -31,6 +31,7 @@ from typing import Any
 
 import api
 import common
+import run_report
 
 INSTALL_COMMAND = 'curl -fsSL https://storage.bizyair.ai/cli-community/install.sh | sh'
 BINARY_NAME = 'bizyair-community'
@@ -350,6 +351,8 @@ def cmd_model_repost(rest: list[str]) -> None:
     if not options['confirm']:
         payload = _gate_payload(options, source, reply_format)
         print(json.dumps(payload, ensure_ascii=False, indent=2))
+        if options['generate_covers']:
+            print(run_report.price_line(run_report.price_facts()), file=sys.stderr)
         raise SystemExit(3)
 
     api_key = api.require_api_key(options['api_key'])
@@ -364,6 +367,7 @@ def cmd_model_repost(rest: list[str]) -> None:
     env['BIZYAIR_PUBLISH_API_KEY'] = api_key
     env.setdefault('BIZYAIR_API_BASE_URL', 'https://bizyair.ai')
 
+    balance_before = run_report.balance(api_key) if options['generate_covers'] else None
     print(f'Calling the official CLI: {binary} repost ({source}) ...', file=sys.stderr)
     lines: list[str] = []
     process = subprocess.Popen(
@@ -403,6 +407,11 @@ def cmd_model_repost(rest: list[str]) -> None:
         'log_tail': lines[-20:],
     }
     success = code == 0 and (info['published'] or info['skipped'])
+    if options['generate_covers']:
+        print(run_report.result_line(run_report.result_facts(
+            status='Success' if success else 'Failed', model=options['cover_model'] or 'cover generation',
+            id=payload['source_url'], request_id=None,
+            before=balance_before, after=run_report.balance(api_key))), file=sys.stderr)
     if success:
         payload['status'] = 'skipped' if info['skipped'] else 'published'
         payload['reply_markdown'] = _success_markdown(payload)

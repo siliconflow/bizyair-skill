@@ -21,7 +21,7 @@ Generates images, video, audio and text with ModelZoo endpoints: per-run model A
 
 1. Find the endpoint.
    - The user names an endpoint (a slash-separated ID such as `qwen-image-2-1-official/text-to-image`): use it.
-   - The user wants to choose a model or asks for the menu: run `python3 scripts/cli.py image-menu --prompt "<request>"` (or `video-menu`) and show its output unchanged. For a pick of 1-5, take that option's `endpoint` from `image-menu --json` (or `video-menu --json`). 6 means search as below. 7 means AI app search (`pick-image` / `pick-video --remote`, AI app module).
+   - The user wants to choose a model or asks for the menu: run `python3 scripts/cli.py image-menu --prompt "<request>"` (or `video-menu`) and show its output unchanged. For a pick of 1-5, take that option's `endpoint` from `image-menu --json` (or `video-menu --json`). 6 means search as below. 7 means AI app search (`pick-image` / `pick-video`, AI app module).
    - Otherwise search once: `python3 scripts/cli.py pick-modelzoo-image "<keyword>"` (or `pick-modelzoo-video`). Audio has no picker: `python3 scripts/cli.py modelzoo-list tts`.
    - Forward the candidates in `reply_markdown` unchanged and in order, and let the user choose. A block marked as instructions for the agent is for you: follow it, do not show it.
 2. Write the prompt. Skip this for candidates with `prompt_required: false`.

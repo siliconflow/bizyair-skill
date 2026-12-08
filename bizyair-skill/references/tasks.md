@@ -37,6 +37,5 @@ Use this when `run` ended with status `Timeout`, was interrupted, the conversati
 - `status` exits 0 whenever the lookup works, also for a `Failed` task. `ok: false` with `REMOTE_REQUEST_FAILED` usually means a wrong ID or a ModelZoo ID; try `modelzoo-status <request_id>`.
 - `--reply-format markdown` on `status` shows only the state. Use the default JSON to see the failure reason.
 - Pass the bare request ID, not a link.
-- These commands read the key from `BIZYAIR_API_KEY` or the skill config; they do not accept `--api-key`.
 - Use `upload` only when a value must be a URL and no command takes the local file, for example ModelZoo `image_urls` in batch JSON or a `--param` that expects a URL. `run` and `modelzoo-run` take local files with `--image`, `--audio` and `--video` and upload them themselves. Model files go through `model-publish`, not `upload`.
 - Put the file first: `cli.py upload ./photo.png --reply-format markdown`. Placed after `--reply-format`, the format value is read as the file name.

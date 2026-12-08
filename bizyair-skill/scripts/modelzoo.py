@@ -732,7 +732,7 @@ def _discovery_followup_markdown(query: str) -> str:
         "- Reply \"check workflows\" → I search Workflows\n"
         "- Reply \"check both\" → I search each of them\n\n"
         "⚠️ **The following instructions are for the agent / LLM; do not forward them verbatim to the user:**\n\n"
-        f"- Only ModelZoo may be searched this round; do not widen the search automatically. After the user explicitly agrees, run `pick-image \"{query}\" --remote` / `search-workflows \"{query}\"` separately.\n"
+        f"- Only ModelZoo may be searched this round; do not widen the search automatically. After the user explicitly agrees, run `pick-image \"{query}\"` / `search-workflows \"{query}\"` separately.\n"
         "- Do not page through or run multiple rounds just to \"find everything\"; at most one round per source."
     )
 

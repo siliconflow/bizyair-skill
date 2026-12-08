@@ -13,7 +13,7 @@ Main flow (main() runs top to bottom):
 All 10 fixed models (ROUTE_TABLE) run through the standard ModelZoo API; they no longer shell out to app.py.
 Non-fixed models (AI app links / IDs) still use app.py's webapp path.
 ModelZoo search routes go through pick-modelzoo-*; AI app search routes (remote-search-flow / -video) go through
-pick-image / pick-video --remote, and the server filters by Application + Workflow.
+pick-image / pick-video, and the server filters by Application + Workflow.
 
 [⚠️ args.scene handling order]
 args.scene is parsed at L155-156 (scene -> model). Does this belong before or after the batch path?
@@ -300,7 +300,6 @@ def main():
     p.add_argument('--browse', action='store_true')
     p.add_argument('--search')
     p.add_argument('--modality')
-    p.add_argument('--stability')
     p.add_argument('--info')
     p.add_argument('--task')
     p.add_argument('--model')
@@ -406,15 +405,13 @@ def main():
         dispatch_common.run_subprocess(base_cmd + ['--wallet'])
         return
     if args.browse:
-        cmd = list(base_cmd) + ['--browse', '--remote']
+        cmd = list(base_cmd) + ['--browse']
         if args.modality:
             cmd += ['--modality', args.modality]
-        if args.stability:
-            cmd += ['--stability', args.stability]
         dispatch_common.run_subprocess(cmd)
         return
     if args.search:
-        dispatch_common.run_subprocess(base_cmd + ['--search', args.search, '--remote'])
+        dispatch_common.run_subprocess(base_cmd + ['--search', args.search])
         return
     if args.info is not None:
         info_target = str(args.info).strip()
@@ -433,7 +430,7 @@ def main():
             print(json.dumps(detail, ensure_ascii=False, indent=2))
             return
         # Non-fixed model: shell out to app.py --info
-        dispatch_common.run_subprocess(base_cmd + ['--info', target, '--remote'])
+        dispatch_common.run_subprocess(base_cmd + ['--info', target])
         return
     model = args.model
     if args.scene:
@@ -456,11 +453,11 @@ def main():
         card.apply_compiled_selection(args, target_for_card)
     if model == 'remote-search-flow':
         query = args.prompt or args.search or args.task or 'general image generation'
-        dispatch_common.run_subprocess(base_cmd + ['--pick-image-candidates', query, '--remote', '--remote-source', 'community', '--reply-format', 'json'])
+        dispatch_common.run_subprocess(base_cmd + ['--pick-image-candidates', query, '--remote-source', 'community', '--reply-format', 'json'])
         return
     if model == 'remote-video-search-flow':
         query = args.prompt or args.search or args.task or 'text-to-video'
-        dispatch_common.run_subprocess(base_cmd + ['--pick-video-candidates', query, '--remote', '--remote-source', 'community', '--reply-format', 'json'])
+        dispatch_common.run_subprocess(base_cmd + ['--pick-video-candidates', query, '--remote-source', 'community', '--reply-format', 'json'])
         return
     if model == 'modelzoo-search-flow':
         dispatch_common.ensure_api_key_ready(args.api_key)

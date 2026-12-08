@@ -23,7 +23,7 @@ Every command accepts `--api-key <KEY>` to use a key for that call only.
    - `ok`: continue.
    - `no_key`: ask the user for their BizyAir API key. Save it in `config.json` at the skill root under `credentials.api_key`, or have the user set `BIZYAIR_API_KEY`. Run `check` again.
    - `invalid_key`: the key is wrong or expired. Ask for a new one; do not retry the same key.
-   - `no_balance`: the key works but the total balance is zero or negative. Negative means the account is overdrawn. Tell the user to top up on bizyair.ai before running anything.
+   - `no_balance`: the key works but the total balance (`balance_usd`) is zero or negative. Negative means the account is overdrawn. Tell the user to top up on bizyair.ai before running anything.
    - `request_failed`: a network or server error, not a key problem. Retry later; do not ask for a new key.
 3. For the numbers, run `cli.py wallet` and report its `summary` (USD with credits, 1,000 credits = $1).
 

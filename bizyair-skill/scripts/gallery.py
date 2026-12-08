@@ -1239,13 +1239,13 @@ def cmd_my_generated(rest: list[str]) -> None:
 
 
 def cmd_gallery_detail(rest: list[str]) -> None:
-    args = [r for r in rest if not r.startswith('--')]
-    if not args:
+    options = _parse_common_args(rest)
+    target = options['keyword']
+    if not target:
         print('Usage: cli.py gallery-detail <work ID or link> [--api-key KEY] [--reply-format json]', file=sys.stderr)
         raise SystemExit(2)
-    options = _parse_common_args(rest)
     key = api.require_api_key(options['api_key'])
-    work_id = api.extract_remote_target_id(args[0]) or args[0]
+    work_id = api.extract_remote_target_id(target) or target
 
     result = work_detail(key, work_id)
     payload: dict[str, Any] = {'work_id': work_id}
@@ -1267,13 +1267,13 @@ def cmd_gallery_detail(rest: list[str]) -> None:
 
 
 def _single_work_command(rest: list[str], *, action: str) -> None:
-    args = [r for r in rest if not r.startswith('--')]
-    if not args:
+    options = _parse_common_args(rest)
+    target = options['keyword']
+    if not target:
         print(f'Usage: cli.py {action} <work ID or link> [--api-key KEY] [--reply-format json]', file=sys.stderr)
         raise SystemExit(2)
-    options = _parse_common_args(rest)
     key = api.require_api_key(options['api_key'])
-    work_id = api.extract_remote_target_id(args[0]) or args[0]
+    work_id = api.extract_remote_target_id(target) or target
 
     if action == 'gallery-like':
         result = like_work(key, work_id)

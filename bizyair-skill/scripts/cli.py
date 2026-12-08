@@ -13,14 +13,14 @@ Usage:
   python3 scripts/cli.py image-menu
   python3 scripts/cli.py video-menu
   python3 scripts/cli.py browse --remote-source community --modality Application --sort "Most Used"
-  python3 scripts/cli.py search "<keyword>" --remote
+  python3 scripts/cli.py search "<keyword>"
   python3 scripts/cli.py search-workflows "<keyword>" [--sort "Recently"] [--limit 20]
   python3 scripts/cli.py info <link_or_id>
   python3 scripts/cli.py download-workflow <link_or_id> [-o output path] [--version v1.0]
   python3 scripts/cli.py prefill <link_or_id> --prompt "xxx"
   python3 scripts/cli.py run <app_id> --prompt "xxx" [--confirm-run]
-  python3 scripts/cli.py pick-image "<keyword>" --remote
-  python3 scripts/cli.py pick-video "<keyword>" --remote
+  python3 scripts/cli.py pick-image "<keyword>"
+  python3 scripts/cli.py pick-video "<keyword>"
   python3 scripts/cli.py batch-prefill --model <route> --batch-json '[...]'
   python3 scripts/cli.py batch-prefill --model <route> --batch-json-file ./batch.json
   python3 scripts/cli.py batch-run --model <route> --batch-json '[...]' --confirm-run
@@ -172,7 +172,7 @@ _SCRIPT_COMMANDS: dict[str, tuple[str, list[str]]] = {
     'batch-run': ('dispatch', ['--batch-run']),
     'batch-status': ('dispatch', ['--batch-status']),
     'info': ('app', ['--info-from-link']),
-    'browse': ('app', ['--browse', '--remote']),
+    'browse': ('app', ['--browse']),
     'search': ('app', ['--search']),
     'prefill': ('app', ['--prefill-card']),
     'run': ('app', ['--run']),
