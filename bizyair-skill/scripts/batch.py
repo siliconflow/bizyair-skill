@@ -164,6 +164,21 @@ def _supplied_media_types(task_args: argparse.Namespace) -> set[str]:
         supplied.add('videos')
     return supplied
 
+def require_local_media_files(task_args: argparse.Namespace, *, task_index: int, label: str, phase: str) -> None:
+    for kind in ('image', 'audio', 'video'):
+        for path in getattr(task_args, kind, None) or []:
+            if not Path(str(path)).expanduser().is_file():
+                print(json.dumps({'error': 'BATCH_LOCAL_FILE_MISSING', 'message': f'batch task #{task_index} ({label}) {kind} file does not exist: {path}', 'task_index': task_index, 'label': label, 'file': str(path), 'phase': phase}, ensure_ascii=False, indent=2), file=sys.stderr)
+                sys.exit(2)
+
+def request_id_from_log(log_path: str | None) -> str | None:
+    try:
+        lines = Path(str(log_path)).read_text(encoding='utf-8', errors='replace').splitlines()
+    except OSError:
+        return None
+    ids = [line.split('REQUEST_ID:', 1)[1].strip() for line in lines if line.startswith('REQUEST_ID:')]
+    return ids[-1] if ids else None
+
 def fail_invalid_params(exc, *, task_index: int | None = None, endpoint: str | None = None) -> None:
     payload = {
         'error': 'INVALID_PARAM',
@@ -222,12 +237,15 @@ def build_batch_prefill_reply(tasks: list[dict]) -> str:
     lines.append('You can adjust them one by one, or just say "run them all" and I will submit them together.')
     return '\n'.join(lines).strip()
 
-def build_batch_run_reply(tasks: list[dict]) -> str:
+def build_batch_run_reply(tasks: list[dict], batch_dir: str | None = None) -> str:
     lines = ['I have submitted these tasks as separate tasks:', '']
     for item in tasks:
         lines.append(f"- **{item['label']}**: queued in the batch, log at `{item['log_path']}`")
     lines.append('')
     lines.append('I will follow up on each task result separately rather than merging them into one.')
+    if batch_dir:
+        lines.append('')
+        lines.append(f'Next: `batch-status {batch_dir}`. Do not rerun batch-run: it resubmits and recharges every task.')
     return '\n'.join(lines).strip()
 
 def redact_command_args(args: list[str]) -> list[str]:
@@ -581,7 +599,7 @@ def handle_batch_status(target: str | None) -> None:
     if tasks and all(t.get('status') in ('completed', 'failed') for t in tasks):
         import api
         key = api.resolve_api_key(None)
-        facts = run_report.batch_facts(tasks=len(tasks), succeeded=sum(t['status'] == 'completed' for t in tasks), before=payload.get('balance_before_credits'), after=run_report.balance(key) if key else None)
+        facts = run_report.batch_facts(tasks=len(tasks), succeeded=sum(t['status'] == 'completed' for t in tasks), before=payload.get('balance_before_credits'), after=payload['balance_after_credits'] if 'balance_after_credits' in payload else (run_report.balance(key) if key else None))
         print(run_report.result_line(facts), file=sys.stderr)
 
 def enforce_batch_task_limits(base_args: argparse.Namespace, *, task_count: int, policy: dict, phase: str) -> None:
@@ -728,6 +746,7 @@ def handle_batch_worker(worker_file: str) -> None:
                     continue
                 entry['log_handle'].close()
                 task['exit_code'] = ret
+                task['request_id'] = request_id_from_log(task.get('log_path'))
                 if ret != 0:
                     task['status'] = 'failed'
                 else:
@@ -742,7 +761,7 @@ def handle_batch_worker(worker_file: str) -> None:
                         )
                     else:
                         task['status'] = 'completed'
-                        task['request_id'] = manifest.get('request_id')
+                        task['request_id'] = manifest.get('request_id') or task['request_id']
                         task['saved_files'] = manifest.get('saved_files') or []
                         task['run_manifest'] = manifest.get('manifest_path') or manifest_detail
                         task['download_errors'] = manifest.get('download_errors') or []
@@ -762,6 +781,7 @@ def handle_batch_worker(worker_file: str) -> None:
                 entry['log_handle'].close()
             except Exception:
                 pass
+    payload['balance_after_credits'] = _batch_balance(None)
     payload['scheduler_status'] = 'completed'
     payload['finished_at'] = int(time.time())
     write_batch_status_file(status_path, payload)
@@ -782,6 +802,7 @@ def handle_batch_prefill(base_args: argparse.Namespace) -> None:
             model = SCENE_NUMBER_MAP.get(task_args.scene, task_args.scene)
         target = dispatch_common.resolve_model(task_args.task, model)
         reject_search_flow_target(target, task_index=index, phase='batch_prefill')
+        require_local_media_files(task_args, task_index=index, label=task_label(task, index), phase='batch_prefill')
         if task_args.image_url and not (target in ROUTE_TABLE or dispatch_common.is_modelzoo_endpoint(target)):
             print(json.dumps({'error': 'BATCH_IMAGE_URLS_UNSUPPORTED_TARGET', 'message': f'batch task #{index} uses image_urls, but the target {target} is an AI app. Use local image files or --param for AI apps.', 'task_index': index, 'phase': 'batch_prefill'}, ensure_ascii=False, indent=2), file=sys.stderr)
             sys.exit(2)
@@ -873,6 +894,7 @@ def handle_batch_run(base_args: argparse.Namespace) -> None:
             model = SCENE_NUMBER_MAP.get(task_args.scene, task_args.scene)
         target = dispatch_common.resolve_model(task_args.task, model)
         reject_search_flow_target(target, task_index=index, phase='batch_run')
+        require_local_media_files(task_args, task_index=index, label=task_label(task, index), phase='batch_run')
         if task_args.image_url and not (target in ROUTE_TABLE or dispatch_common.is_modelzoo_endpoint(target)):
             print(json.dumps({'error': 'BATCH_IMAGE_URLS_UNSUPPORTED_TARGET', 'message': f'batch task #{index} uses image_urls, but the target {target} is an AI app. Use local image files or --param for AI apps.', 'task_index': index, 'phase': 'batch_run'}, ensure_ascii=False, indent=2), file=sys.stderr)
             sys.exit(2)
@@ -916,7 +938,7 @@ def handle_batch_run(base_args: argparse.Namespace) -> None:
         else:
             run_mode = 'confirm_run'
         payload_tasks.append({'index': index, 'label': task_label(task, index), 'model': target, 'display_name': dispatch_common.display_model_name(target), 'status': 'queued', 'log_path': str(log_path.resolve()), 'output_path': str(Path(task.get('output') or output_path).resolve()), 'prompt': task_args.prompt, 'image': list(task_args.image or []), 'image_url': list(task_args.image_url or []), 'audio': list(task_args.audio or []), 'video': list(task_args.video or []), 'aspect_ratio': task_args.aspect_ratio, 'resolution': task_args.resolution, 'steps': task_args.steps, 'duration': task_args.duration, 'seed': task_args.seed, 'random_seed': bool(task_args.random_seed), 'model_name': task_args.model_name, 'width': task_args.width, 'height': task_args.height, 'param': list(task_args.param or []), 'sync': child_sync, 'run_mode': run_mode, 'command_preview': redact_command_args(build_batch_child_command({'model': target, 'prompt': task_args.prompt, 'image': list(task_args.image or []), 'image_url': list(task_args.image_url or []), 'audio': list(task_args.audio or []), 'video': list(task_args.video or []), 'aspect_ratio': task_args.aspect_ratio, 'resolution': task_args.resolution, 'steps': task_args.steps, 'duration': task_args.duration, 'seed': task_args.seed, 'random_seed': bool(task_args.random_seed), 'model_name': task_args.model_name, 'width': task_args.width, 'height': task_args.height, 'param': list(task_args.param or []), 'output_path': str(Path(task.get('output') or output_path).resolve()), 'sync': child_sync, 'run_mode': run_mode}))})
-    reply_markdown = f"These tasks are queued for batch execution as separate tasks.\n\n- Configured task limit: {policy['max_tasks']}\n- Task count this time: {len(payload_tasks)}\n- Configured concurrency limit: {policy['max_concurrency']}\n- Concurrency you requested: {requested_concurrency}\n- Effective concurrency limit: {effective_concurrency}\n\n" + build_batch_run_reply(payload_tasks)
+    reply_markdown = f"These tasks are queued for batch execution as separate tasks.\n\n- Configured task limit: {policy['max_tasks']}\n- Task count this time: {len(payload_tasks)}\n- Configured concurrency limit: {policy['max_concurrency']}\n- Concurrency you requested: {requested_concurrency}\n- Effective concurrency limit: {effective_concurrency}\n\n" + build_batch_run_reply(payload_tasks, str(batch_dir.resolve()))
     payload = {'mode': 'batch_run', 'version': 2, 'task_count': len(payload_tasks), 'requested_concurrency': requested_concurrency, 'effective_concurrency': effective_concurrency, 'configured_max_concurrency': policy['max_concurrency'], 'system_max_concurrency': policy['system_max_concurrency'], 'configured_max_tasks': policy['max_tasks'], 'system_max_tasks': policy['system_max_tasks'], 'batch_dir': str(batch_dir.resolve()), 'batch_output_dir': str(batch_output_dir.resolve()), 'status_path': str(status_path.resolve()), 'supervisor_log': str(supervisor_log.resolve()), 'worker_heartbeat_path': str(heartbeat_path.resolve()), 'scheduler_status': 'queued', 'balance_before_credits': _batch_balance(base_args.api_key), 'reply_markdown': reply_markdown, 'tasks': payload_tasks}
     write_batch_status_file(status_path, payload)
     write_json_file_atomic(worker_file, payload)
