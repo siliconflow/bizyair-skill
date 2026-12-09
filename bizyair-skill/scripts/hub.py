@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from collections import Counter
 from typing import Any
@@ -21,8 +22,8 @@ USER_MODELS_URL = META_BASE + '/v1/userspace/{user_id}/bizy_models'
 
 
 KNOWN_TYPES = [
-    'Checkpoint', 'LoRA', 'VAE', 'UNet', 'CLIP', 'CLIP Vision', 'ControlNet',
-    'Upscaler', 'Embedding', 'Workflow', 'Application', 'Other',
+    'Checkpoint', 'LoRA', 'VAE', 'UNet', 'CLIP', 'Controlnet',
+    'Upscaler', 'Detection', 'Workflow', 'Application', 'Other',
 ]
 
 MAX_MARKDOWN_IMAGES = 6
@@ -159,6 +160,9 @@ def build_list_markdown(payload: dict[str, Any]) -> str:
         head += f" · {payload['total']} total"
     lines = [head, '']
 
+    if payload.get('note'):
+        lines.extend([payload['note'], ''])
+
     if payload.get('error'):
         lines.append(f"Lookup failed: {payload.get('message') or 'unknown error'}")
         return '\n'.join(lines)
@@ -243,7 +247,7 @@ def _positive_int_option(value: str, flag: str) -> int:
 def _parse_list_args(rest: list[str]) -> dict[str, Any]:
     options: dict[str, Any] = {
         'keyword': '', 'source': 'community', 'model_types': [], 'base_models': [],
-        'sort': None, 'page': 1, 'page_size': 20, 'limit': 20,
+        'sort': None, 'page': 1, 'page_size': None, 'limit': None,
         'reply_format': 'markdown', 'api_key': None,
     }
     positionals: list[str] = []
@@ -258,9 +262,9 @@ def _parse_list_args(rest: list[str]) -> dict[str, Any]:
             elif flag == '--source':
                 options['source'] = value
             elif flag == '--type':
-                options['model_types'] = normalize_split(value)
+                options['model_types'] += [t for t in normalize_split(value) if t not in options['model_types']]
             elif flag == '--base-model':
-                options['base_models'] = normalize_split(value)
+                options['base_models'] += [b for b in normalize_split(value) if b not in options['base_models']]
             elif flag == '--sort':
                 options['sort'] = value
             elif flag == '--page':
@@ -278,6 +282,8 @@ def _parse_list_args(rest: list[str]) -> dict[str, Any]:
         if not flag.startswith('--'):
             positionals.append(flag)
         index += 1
+    options['page_size'] = options['page_size'] or options['limit'] or 20
+    options['limit'] = options['limit'] or options['page_size']
     if positionals and not options['keyword']:
         options['keyword'] = positionals[0]
     if options['source'] not in {'community', 'official'}:
@@ -316,6 +322,8 @@ def cmd_models(rest: list[str]) -> None:
         print(json.dumps(payload, ensure_ascii=False, indent=2), file=sys.stderr)
         raise SystemExit(1)
 
+    if options['source'] == 'official':
+        payload['note'] = f"--source official is the small official list ({page['total']} models in total), not the whole model catalog; use the default community source for the full catalog."
     payload['reply_markdown'] = build_list_markdown(payload)
     print(json.dumps(payload, ensure_ascii=False, indent=2) if options['reply_format'] == 'json' else payload['reply_markdown'])
 
@@ -325,6 +333,9 @@ def cmd_model_detail(rest: list[str]) -> None:
     target = options['keyword']
     if not target:
         print('Usage: cli.py model-detail <model ID or link> [--api-key KEY] [--reply-format json]', file=sys.stderr)
+        raise SystemExit(2)
+    if re.search(r'/(?:app|webapp|application)/\d', target, re.IGNORECASE):
+        print('This is an application page link (it carries a version ID, not a model ID); look up applications with `info`.', file=sys.stderr)
         raise SystemExit(2)
     key = api.require_api_key(options['api_key'])
     model_id = api.extract_remote_target_id(target) or target
