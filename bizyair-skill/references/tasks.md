@@ -21,7 +21,7 @@ Where to find the ID: `run` and `modelzoo-run` print `REQUEST_ID:` right after s
 | Status or result | What to do |
 |---|---|
 | `Queuing`, `Preparing`, `Running` | Tell the user it is still going. Check again when the user asks or after at least 30 seconds. Do not poll in a tight loop |
-| `Success` | Download with `-o <existing directory>` and give the user the printed paths |
+| `Success` | Download with `-o <directory>` and give the user the printed paths |
 | `Failed` or `Canceled` | The task carries no error code. An AI app failure has no message at all; a ModelZoo failure has an `error_code` with no useful text. Tell the user it failed on BizyAir's side and check `RESULT:` to say whether it was charged. Do not submit again on your own: a new run is a new charge, so offer it and run it only after the user says yes to the cost |
 | Submission rejected: platform busy, queue full or rate limited (`30039`, `30040`, `30015`, `30016`, `30018`, `50600`-`50604`, HTTP 429) | The task never started. It can be submitted again later; `30040` means wait for a running task to finish |
 | Submission rejected: insufficient balance (`20049`, `20050`, `20051`, HTTP 402) | The task never started. The user tops up or uses a key with balance first |
@@ -30,8 +30,7 @@ Where to find the ID: `run` and `modelzoo-run` print `REQUEST_ID:` right after s
 ## Downloading
 
 - Download only with `-o` (`outputs -o` or `modelzoo-status -o`). Do not fetch the URLs yourself: the storage host refuses some plain clients.
-- `-o` must name an existing directory. A path that does not exist is used as a file name (`<path>.png`, or `<path>-01.png`, `<path>-02.png` for several outputs).
-- Use a separate directory per task, or a second download overwrites the first.
+- `-o <directory>` saves into `<directory>/<request_id>/` and creates the folder if needed, so tasks never overwrite each other. `-o` with a file extension saves to that file.
 - Give the user the printed paths (`saved_files`).
 
 ## Cannot do

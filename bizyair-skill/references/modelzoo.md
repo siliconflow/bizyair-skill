@@ -33,7 +33,7 @@ ModelZoo is BizyAir's pay-per-run model API: explicit parameters, covering image
 | | `--image <file>`, `--audio <file>`, `--video <file>` | Repeatable; they replace the example media. `--image` fills only the first image field; set any other image field with `--param <field>=<url>`, using `cli.py upload <file>` for a local file |
 | | `--image-url <url>` | Repeatable; fills only a field named `image_urls` |
 | | `--image-mode` | `auto` (default), `base64`, `oss`. Several images are uploaded automatically |
-| | `-o`, `--output` | Directory, or file name with extension |
+| | `-o`, `--output` | A directory (results go into `<dir>/<request_id>/`), or a file name with an extension |
 | | `--confirm-run` | Submits and waits up to 15 minutes, downloads the outputs, prints `RESULT:` |
 
 Every command also takes `--api-key`.
@@ -41,5 +41,5 @@ Every command also takes `--api-key`.
 ## When it goes wrong
 
 - The run times out or the outcome is unclear: the task may still finish and charge. Never run it again. Use the `request_id` with `tasks.md` (`modelzoo-status`).
-- A failed download is not a failed task: the output URLs are still printed. Fetch the files with `cli.py modelzoo-status <request_id> -o <existing dir>`.
+- A failed download is not a failed task: the output URLs are still printed. Fetch the files with `cli.py modelzoo-status <request_id> -o <dir>`.
 - `NO_API_KEY` or key errors: go to `account.md`.

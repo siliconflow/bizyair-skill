@@ -35,7 +35,6 @@ Use this to copy a model from one of those sites to the user's own account throu
 
 - `cannot infer base model`: add `-b` with a platform value; ask the user if unsure.
 - `no cover images`: the source has no usable image. Adding `--generate-covers` spends credits, so ask the user first.
-- `invalid --type`: use the exact spelling above, for example `Controlnet`, not `ControlNet`.
 
 ## Cannot do
 
