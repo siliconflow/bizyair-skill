@@ -638,13 +638,19 @@ def build_list_markdown(payload: dict[str, Any]) -> str:
     if payload.get('scope') == 'model-search' and payload.get('scanned'):
         head += f" · scanned {payload.get('scanned')} works"
     lines = [head, '']
+    app_info = payload.get('app')
+    if app_info:
+        lines.insert(1, f"App: {app_info.get('name') or '(unnamed)'} (version ID {app_info.get('bizy_model_version_id')}, resolved from {app_info.get('resolved_from')}, input {app_info.get('input')})")
 
     if payload.get('error'):
         lines.append(f"Query failed: {payload.get('message') or 'unknown error'}")
         return '\n'.join(lines)
 
     if not results:
-        if scope == 'app-works':
+        page = (payload.get('query') or {}).get('page') or 1
+        if scope == 'app-works' and (page > 1 or (total or 0) > 0):
+            lines.append(f'Page {page} is beyond the last page: the app has {total} public works in total.')
+        elif scope == 'app-works':
             lines.append('The endpoint returned 0 works: this means the current version ID has no public works associated, which does not mean exporting the workflow failed, and says nothing about app quality.')
         else:
             lines.append('No works found. Try another keyword, or browse the gallery directly.')
@@ -699,6 +705,25 @@ def build_detail_markdown(payload: dict[str, Any]) -> str:
     return '\n'.join(lines) + '\n'
 
 
+def check_sort(value: str | None) -> None:
+    if resolve_sort(value) in SUPPORTED_SORTS:
+        return
+    print(
+        json.dumps(
+            {
+                'error': 'SORT_NOT_SUPPORTED',
+                'message': 'The work gallery currently supports only --sort Recently or --sort Recommend.',
+                'given': value,
+                'supported': sorted(SUPPORTED_SORTS),
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        file=sys.stderr,
+    )
+    raise SystemExit(2)
+
+
 def _take_value(rest: list[str], index: int, flag: str) -> str:
     if index + 1 >= len(rest):
         print(f'Parameter {flag} is missing a value', file=sys.stderr)
@@ -721,7 +746,7 @@ def _strict_limit(value: str, flag: str) -> int:
 def _parse_common_args(rest: list[str]) -> dict[str, Any]:
     options: dict[str, Any] = {
         'keyword': '', 'model': '', 'sort': None, 'page': 1, 'page_size': 20,
-        'max_scan': 2, 'refresh': False,
+        'max_scan': 2, 'refresh': False, 'page_size_set': False,
         'reply_format': 'markdown', 'api_key': None, 'limit': 20,
     }
     positionals: list[str] = []
@@ -742,6 +767,7 @@ def _parse_common_args(rest: list[str]) -> dict[str, Any]:
                 options['page'] = normalize_page(value)
             elif flag == '--page-size':
                 options['page_size'] = normalize_page_size(value)
+                options['page_size_set'] = True
             elif flag == '--limit':
                 options['limit'] = _strict_limit(value, flag)
             elif flag == '--reply-format':
@@ -760,6 +786,8 @@ def _parse_common_args(rest: list[str]) -> dict[str, Any]:
     if options['reply_format'] not in {'json', 'markdown'}:
         print('--reply-format only supports json or markdown', file=sys.stderr)
         raise SystemExit(2)
+    if not options['page_size_set']:
+        options['page_size'] = normalize_page_size(max(20, options['limit']))
     return options
 
 
@@ -838,6 +866,7 @@ def cmd_gallery_app_works(rest: list[str]) -> None:
         print('Missing app link or ID: gallery-app-works <community/app/ID | app ID | version ID>', file=sys.stderr)
         raise SystemExit(2)
     options['target'] = positionals[0]
+    check_sort(options['sort'])
     key = api.require_api_key(options['api_key'])
     resolved = resolve_app_version(key, options['target'])
     if not resolved.get('ok'):
@@ -878,22 +907,7 @@ def cmd_gallery_app_works(rest: list[str]) -> None:
 
 def cmd_gallery(rest: list[str]) -> None:
     options = _parse_common_args(rest)
-    resolved_sort = resolve_sort(options['sort'])
-    if resolved_sort not in SUPPORTED_SORTS:
-        print(
-            json.dumps(
-                {
-                    'error': 'SORT_NOT_SUPPORTED',
-                    'message': 'The work gallery currently supports only --sort Recently or --sort Recommend.',
-                    'given': options['sort'],
-                    'supported': sorted(SUPPORTED_SORTS),
-                },
-                ensure_ascii=False,
-                indent=2,
-            ),
-            file=sys.stderr,
-        )
-        raise SystemExit(2)
+    check_sort(options['sort'])
     key = api.require_api_key(options['api_key'])
     keyword = options['keyword']
 
