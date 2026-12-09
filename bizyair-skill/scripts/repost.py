@@ -1,24 +1,4 @@
 #!/usr/bin/env python3
-"""repost.py — move third-party site models to BizyAir with the official bizyair-community CLI (new in v1.10.2).
-
-Division of labor:
-  - `model-publish` (publish.py): local model files (.safetensors etc.) -> upload -> create model
-  - `model-repost` (this file): Civitai / HuggingFace / ModelScope links -> call the official CLI to repost
-
-The official CLI does not accept local paths (`unsupported Civitai host ""`), and this skill does
-not accept third-party URLs; the two routes complement each other and the command layer routes by input source.
-
-This file does exactly four things:
-  1. Parameter normalization + source inference (civitai / huggingface / modelscope)
-  2. A second confirmation gate (without --confirm-publish it only emits a parameter card, exit code 3)
-  3. Call `bizyair-community repost`, stream stdout to stderr live and parse milestones
-  4. Emit unified JSON + reply_markdown (consistent with the skill's other commands)
-
-The official CLI's `--json` is ineffective in testing (still plain text), so milestones rely on text matching:
-  - `discovered model "NAME" with N version(s)`
-  - `published model id=ID version_ids=1,2`
-  - `already published, skipping`
-"""
 from __future__ import annotations
 
 import json
@@ -53,12 +33,7 @@ class RepostError(RuntimeError):
     pass
 
 
-# ---------------------------------------------------------------------------
-# Locating the CLI binary
-# ---------------------------------------------------------------------------
-
 def find_binary() -> str | None:
-    """Find the official CLI via PATH -> ~/bizyair-community -> ~/.local/bin -> ~/bin."""
     found = shutil.which(BINARY_NAME)
     if found:
         return found
@@ -91,12 +66,7 @@ def missing_binary_payload(reply_format: str = 'markdown') -> dict[str, Any]:
     return payload
 
 
-# ---------------------------------------------------------------------------
-# Parameters and source
-# ---------------------------------------------------------------------------
-
 def infer_source(url: str) -> str | None:
-    """Infer the official `--source` from the URL host. Returns None for local paths."""
     raw = str(url or '').strip()
     if not raw:
         return None
@@ -210,12 +180,7 @@ def build_command(binary: str, options: dict[str, Any], source: str) -> list[str
     return cmd
 
 
-# ---------------------------------------------------------------------------
-# Output parsing
-# ---------------------------------------------------------------------------
-
 def parse_output(lines: list[str]) -> dict[str, Any]:
-    """Parse milestones out of the official CLI's text output."""
     info: dict[str, Any] = {
         'model_name': None, 'version_count': None,
         'published': False, 'skipped': False,
@@ -250,10 +215,6 @@ def parse_output(lines: list[str]) -> dict[str, Any]:
             info['errors'].append(text)
     return info
 
-
-# ---------------------------------------------------------------------------
-# Commands
-# ---------------------------------------------------------------------------
 
 def _gate_payload(options: dict[str, Any], source: str, reply_format: str) -> dict[str, Any]:
     payload: dict[str, Any] = {

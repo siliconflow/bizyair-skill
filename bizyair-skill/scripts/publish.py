@@ -1,27 +1,3 @@
-"""publish.py — model publishing (uploading local model files).
-
-Mirrors the official bizyair-cli `bizyair upload`; the flow is verified end to end (2026-10-29):
-
-  1. Compute the signature: sign = sha256(base64(md5(file)) + str(crc64_ecma(file)))
-  2. GET  /v1/files/{sign}?type=<ModelType>   fetch OSS STS temporary credentials
-     (data.file.id > 0 means the server already registered this file, so skip the upload)
-  3. PUT  direct OSS upload
-  4. POST /v1/files                          register the file (sign + object_key + md5_hash + type)
-  5. Cover upload: /v1/upload/token?file_type=inputs -> OSS -> /v1/input_resource/commit, get the URL
-  6. POST /v1/bizy_models                    create the model (name + type + versions[])
-
-Safety gate: without --confirm-publish it only prints a parameter card and exits with code 3;
-account data (model creation + file upload) is written only on a real submit, and only to your own account.
-
-CLI usage:
-  python3 scripts/cli.py model-publish -n mymodel -t LoRA \\
-    -p /path/a.safetensors -b "FLUX.1 D" -cover cover.jpg -i "intro" [--public] --confirm-publish
-
-Multiple versions (--file is repeatable; --base-model/--version/--cover/--intro align in order):
-  python3 scripts/cli.py model-publish -n mymodel -t Checkpoint \\
-    -p a.safetensors -b SDXL -v v1.0 -cover c1.jpg -i "first version" \\
-    -p b.safetensors -b "SD 1.5" -v v2.0 -cover c2.jpg -i "second version" --confirm-publish
-"""
 from __future__ import annotations
 
 import json
@@ -45,7 +21,6 @@ COVER_EXTS = {
 
 MAX_INTRO_CHARS = 5000
 
-# Multipart upload removes the 5 GB single-PUT limit; this is only a soft cap that guards against mistakes.
 MAX_MODEL_BYTES = 200 * 1024 * 1024 * 1024
 DEFAULT_UPLOAD_CONCURRENCY = 6
 
@@ -222,7 +197,6 @@ def _validate(options: dict[str, Any], versions: list[dict[str, Any]]) -> None:
             raise SystemExit(2)
         cover = item['cover']
         if not cover:
-            # No cover ready: cover.render_cover generates a placeholder at publish time through the same upload flow
             item['cover_kind'] = 'auto'
             item['cover'] = '(placeholder cover auto-generated)'
         elif str(cover).startswith(('http://', 'https://')):
@@ -274,7 +248,6 @@ def _plan_card(options: dict[str, Any], versions: list[dict[str, Any]], *, note:
 
 
 def _base_model_warning(api_key: str, versions: list[dict[str, Any]]) -> str | None:
-    """Optional check: compare against /v1/dict base_models; if the API fails, skip it (never blocks publishing)."""
     try:
         allowed = api.fetch_base_models(api_key)
     except Exception:
@@ -292,7 +265,6 @@ def _base_model_warning(api_key: str, versions: list[dict[str, Any]]) -> str | N
 
 
 class _ProgressPrinter:
-    """Print hashing/upload progress to stderr; refresh in place on a TTY, print every 10% otherwise."""
 
     def __init__(self, label: str) -> None:
         self.label = label
@@ -367,7 +339,6 @@ def _upload_one(api_key: str, item: dict[str, Any], model_type: str, index: int,
             checkpoint_name=signature['sign'],
         )
         upload_progress.done()
-        # A resumed session may use a different object_key than this request's new token.
         object_key = str(info.get('object_key') or object_key)
         if info.get('resumed_parts'):
             print(f'[{index}/{total}] Resumed {info["resumed_parts"]} parts (of {info.get("total_parts")})', file=sys.stderr)
@@ -434,7 +405,6 @@ def _build_markdown(options: dict[str, Any], result: dict[str, Any]) -> str:
 
 
 def cmd_model_publish(rest: list[str]) -> None:
-    """Publish local model files: emits only a parameter card by default (exit code 3); --confirm-publish actually submits."""
     options = _parse_args(rest)
     versions = _normalize_versions(options)
     _validate(options, versions)
@@ -487,7 +457,7 @@ def cmd_model_publish(rest: list[str]) -> None:
     except PublishError as exc:
         print(json.dumps({'ok': False, 'error': 'PUBLISH_FAILED', 'message': str(exc)}, ensure_ascii=False, indent=2))
         raise SystemExit(1)
-    except Exception as exc:  # network / OSS failure
+    except Exception as exc:
         print(json.dumps({'ok': False, 'error': 'PUBLISH_FAILED', 'message': str(exc)}, ensure_ascii=False, indent=2))
         raise SystemExit(1)
 

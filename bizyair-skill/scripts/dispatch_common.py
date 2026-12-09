@@ -1,27 +1,3 @@
-"""Shared logic for dispatch.py + the 10 fixed models (5 image + 5 video) + metadata for the 4 search entries (image/video × ModelZoo / AI app).
-
-Carries the pieces dispatch.py needs in order to run:
-  - APP_SCRIPT / DISPATCH_SCRIPT: path constants used to compose subprocess commands
-  - MODEL_MAP: user input aliases → internal slug
-  - ROUTE_TABLE: slug → ModelZoo endpoint + modality (**to add a new menu model, change it here**)
-  - SCENE_NUMBER_MAP: menu number → slug ("5" → "b2-t2i" / "v2" → "happyhorse-t2v" / "6" → "modelzoo-search-flow" / "7" → "remote-search-flow")
-  - COMPILER_RULES: the model list for slug → {'defaults': {}}. **Defaults are not here** — the parameter set / defaults / labels / options all come dynamically from the remote contract
-  - IMAGE_SCENE_MENU / VIDEO_SCENE_MENU: the menu text the user sees (loaded from config/menus.json)
-  - the various runtime_state (resume cache) items, batch policy, and subprocess dispatch helpers
-
-[How to add a new menu model]
-  1) Add a row to ROUTE_TABLE {'slug': {'endpoint': '<modelzoo-endpoint>', 'modality': 'image/video'}} (note: the table is loaded from config/routes.json, so add it to the image / video section there)
-  2) Add a few MODEL_MAP aliases → slug
-  3) Take an empty slot in scene_number_map of config/routes.json
-  4) Add a line of menu text to the matching entry of config/menus.json
-  5) Display name: write "name" for that slug in config/routes.json; MODEL_DISPLAY_NAMES picks it up automatically.
-      When it is missing, fall back to the slug itself; never hardcode model names in code
-  6) COMPILER_RULES picks the slug up automatically (used to decide "emit a parameter card first / defaults allowed");
-      do not hardcode the actual defaults, they all come from the remote detail's field_value.
-  Fields, options, and labels — none of them need touching; they come from the remote contract automatically.
-  Model names inside the recommendation text (recommend_image_option / recommend_video_option) must always be
-  composed through slot_ref(), to avoid hardcoding model names — names always come from config/routes.json.
-"""
 from __future__ import annotations
 import argparse, hashlib, json, os, re, subprocess, sys, time
 from collections.abc import Callable
@@ -33,17 +9,10 @@ from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
-# Target script paths for subprocess dispatch. dispatch.py hands the work to app.py (the remote CLI),
-# and batch.py hands the batch worker subprocess to dispatch.py itself.
-# Note: never use Path(__file__) as the worker entry point — batch.py did that before,
-# and because batch.py has no main(), the whole --batch-run failed silently.
 APP_SCRIPT = SCRIPT_DIR / 'app.py'
 
 DISPATCH_SCRIPT = SCRIPT_DIR / 'dispatch.py'
 
-# User input aliases → internal slug. All keys are compared lowercase. Model names come from
-# config/routes.json "name"; only the ways a user might refer to a model live here.
-# The non-ASCII entries below are internal input aliases; never displayed.
 MODEL_MAP = {
     'bpro-t2i': 'bpro-t2i', 'fkmax-t2i': 'fkmax-t2i', 'seedream5-t2i': 'seedream5-t2i', 'o2-t2i': 'o2-t2i', 'b2-t2i': 'b2-t2i',
     'v31pro-t2v': 'v31pro-t2v', 'happyhorse-t2v': 'happyhorse-t2v', 'kling30-t2v': 'kling30-t2v', 'wan27-t2v': 'wan27-t2v', 'seedance2-t2v': 'seedance2-t2v',
@@ -59,19 +28,14 @@ MODEL_MAP = {
     'seedance': 'seedance2-t2v', 'seedance 2.0': 'seedance2-t2v',
 }
 
-# Default slug to fall back to by task type when the user did not name a model.
 TASK_DEFAULTS = {'text-to-image': 'bpro-t2i', 'illustration-anime': 'bpro-t2i', 'commercial-visual': 'seedream5-t2i', 'text-layout-image': 'o2-t2i', 'text-to-video': 'wan27-t2v', 'cinematic-video': 'v31pro-t2v'}
 
-# slug → ModelZoo endpoint + modality. Fixed models call the ModelZoo API directly; other models go through the app.py webapp path.
-# The routing table and menus are loaded from config/ (**to add a new menu model, only edit config/routes.json + config/menus.json**)
 def _load_routes_config():
     config_dir = SCRIPT_DIR.parent / 'config'
     routes_file = config_dir / 'routes.json'
     if routes_file.exists():
         data = json.loads(routes_file.read_text(encoding='utf-8'))
         table = {}
-        # The model display name comes from the name field of routes.json; menu recommendations / execution hints
-        # all use it, and no model name is hardcoded in code.
         names = {}
         for slug, info in (data.get('image') or {}).items():
             table[slug] = {'endpoint': info['endpoint'], 'modality': 'image'}
@@ -98,21 +62,8 @@ ROUTE_TABLE = _rt
 IMAGE_SCENE_MENU = _im
 VIDEO_SCENE_MENU = _vm
 SCENE_NUMBER_MAP = _snm
-# Display names (from the name field of config/routes.json) — the single source of names for menus, recommendations, and execution hints.
 MODEL_DISPLAY_NAMES = _cfg_names
 
-# slug → default parameters. **Only defaults, no fields** — the field set / labels / options
-# all come dynamically from the remote contract (see remote.choose_remote_field_display_label
-# / humanize_remote_prefill_label). The defaults here only act as a fallback in two places:
-#   1) fields in card.compile_card_selection that "the user did not fill in and notes did not infer"
-#   2) batch.should_batch_use_defaults, to decide whether this model runs "with no parameters at all"
-# A new model may omit defaults; if given, they are a fallback.
-# Which fixed models need the "show a parameter card first / may explicitly take defaults" behavior marker.
-#
-# Note: **only the slug list is kept here, defaults are always empty**. The real defaults come from the
-# remote detail's input_params[].field_value (see modelzoo.build_task_payload).
-# Historical lesson: resolution=4K / 720*1280 / 768P used to be hardcoded here, which did not match the
-# remote schema and made default-parameter submissions return 400. Never write concrete parameter values here again.
 COMPILER_RULES = {slug: {'defaults': {}} for slug in ROUTE_TABLE}
 
 CONFIGURED_MAX_BATCH_CONCURRENCY_FALLBACK = 3
@@ -133,20 +84,16 @@ RUNTIME_SESSION_ID_ENV = 'BIZYAIR_SESSION_ID'
 
 HOST_SESSION_TOKEN_KEYS = ['CODEX_THREAD_ID', 'TERM_SESSION_ID', 'TMUX', 'STY', 'KITTY_WINDOW_ID', 'KITTY_PID', 'WEZTERM_PANE']
 
-# internal input alias; never displayed
 INHERIT_MARKERS = ['\u8ddf\u521a\u624d\u4e00\u6837', '\u548c\u521a\u624d\u4e00\u6837', '\u6309\u521a\u624d', '\u540c\u4e0a', '\u4e0a\u4e00\u8f6e', '\u6cbf\u7528\u521a\u624d', '\u7ee7\u7eed\u521a\u624d', '\u4fdd\u6301\u521a\u624d', '\u548c\u4e0a\u6b21\u4e00\u6837', '\u8ddf\u4e0a\u6b21\u4e00\u6837', '\u6309\u4e0a\u6b21', '\u6cbf\u7528\u4e0a\u6b21', '\u7ee7\u7eed\u4e0a\u6b21', '\u4fdd\u6301\u4e0a\u6b21', '\u7167\u4e0a\u6b21', 'same as before', 'same as last time']
 
-# internal input alias; never displayed
 RUN_AUTH_MARKERS = ['\u5f00\u8dd1', '\u76f4\u63a5\u8dd1', '\u786e\u8ba4\u6267\u884c', '\u786e\u8ba4\u751f\u6210', '\u5f00\u59cb\u751f\u6210', '\u751f\u6210\u5427', '\u5f00\u59cb\u5427', '\u63d0\u4ea4\u5427', '\u8dd1\u5427', 'go ahead', 'run it', 'confirm run', 'confirm execution']
 
-# internal input alias; never displayed
 RUN_AUTH_NEGATION_MARKERS = ['\u4e0d\u8981\u76f4\u63a5\u8dd1', '\u5148\u522b\u76f4\u63a5\u8dd1', '\u5148\u4e0d\u8981\u76f4\u63a5\u8dd1', '\u522b\u76f4\u63a5\u8dd1', '\u4e0d\u8981\u8dd1', '\u5148\u522b\u8dd1', '\u5148\u4e0d\u8dd1', '\u5148\u4e0d\u8981\u8dd1', '\u4e0d\u8981\u6267\u884c', '\u5148\u522b\u6267\u884c', '\u5148\u4e0d\u6267\u884c', '\u4e0d\u8981\u751f\u6210', '\u5148\u522b\u751f\u6210', '\u5148\u4e0d\u751f\u6210', '\u4e0d\u76f4\u63a5\u6267\u884c', '\u6682\u4e0d\u6267\u884c']
 
 def resolve_model(task: str | None, model: str | None) -> str:
     if model:
         normalized = model.strip()
         lowered = normalized.lower()
-        # Exact match first, then lowercase match, then pass the input through as a slug (unknown names are reported by the caller).
         return MODEL_MAP.get(normalized) or MODEL_MAP.get(lowered) or normalized
     if task and task in TASK_DEFAULTS:
         return TASK_DEFAULTS[task]
@@ -159,25 +106,16 @@ def looks_like_image_edit_prompt(prompt: str | None) -> bool:
     q = normalized_text(prompt)
     if not q:
         return False
-    # internal input alias; never displayed
     if has_any(q, ['\u6539\u56fe', '\u91cd\u7ed8', '\u6362\u80cc\u666f', '\u53bb\u6389\u80cc\u666f', '\u53bb\u9664\u80cc\u666f', '\u79fb\u9664\u80cc\u666f', '\u80cc\u666f\u79fb\u9664', '\u62a0\u56fe', '\u900f\u660e\u5e95', '\u767d\u5e95\u56fe', '\u5c40\u90e8\u91cd\u7ed8', '\u56fe\u751f\u56fe', '\u53c2\u8003\u56fe', '\u6269\u56fe', '\u4fee\u56fe']):
         return True
-    # internal input alias; never displayed (Chinese phrases are matched, never printed)
     background_edit_patterns = ['\u6362.{0,3}\u80cc\u666f', '\u6539.{0,3}\u80cc\u666f', '\u80cc\u666f.{0,3}\u6362', '\u80cc\u666f.{0,3}\u6539']
     return any((re.search(pattern, q) for pattern in background_edit_patterns))
 
 def slot_ref(option: str, model: str) -> str:
-    """Build the "option N (<model name>)" reference fragment.
-
-    Model names that start with an ASCII letter/digit already read fine after the space,
-    so no extra separator is needed.
-    """
     name = model_bare_name(model)
     return f'option {option} ({name})'
 
 def wants_explicit_ai_app(q: str) -> bool:
-    """Whether the user explicitly wants a community AI app / workflow rather than just describing a generation need."""
-    # internal input alias; never displayed
     return has_any(q, ['ai \u5e94\u7528', 'ai\u5e94\u7528', '\u793e\u533a\u5e94\u7528', '\u5e94\u7528', 'app', 'workflow', '\u5de5\u4f5c\u6d41', '\u73a9\u6cd5'])
 
 def recommend_image_option(prompt: str | None, images: list[str] | None) -> tuple[str, str]:
@@ -189,8 +127,6 @@ def recommend_image_option(prompt: str | None, images: list[str] | None) -> tupl
         capability = capabilities.detect(q)
         capability_name = (capability or {}).get('label') or 'the relevant capability'
         return ('6', f'You are asking "which services/solutions are available", not placing an order. I will first have option 6 (ModelZoo) return runnable endpoints for "{capability_name}", then ask whether you want me to also check AI apps / Workflows.')
-    # v1.12.4: fuzzy/short requests default to ModelZoo. Image-to-image/editing looks for the underlying endpoint first,
-    # and no longer pushes the user into the slow, literal-matching AI app search by default.
     capability = capabilities.detect(q)
     if capability and capability.get('name') == 'background_removal':
         return ('6', 'This is a background removal / cutout request. ModelZoo has a dedicated background-remover endpoint: it only needs an image, no prompt, and it is faster than searching AI apps. When you want to keep shadows or swap in a new background, use general editing instead.')
@@ -198,27 +134,18 @@ def recommend_image_option(prompt: str | None, images: list[str] | None) -> tupl
         return ('6', 'This is image style transfer. ModelZoo general image edit / image-to-image endpoints can constrain the style through the prompt, so start with option 6 to find a runnable endpoint; only go to option 7 when you explicitly want a specific community app/workflow.')
     if capability or image_count >= 1 or looks_like_image_edit_prompt(q):
         return ('6', 'This looks like an image-to-image / image editing route. Start with option 6 (ModelZoo) and search for image edit / image-to-image endpoints: the parameters are explicit and billing is per run, which is faster than hunting keywords inside AI apps. Only go to option 7 when you explicitly want a specific community app/workflow.')
-    # internal input alias; never displayed
     if has_any(q, ['endpoint', '\u8c03\u7528api', '\u8c03\u7528 api', '\u6309\u6b21\u6263\u8d39', '\u5e95\u5c42\u6a21\u578b', 'modelzoo', 'model zoo', '\u6a21\u578bapi', '\u6a21\u578b api']):
         return ('6', 'You want to call the underlying model API directly, so option 6 (ModelZoo) search is the better fit: explicit parameters and stable per-run billing.')
-    # internal input alias; never displayed
     if has_any(q, ['\u6d77\u62a5', '\u5e7f\u544a', 'kv', '\u4e3b\u89c6\u89c9', '\u5c01\u9762']):
         return ('3', f'Your goal looks like a key-visual final render, and {slot_ref("3", "seedream5-t2i")} usually gives you that "ready to use" feel.')
-    # internal input alias; never displayed
     if has_any(q, ['\u4e2d\u6587', '\u6c49\u5b57', '\u6392\u7248', '\u6807\u9898\u5b57', '\u5b57\u6548', 'logo\u5b57']):
-        # Text/layout needs map to option 2 FLUX 3 (text rendering is where this tier shines).
         return ('2', f'You clearly care that the text and layout inside the frame do not fall apart, so I would lean toward {slot_ref("2", "fkmax-t2i")} first — text rendering is exactly where this tier shines.')
-    # internal input alias; never displayed
     if has_any(q, ['\u5199\u5b9e', '\u8d28\u611f', '\u6444\u5f71', '\u4eba\u50cf', '\u5927\u7247', '\u5199\u771f']):
         return ('2', f'Your request sounds more like "not too AI, ideally with a real-shot texture", so I would rather have you look at {slot_ref("2", "fkmax-t2i")} first.')
-    # internal input alias; never displayed
     if has_any(q, ['\u7ec6\u8282', '\u9ad8\u7ea7\u611f', '\u7535\u5546', '\u5546\u54c1\u56fe', '\u8be6\u60c5\u9875', '\u5ba1\u7f8e']):
-        # Split by purpose: product/commercial final renders go to option 3 Seedream 5.0 Flash; pure detail/texture goes to option 2 FLUX 3.
-        # internal input alias; never displayed
         if has_any(q, ['\u7535\u5546', '\u5546\u54c1\u56fe', '\u8be6\u60c5\u9875']):
             return ('3', f'This looks more like a product/commercial final render you can publish directly, so I would rather push {slot_ref("3", "seedream5-t2i")} forward.')
         return ('2', f'You care more about detail, texture and aesthetics here, so I would rather push {slot_ref("2", "fkmax-t2i")} forward.')
-    # internal input alias; never displayed
     if has_any(q, ['\u5feb\u4e00\u70b9', '\u5feb\u901f', '\u5148\u6765\u4e00\u7248', '\u5148\u51fa\u4e00\u5f20', '\u8d76\u65f6\u95f4']):
         return ('5', f'You seem to want speed first and a version to feel out the direction, so {slot_ref("5", "b2-t2i")} is easier — it is the "faster pace" tier.')
     return ('1', f'You have not locked the style down yet, so try {slot_ref("1", "bpro-t2i")} first — it is more forgiving.')
@@ -233,26 +160,18 @@ def recommend_video_option(prompt: str | None, images: list[str] | None, audios:
         capability = capabilities.detect(q)
         capability_name = (capability or {}).get('label') or 'the relevant capability'
         return ('6', f'You are asking "which services/solutions are available", not placing an order. I will first have option 6 (ModelZoo) return runnable endpoints for "{capability_name}", then ask whether you want me to also check AI apps / Workflows.')
-    # v1.12.4: image-to-video / lip-sync etc. look for ModelZoo image-to-video / lip-sync endpoints first.
-    # internal input alias; never displayed
     if image_count >= 1 or audio_count >= 1 or has_any(q, ['\u56fe\u751f\u89c6\u9891', '\u9996\u5c3e\u5e27', '\u9996\u5e27', '\u5c3e\u5e27', '\u8fc7\u6e21', '\u8f6c\u573a', '\u5bf9\u53e3\u578b', '\u53e3\u64ad', '\u8bf4\u8bdd', '\u5634\u578b', '\u97f3\u9891', '\u914d\u97f3', '\u5531\u6b4c', 'image to video', 'image-to-video', 'i2v', 'animate image', 'animate this image', 'photo to video', 'video from this image', 'make a video from this image', 'lip sync', 'lip-sync', 'audio to video']):
         return ('6', 'This is not plain text-to-video. Start with option 6 (ModelZoo) and search for image-to-video / lip-sync endpoints (for example PixVerse image-to-video); that is more direct than searching inside AI apps. Only go to option 7 when you explicitly want a specific community app/workflow.')
-    # internal input alias; never displayed
     if has_any(q, ['endpoint', '\u8c03\u7528api', '\u8c03\u7528 api', '\u6309\u6b21\u6263\u8d39', '\u5e95\u5c42\u6a21\u578b', 'modelzoo', 'model zoo', '\u6a21\u578bapi', '\u6a21\u578b api']):
         return ('6', 'You want to call the underlying video model API directly, so option 6 (ModelZoo) search is the better fit: explicit parameters and stable per-run billing.')
-    # internal input alias; never displayed
     if has_any(q, ['\u7535\u5f71\u611f', '\u955c\u5934', '\u5149\u5f71', '\u8d28\u611f', '\u5927\u7247']):
         return ('1', f'You are clearly after a cinematic feel and shot language, so I would like to push {slot_ref("1", "v31pro-t2v")} first.')
-    # internal input alias; never displayed
     if has_any(q, ['\u5267\u60c5', '\u53d9\u4e8b', '\u5206\u955c', '\u8bb2\u6545\u4e8b', '\u8fde\u7eed\u573a\u666f']):
         return ('2', f'You want a quick first version to feel out the direction, so {slot_ref("2", "happyhorse-t2v")} is easier — fast output at a comfortable cost/performance ratio.')
-    # internal input alias; never displayed
     if has_any(q, ['\u52a8\u4f5c', '\u6253\u6597', '\u8fd0\u52a8', '\u5feb\u8282\u594f', '\u51b2\u51fb\u529b']):
         return ('3', f'This one needs to move and hit hard, so I would rather have you look at {slot_ref("3", "kling30-t2v")} first.')
-    # internal input alias; never displayed
     if has_any(q, ['\u4e2d\u6587', '\u7a33\u5b9a', '\u91cf\u4ea7', '\u5e7f\u544a\u811a\u672c', '\u7701\u94b1']):
         return ('4', f'This looks like stable mass production where Chinese must not drift, so {slot_ref("4", "wan27-t2v")} is less trouble.')
-    # internal input alias; never displayed
     if has_any(q, ['\u8868\u73b0\u529b', '\u6f14\u7ece', '\u4eba\u7269\u52a8\u4f5c', '\u8868\u60c5', '\u98ce\u683c\u5316']):
         return ('5', f'You care more about character performance and a dynamic feel, so {slot_ref("5", "seedance2-t2v")} will land better.')
     return ('4', f'You have not locked the style down yet, so look at {slot_ref("4", "wan27-t2v")} first — it is usually more stable.')
@@ -267,13 +186,6 @@ def discovery_menu_note(prompt: str | None) -> str:
 
 
 def _menu_options(entries: list[tuple[str, str]], *, modality: str) -> list[dict[str, Any]]:
-    """Build structured menu options.
-
-    entries are (display number, scene key) pairs. The display number is what the human-facing
-    menu shows ("reply 1-7"); the scene key is the canonical --scene value ("4" for image,
-    "v4" for video). Keeping both avoids the old mismatch where a recommendation of "4"
-    could not be matched to video options numbered "v1"..."v5".
-    """
     options: list[dict[str, Any]] = []
     for display_number, scene_key in entries:
         slug = SCENE_NUMBER_MAP.get(scene_key)
@@ -331,12 +243,6 @@ def build_video_menu_message(prompt: str | None, images: list[str] | None, audio
     return f'{VIDEO_SCENE_MENU}\nI suggest looking at option {option} first — {reason}\nJust reply 1-7; if you name a model or number explicitly, we follow that instead.{discovery_menu_note(prompt)}'
 
 def is_modelzoo_endpoint(value: str | None) -> bool:
-    """Whether a batch/dispatch target is an arbitrary ModelZoo endpoint ID.
-
-    Fixed routes use slugs such as ``bpro-t2i``; app inputs are numeric IDs or links.
-    An endpoint is a slash-separated identifier like ``bizyair/image-tools/background-remover``.
-    URLs (``://``) and paths starting with ``/`` are not endpoint IDs.
-    """
     text = str(value or '').strip()
     if not text or '://' in text or text.startswith('/') or text.endswith('/'):
         return False
@@ -349,12 +255,10 @@ def is_video_model(model: str | None) -> bool:
         return ROUTE_TABLE[model]['modality'] == 'video'
     return False
 
-# Emoji is bound to the slug; display_model_name always carries an emoji.
 MODEL_EMOJI = {'bpro-t2i': '📷', 'fkmax-t2i': '🖼️', 'seedream5-t2i': '🌈', 'o2-t2i': '🎨', 'b2-t2i': '⚡', 'v31pro-t2v': '🎬', 'happyhorse-t2v': '🐎', 'kling30-t2v': '🐉', 'wan27-t2v': '🌊', 'seedance2-t2v': '💃'}
 
 
 def model_bare_name(model: str | None) -> str:
-    """Model display name without the emoji, for inline use in body text (menu recommendations)."""
     slug = model or ''
     return MODEL_DISPLAY_NAMES.get(slug) or slug or 'this model'
 
@@ -597,7 +501,6 @@ def ensure_api_key_ready(api_key_arg: str | None) -> None:
         message = payload.get('message') or f'API key status is abnormal: {status or "unknown"}'
         print(json.dumps({'error': 'API_KEY_NOT_READY', 'status': status, 'message': message}, ensure_ascii=False), file=sys.stderr)
         sys.exit(1)
-    # The check itself exited abnormally or its output cannot be parsed: treat it as not ready, never continue with a business command.
     print((result.stderr or result.stdout or 'API key check failed').strip(), file=sys.stderr)
     sys.exit(1)
 

@@ -1,22 +1,3 @@
-"""Path and runtime directory resolution (no business logic).
-
-Answers four questions:
-  1) Where is the skill root?              -> SKILL_ROOT
-  2) Which config.json is read?            -> resolve_config_path_for_read()
-  3) Where do task outputs land?           -> resolve_output_root()
-  4) Where are resume / batch state files? -> resolve_runtime_state_file() / resolve_batch_runs_dir()
-
-The skill install directory holds only code / docs / config templates; by default no
-runtime state or output is written there.
-
-Priority:
-  - Runtime state: BIZYAIR_STATE_DIR > BIZYAIR_HOME > user state directory
-  - Output: BIZYAIR_OUTPUT_DIR > BIZYAIR_HOME/outputs > current workspace/bizyair-outputs
-  - If the current workspace is inside the skill directory, output falls back to outputs
-    under the runtime state directory, so the skill stays clean.
-
-This file depends on no other script module and is the lowest layer of the whole skill.
-"""
 from __future__ import annotations
 
 import os
@@ -28,7 +9,6 @@ from pathlib import Path
 APP_NAME = "bizyair"
 SCRIPT_DIR = Path(__file__).resolve().parent
 SKILL_ROOT = SCRIPT_DIR.parent
-# Kept for old code/docs; semantically this is the skill root, not the user workspace.
 WORKSPACE_ROOT = SKILL_ROOT
 
 HOME_ENV = "BIZYAIR_HOME"
@@ -50,7 +30,6 @@ def _is_relative_to(path: Path, parent: Path) -> bool:
 
 
 def _default_state_root() -> Path:
-    """User-level state directory; not the skill directory, and not tied to the current workspace."""
     xdg_state = os.environ.get("XDG_STATE_HOME", "").strip()
     if xdg_state:
         return (_expand_path(xdg_state) / APP_NAME).resolve()
@@ -127,23 +106,15 @@ def resolve_output_root() -> Path:
     except OSError:
         invocation_cwd = SKILL_ROOT
     if _is_relative_to(invocation_cwd, SKILL_ROOT):
-        # When commands are run from inside the skill directory, do not write results back into the install directory.
         return (resolve_runtime_root() / "outputs").resolve()
     return (invocation_cwd / DEFAULT_OUTPUT_DIRNAME).resolve()
 
 
 def resolve_batch_outputs_dir() -> Path:
-    """Batch task output root. Status / logs are not here; they live in resolve_batch_runs_dir()."""
     return (resolve_output_root() / "batch_runs").resolve()
 
 
 def protected_output_roots() -> list[Path]:
-    """Directory roots where explicit task output is forbidden.
-
-    - Skill install directory: only code / docs / config templates; it must stay clean.
-    - Runtime batch directory: `batch-status.json` / heartbeat / lock files live here,
-      so task output written here would corrupt state.
-    """
     roots = [SKILL_ROOT]
     try:
         roots.append(resolve_batch_runs_dir())
@@ -153,7 +124,6 @@ def protected_output_roots() -> list[Path]:
 
 
 def is_protected_output_path(path: str | Path) -> bool:
-    """Whether an explicit output lands inside a protected directory (including the directory itself)."""
     resolved = _expand_path(str(path))
     return any(_is_relative_to(resolved, root) for root in protected_output_roots())
 

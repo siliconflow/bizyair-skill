@@ -1,26 +1,3 @@
-"""contract.py — input-field contract / node classification for BizyAir remote objects.
-
-Why this exists: field names vary wildly across BizyAir apps/workflows (prompt / text /
-CLIPTextEncode.text / 27:text / BizyAir_Seedream4.prompt, etc.), so a rule layer is
-needed to sort field types for the info output and for the display annotations on the
-confirmation card.
-
-Note: the prompt-detection helpers (is_remote_prompt_input_node /
-get_supported_remote_prompt_binding_keys, etc.) are now used only for the info output and
-for confirmation-card display annotations; they are not part of the field mapping on the
-actual execution path.
-At run time the prompt is written by the --prompt / --param logic in
-api.build_remote_run_payload.
-
-Main API:
-  - resolve_remote_input_contract(execution_target, webapp_detail, workflow): main entry,
-    merges input_nodes from several data sources into one resolved_contract dict
-  - is_negative_prompt_key: whether a field is a negative prompt
-  - is_text_input_field: whether field_type is a text input type
-  - classify_remote_media_slot: whether a field is a media upload slot
-  - remote_contract_supports(contract, logical_name): checks during card rendering
-    whether "the field is present in the contract"
-"""
 from __future__ import annotations
 import json, re
 from typing import Any
@@ -161,13 +138,7 @@ def is_remote_prompt_input_node(node: dict[str, Any]) -> bool:
         return False
     if is_explicit_prompt_label(field_label):
         return True
-    # Composite labels also count: a label such as "image prompt(single character)" glues
-    # the purpose word and the prompt word together, so it is not equal to any entry in
-    # EXPLICIT_PROMPT_LABELS as a whole, but its root is a prompt.
-    # Applies only to text fields (already filtered above), and negative prompts and
-    # annotation slots such as title/caption are already excluded.
     normalized_label = normalize_prompt_label(field_label)
-    # internal input alias; never displayed (the Chinese token below matches prompt labels)
     if normalized_label and 'prompt' in normalized_label and (not is_negative_prompt_key(f'{field_name} {variable_name}', field_label)):
         return True
     if is_known_prompt_binding_key(field_name) or is_known_prompt_binding_key(variable_name):
@@ -585,7 +556,6 @@ def should_strip_prompt_default(value: Any) -> bool:
     text = common.normalized_text(value)
     if not text:
         return False
-    # internal input alias; never displayed
     suspicious_markers = ['example', 'default', 'preset', 'sample', 'template']
     obvious_prompt_markers = ['masterpiece', 'best quality', 'ultra detailed', 'cinematic', 'poster', 'girl', 'boy', '1girl', '1boy']
     return any((x in text for x in suspicious_markers)) or any((x in text for x in obvious_prompt_markers))
@@ -619,8 +589,6 @@ def is_structurally_prompt_like_remote_text_field(field: dict[str, Any]) -> bool
     return is_known_prompt_node_type(node_type)
 
 
-# ---- Field-detection helpers moved in from remote.py ----
-
 def _split_machine_words(*parts: str) -> list[str]:
     raw = ' '.join((str(part or '') for part in parts))
     raw = re.sub(r'([a-z0-9])([A-Z])', r'\1 \2', raw)
@@ -635,22 +603,11 @@ def classify_remote_media_slot(node: dict[str, Any]) -> str | None:
     field_type = str(node.get('field_type') or '').lower()
     field_value = node.get('field_value')
     load_like_node = any((token in node_type for token in {'load', 'input'}))
-    # Toggle / numeric / enum fields can never be upload slots, so exclude them outright.
-    # Otherwise boolean / int / enum switches whose labels carry audio/image/video
-    # keywords ("generate_audio", "image_count", "video_speed") are wrongly classified as
-    # slots that need an uploaded file.
     non_media_field_types = {'boolean', 'bool', 'toggle', 'switch', 'checkbox', 'combo', 'select', 'enum', 'choice', 'option', 'int', 'integer', 'float', 'number', 'slider', 'dropdown'}
     if field_type in non_media_field_types:
         return None
     if isinstance(field_value, bool):
         return None
-    # Text fields can never be upload slots: for a prompt field such as
-    # "image prompt(single character)", having "image" in the label only describes the
-    # purpose, it does not ask the user to upload an image. Matching label substrings alone
-    # read the only prompt input of such text-to-image apps as an image slot, which made
-    # prefill show "1 to provide" and made run blocked by REMOTE_APP_RUN_REQUIRES_USER_MEDIA.
-    # Exception: the field name is explicitly image/images, or the node itself is a load/input
-    # upload node.
     if field_type in TEXT_INPUT_FIELD_TYPES and field_name not in {'image', 'images'} and (not load_like_node):
         return None
     if field_name in {'image', 'images'} or 'image' in field_label or 'loadimage' in node_type or ('image' in variable_name and field_type == 'hidden') or ('image' in node_type and load_like_node and (field_type == 'hidden')):

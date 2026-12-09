@@ -1,10 +1,3 @@
-"""catalog.py — export the ModelZoo / community AI app catalog as Markdown (v1.11).
-
-Purpose: pull the full catalog once and write it to a file, so later lookups do not
-keep hitting the API, and so the list is easy to paste into documentation.
-Difference from the search commands: there is no ranking/recommendation here, only a
-"complete, savable list".
-"""
 from __future__ import annotations
 
 import json

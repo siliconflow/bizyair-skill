@@ -1,26 +1,4 @@
 #!/usr/bin/env python3
-"""personal.py — personal center (my-profile), new in v1.12.0.
-
-Subcommands:
-
-  my-profile published   what I published: works / AI apps / workflows / models
-  my-profile forked      what I forked: works / AI apps / workflows / models
-  my-profile generated   what I generated: outputs (published / unpublished)
-  my-profile show        profile lookup
-  my-profile edit        profile editing (emits a confirmation card by default, --confirm submits)
-  my-profile share       share link for the personal page
-
-Endpoints (all on meta.bizyair.ai):
-  GET  /v1/creations/my                     works I published
-  GET  /v1/creations/my_fork                works I forked
-  GET  /v1/userspace/{uid}/bizy_models      models / apps / workflows I published
-  GET  /v1/bizy_models/my_fork              models / apps / workflows I forked
-  GET  /v1/user/info                        profile
-  PUT  /v1/userspace/update_user            profile editing
-
-Write operations (edit) exit with code 3 and emit a confirmation card by default;
-this changes account data, so it is never submitted automatically.
-"""
 from __future__ import annotations
 
 import concurrent.futures
@@ -52,7 +30,6 @@ KIND_ALIASES = {
 GROUP_ORDER = ['creation', 'app', 'workflow', 'model']
 GROUP_LABELS = {'creation': 'Works', 'app': 'AI apps', 'workflow': 'Workflow', 'model': 'Models'}
 
-# Platform allowlist matching the site's profile-edit dialog; other accepts any https link.
 HOME_PLATFORMS = {
     'discord': ('Discord', {'discord.com', 'discord.gg'}),
     'github': ('GitHub', {'github.com'}),
@@ -66,10 +43,6 @@ AVATAR_MAX_BYTES = 10 * 1024 * 1024
 NICKNAME_MAX = 40
 DESCRIPTION_MAX = 2000
 
-
-# ---------------------------------------------------------------------------
-# Parameters
-# ---------------------------------------------------------------------------
 
 def _take_value(rest: list[str], index: int, flag: str) -> str:
     if index + 1 >= len(rest) or rest[index + 1].startswith('--'):
@@ -125,14 +98,7 @@ def _parse_list_args(rest: list[str]) -> dict[str, Any]:
     return options
 
 
-# ---------------------------------------------------------------------------
-# Published / forked aggregation
-# ---------------------------------------------------------------------------
-
 def _asset_kind(item: dict[str, Any]) -> str:
-    # Classify strictly by the platform type. v1.12.2 used "workflow" in the name to group
-    # Application under Workflow, so the title said Workflow while the object was an Application /
-    # app link; type filtering is only consistent when it uses the actual type.
     kind = str(item.get('type') or '')
     if kind == 'Workflow':
         return 'workflow'
@@ -344,10 +310,6 @@ def _cmd_grouped(rest: list[str], *, forked: bool) -> None:
     if payload.get('error'):
         raise SystemExit(1)
 
-
-# ---------------------------------------------------------------------------
-# Profile
-# ---------------------------------------------------------------------------
 
 def _profile_or_fail(api_key: str, reply_format: str='markdown') -> dict[str, Any]:
     result = account.get_profile(api_key)
@@ -637,10 +599,6 @@ def build_edit_success_markdown(payload: dict[str, Any], profile: dict[str, Any]
     return '\n'.join(lines) + '\n'
 
 
-# ---------------------------------------------------------------------------
-# Entry points
-# ---------------------------------------------------------------------------
-
 def cmd_my_profile(rest: list[str]) -> None:
     if not rest or rest[0].startswith('--'):
         cmd_show(rest)
@@ -665,7 +623,6 @@ def cmd_my_profile(rest: list[str]) -> None:
 
 
 def _cmd_generated(rest: list[str]) -> None:
-    # Publishing is not available; cmd_my_generated rejects the retired flags explicitly.
     gallery.cmd_my_generated(rest)
 
 

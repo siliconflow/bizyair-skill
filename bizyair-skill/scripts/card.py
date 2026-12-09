@@ -1,16 +1,3 @@
-"""Card parsing round-trip + parameter state decisions.
-
-After merging path A / path B, card.py no longer renders cards (rendering is fully
-handled by remote.build_remote_prefilled_card); it only does:
-  - parse_card_text:            turn the card text the user filled in → field dict
-  - compile_card_selection:     field dict → args.aspect_ratio / resolution etc.
-  - apply_compiled_selection:   write the result above back into argparse.Namespace
-  - determine_parameter_state:  decide whether we are ready_to_run / awaiting_confirmation / missing_required
-  - inherit_previous_run:      for resume cases like "same as before", copy the previous run's parameters from runtime_state
-  - has_explicit_run_authorization / allows_explicit_defaults: recognize user phrases ("run it" / "default")
-
-Shared by the dispatch.py main flow and batch.py.
-"""
 from __future__ import annotations
 import argparse, re
 
@@ -34,15 +21,6 @@ def build_prompt_bundle_for_model(model: str | None, args: argparse.Namespace) -
 
 
 def collect_modelzoo_params(slug: str, args: argparse.Namespace) -> dict[str, str]:
-    """Collect dispatch / batch args into ModelZoo user_params.
-
-    Only values the user supplied explicitly are collected; no hardcoded defaults are
-    injected (defaults are filled in by the remote detail's field_value inside
-    build_task_payload).
-
-    A --param without `=` / with an empty key raises modelzoo.ParamError; callers turn
-    that into exit code 2 uniformly.
-    """
     import modelzoo
 
     params: dict[str, str] = {}
@@ -80,7 +58,6 @@ def collect_modelzoo_params(slug: str, args: argparse.Namespace) -> dict[str, st
 
 
 def _prefill_current(param: dict, user_params: dict) -> tuple[object, bool]:
-    """Return (display value, whether the user supplied it explicitly). A missing required customtext does not show the vendor example."""
     field_name = str(param.get('field_name') or '')
     field_type = str(param.get('field_type') or '').lower()
     if field_name in user_params:
@@ -91,7 +68,6 @@ def _prefill_current(param: dict, user_params: dict) -> tuple[object, bool]:
 
 
 def render_modelzoo_param_lines(input_params: list[dict], user_params: dict) -> list[str]:
-    """Render the remote input_params + user parameters as Markdown parameter lines (shared by the single-task card and the batch card)."""
     lines: list[str] = []
     for param in input_params:
         field_name = param.get('field_name')
@@ -156,7 +132,6 @@ def allows_explicit_defaults(args: argparse.Namespace) -> bool:
     if args.run_with_defaults:
         return True
     low = collect_intent_text(args)
-    # Chinese entries below are internal input aliases; never displayed.
     markers = ['\u9ed8\u8ba4\u5c31\u884c', '\u9ed8\u8ba4', '\u4f60\u5b9a', '\u63a8\u8350\u5c31\u884c', '\u90fd\u884c', '\u968f\u4fbf', 'auto', 'default', 'whatever', 'up to you']
     return any((x in low for x in markers))
 
@@ -265,7 +240,6 @@ def parse_card_text(card_text: str) -> dict[str, str]:
 
 def is_defaultish(value: str | None) -> bool:
     low = dispatch_common.normalized_text(value)
-    # Chinese entries below are internal input aliases; never displayed.
     return low in {'', '\u9ed8\u8ba4', '\u4f60\u5b9a', '\u63a8\u8350\u5c31\u884c', '\u90fd\u884c', '\u968f\u4fbf', 'auto', 'default', 'whatever', 'up to you'}
 
 def coerce_size_to_width_height(value: str) -> tuple[int, int] | None:
@@ -276,31 +250,10 @@ def coerce_size_to_width_height(value: str) -> tuple[int, int] | None:
     return None
 
 def compile_card_selection(model: str, card_text: str) -> dict:
-    """Parse the card text the user filled in into structured parameters.
-
-    Three-stage logic (the order matters, do not shuffle it):
-      1) values the user typed explicitly into card fields   -- highest priority
-      2) natural-language inference from "other notes"       -- applies only to fields the user left empty
-      3) COMPILER_RULES.defaults fallback                    -- currently always empty; real defaults come from the remote
-                                                                detail's field_value when the payload is built
-
-    Defaults used to be applied first, so when the user wrote "landscape HD" in
-    "other notes", aspect_ratio had already been filled with the default 1:1 and the
-    notes inference condition `not compiled.get('aspect_ratio')` was always False, which
-    made natural-language inference completely dead. That is why this order must stay
-    after the reorder.
-
-    Special seed guard: if the user/notes already chose "random" (random_seed=True),
-    the last step must not push the fixed default seed back over that intent.
-    """
     rule = COMPILER_RULES.get(model, {})
     parsed = parse_card_text(card_text)
-    # The Chinese card labels below (prompt / notes) are internal input aliases; never displayed.
     compiled = {'prompt': parsed.get('prompt') or parsed.get('\u63d0\u793a\u8bcd') or '', 'images': [], 'audios': [], 'aspect_ratio': None, 'resolution': None, 'duration': None, 'seed': None, 'random_seed': False, 'model_name': None, 'width': None, 'height': None, 'params': [], 'notes': parsed.get('notes') or parsed.get('\u5176\u4ed6\u8865\u5145') or ''}
 
-    # Chinese/English alias table for card field names, so a Chinese ratio line and an English
-    # "aspect_ratio: 3:2" line are both recognized. The Chinese entries are internal input
-    # aliases; never displayed.
     keys_to_map = {
         'aspect_ratio': ['aspect_ratio', 'aspect ratio', 'ratio', '\u6bd4\u4f8b', '\u89c6\u9891\u6bd4\u4f8b', '\u753b\u9762\u6bd4\u4f8b', '\u56fe\u7247\u6bd4\u4f8b'],
         'resolution': ['resolution', 'quality', '\u89c4\u683c', '\u6e05\u6670\u5ea6', '\u56fe\u7247\u8d28\u91cf', '\u56fe\u7247\u89c4\u683c', '\u753b\u9762\u89c4\u683c', '\u89c6\u9891\u5c3a\u5bf8', '\u56fe\u7247\u5c3a\u5bf8'],
@@ -311,13 +264,12 @@ def compile_card_selection(model: str, card_text: str) -> dict:
         'height': ['height', '\u9ad8\u5ea6'],
     }
 
-    # 1) First parse the values the user typed into card fields (highest priority)
     for target, aliases in keys_to_map.items():
         for alias in aliases:
             val = parsed.get(normalize_field_name(alias))
             if val and not is_defaultish(val):
                 if target == 'seed':
-                    if '\u968f\u673a' in str(val) or str(val).lower() == 'random':  # internal input alias; never displayed
+                    if '\u968f\u673a' in str(val) or str(val).lower() == 'random':
                         compiled['random_seed'] = True
                         compiled['seed'] = None
                     elif str(val).isdigit():
@@ -332,8 +284,6 @@ def compile_card_selection(model: str, card_text: str) -> dict:
                     compiled[target] = val
                 break
 
-    # 2) Then infer from natural language in "other notes" (only for fields the user left empty).
-    #    The Chinese markers below are internal input aliases; never displayed.
     notes = dispatch_common.normalized_text(compiled.get('notes') or '')
     if notes:
         if ('\u6a2a' in notes or 'landscape' in notes) and (not compiled.get('aspect_ratio')) and (not compiled.get('width')):
@@ -343,7 +293,6 @@ def compile_card_selection(model: str, card_text: str) -> dict:
         if ('\u65b9' in notes or 'square' in notes or '1:1' in notes) and (not compiled.get('aspect_ratio')) and (not compiled.get('width')):
             compiled['aspect_ratio'] = '1:1'
         if compiled.get('duration') is None:
-            # internal input alias; never displayed
             if '10\u79d2' in notes or '10 \u79d2' in notes or '10s' in notes or '10 s' in notes:
                 compiled['duration'] = 10
             elif '8\u79d2' in notes or '8 \u79d2' in notes or '8s' in notes or '8 s' in notes:
@@ -354,15 +303,13 @@ def compile_card_selection(model: str, card_text: str) -> dict:
                 compiled['duration'] = 3
         if ('\u968f\u673a' in notes or 'random' in notes) and compiled.get('seed') is None and (not compiled.get('random_seed')):
             compiled['random_seed'] = True
-        if '\u9ad8\u6e05' in notes or 'high' in notes or 'large' in notes or 'hd' in notes:  # internal input alias; never displayed
+        if '\u9ad8\u6e05' in notes or 'high' in notes or 'large' in notes or 'hd' in notes:
             for (idx, item) in enumerate(list(compiled['params'])):
                 if item.startswith('60:BizyAir_Sora_V2_T2V_API.size='):
                     compiled['params'][idx] = '60:BizyAir_Sora_V2_T2V_API.size=large'
             if model == 'nano-banana-pro-text' and (not compiled.get('resolution')):
                 compiled['resolution'] = '2K'
 
-    # 3) COMPILER_RULES.defaults is currently always empty (defaults now come from the remote
-    #    schema); this logic is kept for future fields that really do need a local fallback.
     for (key, value) in (rule.get('defaults') or {}).items():
         if key == 'params':
             existing_param_keys = {p.split('=', 1)[0] for p in compiled['params'] if '=' in p}
@@ -370,7 +317,6 @@ def compile_card_selection(model: str, card_text: str) -> dict:
                 if p_key not in existing_param_keys:
                     compiled['params'].append(f'{p_key}={p_val}')
         elif key == 'seed' and compiled.get('random_seed'):
-            # The user or the inference already chose random → do not push a fixed seed back over it
             continue
         elif compiled.get(key) is None:
             compiled[key] = value

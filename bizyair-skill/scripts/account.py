@@ -1,24 +1,4 @@
 #!/usr/bin/env python3
-"""account.py — personal center + membership benefits, new in v1.9.
-
-Covers:
-  profile        account profile (nickname / email / level / language / third-party binds)
-  plan           membership benefits and level (current level, wallet balance and expiry, gap to next tier)
-  plan-tiers     comparison of every level tier
-  notifications  notification list + unread counts
-  credits        credits history (recharge / gift records and expiry times)
-
-Endpoints:
-  GET meta.bizyair.ai/v1/user/info               account profile
-  GET meta.bizyair.ai/v1/user/plan_overview      wallet + current level + next tier
-  GET meta.bizyair.ai/v1/plan/compare_user_level all-tier comparison
-  GET meta.bizyair.ai/v1/notifications?current&page_size
-  GET meta.bizyair.ai/v1/notifications/unread_count
-  GET finance.bizyair.ai/v1/credits?current&page_size
-
-Read-only. Editing the profile, buying membership and recharging are account
-changes/transactions, so this version does not do them.
-"""
 from __future__ import annotations
 
 import json
@@ -38,7 +18,6 @@ NOTIFICATIONS_URL = META_BASE + '/v1/notifications'
 UNREAD_URL = META_BASE + '/v1/notifications/unread_count'
 CREDITS_URL = FINANCE_BASE + '/v1/credits'
 
-# Notification type id -> display label. Unknown types show the raw id; no guessing.
 NOTIFICATION_TYPES = {
     1: 'System',
     2: 'Credits',
@@ -56,7 +35,6 @@ def _get(url: str, api_key: str, params: dict[str, Any] | None=None) -> dict[str
 
 
 def cents_to_usd(value: Any) -> str | None:
-    """USD cents -> '$50.00'. The plan API returns cent strings; a dash is shown when an amount is missing."""
     if value is None or value == '':
         return '—'
     try:
@@ -75,10 +53,6 @@ def _fmt_days(value: Any) -> str:
         return ''
     return f'{days} days' if days >= 0 else ''
 
-
-# ---------------------------------------------------------------------------
-# Data fetching
-# ---------------------------------------------------------------------------
 
 def get_profile(api_key: str) -> dict[str, Any]:
     return _get(USER_INFO_URL, api_key)
@@ -103,10 +77,6 @@ def get_unread(api_key: str) -> dict[str, Any]:
 def get_credits(api_key: str, *, page: int=1, page_size: int=20) -> dict[str, Any]:
     return _get(CREDITS_URL, api_key, {'current': max(1, int(page)), 'page_size': max(1, min(100, int(page_size)))})
 
-
-# ---------------------------------------------------------------------------
-# Shaping
-# ---------------------------------------------------------------------------
 
 def summarize_profile(data: dict[str, Any]) -> dict[str, Any]:
     binds = data.get('third_party_binds') or {}
@@ -214,10 +184,6 @@ def summarize_credits(data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-# ---------------------------------------------------------------------------
-# markdown
-# ---------------------------------------------------------------------------
-
 def build_plan_markdown(payload: dict[str, Any]) -> str:
     if payload.get('error'):
         return f"Lookup failed: {payload.get('message') or 'unknown error'}"
@@ -296,10 +262,6 @@ def build_credits_markdown(payload: dict[str, Any]) -> str:
             lines.append(f"   Recharged at {item['created_at']}" + (f", expires {item['expired_at']}" if item.get('expired_at') else ''))
     return '\n'.join(lines) + '\n'
 
-
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
 
 def _take_value(rest: list[str], index: int, flag: str) -> str:
     if index + 1 >= len(rest):

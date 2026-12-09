@@ -1,13 +1,3 @@
-"""oss_multipart.py — OSS multipart upload + resume (STS temporary credentials, OSS v1 signing).
-
-A single PutObject is capped at 5 GB, so large models must be split into parts. This module
-depends only on the standard library:
-  - Adaptive part size (16 MB by default, scaled up for the 9000-part cap)
-  - Uploads with 3 concurrent streams; a failed part is re-sent alone
-  - A checkpoint is persisted per file signature, so an interrupted process can resume
-  - When the STS expires, credentials are refreshed and the upload continues (same uploadId)
-  - Upload progress callback (bytes sent / total bytes)
-"""
 from __future__ import annotations
 
 import base64
@@ -49,7 +39,6 @@ class _OssError(MultipartError):
 
 
 def part_size_for(size: int) -> int:
-    """Compute the part size for OSS's 10000-part cap, at least 5 MB."""
     if size <= 0:
         return DEFAULT_PART_SIZE
     needed = (size + MAX_PARTS - 1) // MAX_PARTS
@@ -121,7 +110,6 @@ def _parse_expiration(value: object) -> dt.datetime | None:
 
 
 def _checkpoint_still_valid(checkpoint: dict[str, Any]) -> bool:
-    """Whether the STS stored in the checkpoint is still usable; no expiry time means usable."""
     expiration = _parse_expiration(checkpoint.get('expiration'))
     if expiration is None:
         return True
@@ -168,7 +156,6 @@ class _Credentials:
         self.session_key: str | None = None
 
     def lock_session(self, object_key: str | None = None) -> None:
-        """Pin the object_key for this multipart session; resume/credential refresh never change it again."""
         self.object_key = object_key or self.object_key
         self.session_key = self.object_key
 
@@ -304,7 +291,6 @@ def upload_model_file(file_path: str, token_inner: dict[str, Any], *,
                       restart: bool = False,
                       checkpoint_dir: str | Path | None = None,
                       checkpoint_name: str | None = None) -> dict[str, Any]:
-    """Upload the whole file; returns object_key / upload_id / resumed_parts / restarted."""
     path = Path(file_path)
     stat = path.stat()
     size = stat.st_size
@@ -315,8 +301,6 @@ def upload_model_file(file_path: str, token_inner: dict[str, Any], *,
     checkpoint = None if restart else load_checkpoint(
         cp_path, size=size, mtime_ns=stat.st_mtime_ns)
     if checkpoint and checkpoint.get('access_key_id') and _checkpoint_still_valid(checkpoint):
-        # Key point: a new token yields a new temporary object_key, so an old session can only resume
-        # with the unexpired STS stored in the checkpoint.
         creds = _Credentials(_checkpoint_token(checkpoint))
         creds.lock_session(str(checkpoint.get('object_key') or creds.object_key))
     else:
@@ -391,8 +375,6 @@ def upload_model_file(file_path: str, token_inner: dict[str, Any], *,
             except _OssError as exc:
                 for future in futures:
                     future.cancel()
-                # When resuming, the old object_key may no longer be authorized by the new STS:
-                # drop the checkpoint and restart once from scratch.
                 if checkpoint and exc.status in (403, 404):
                     delete_checkpoint(cp_path)
                     return upload_model_file(file_path, token_inner, token_refresh=token_refresh,

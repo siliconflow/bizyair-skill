@@ -1,19 +1,3 @@
-"""search.py — remote candidate search + fuzzy term expansion + relevance ranking + JSON/Markdown candidate replies.
-
-Invoked by app.py --pick-image-candidates / --pick-video-candidates.
-
-Main logic:
-  - Accept "a few short words" from the user as the query (usually the LLM splits the user's sentence and feeds it in)
-  - The server filters by Application + Workflow, so only apps/workflows are searched and LoRA/VAE/Checkpoint never mix in
-  - Colloquial input is first expanded with synonyms/English terms, then searched with multiple keyword passes, merged and deduplicated
-  - The client ranks fuzzily by name hit, base_model, and usage count
-  - Reply format: reply_format='markdown' for the user, 'json' for the LLM to choose from
-
-The search endpoint does literal keyword matching, not semantic search; expansion and ranking are what improve recall and precision.
-
-The selection logic contains a lot of heuristics (classify_route_match / candidate_freshness_hint etc.) that are tightly
-coupled to the specific business models; change them carefully.
-"""
 from __future__ import annotations
 import json, math, re, sys, time
 from typing import Any
@@ -22,20 +6,14 @@ import api
 import common
 from common import SEARCH_MAX_ROUNDS, SEARCH_MIN_ROUNDS
 
-# The server only returns apps/workflows, so LoRA / VAE / Checkpoint do not crowd out candidate slots.
 APP_SEARCH_MODEL_TYPES = ('Application', 'Workflow')
 
-# Do not send these generic words to the server on their own during fallback term splitting, otherwise "lip sync" / "audio to video"
-# would split into "video" / "lip" / "sync" and hit a pile of unrelated apps whose names happen to contain those substrings.
 SEARCH_FALLBACK_STOPWORDS = {
     'a', 'an', 'the', 'to', 'of', 'for', 'and', 'with', 'in', 'on', 'by',
     'image', 'images', 'video', 'videos', 'audio', 'text', 'app', 'apps',
     'workflow', 'workflows', 'application', 'applications', 'lip', 'sync', 'lip-sync',
 }
 
-# Colloquial input -> English/synonym expansion. The search endpoint does literal matching, so without expansion
-# the Chinese words for "retouch" / "lip-sync" easily return 0 hits. All non-ASCII entries are internal input
-# aliases; never displayed.
 CANDIDATE_SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
     ('\u4fee\u56fe', '\u7f16\u8f91', 'edit', 'image edit', 'inpaint', 'retouch', '\u56fe\u50cf\u7f16\u8f91'),
     ('\u56fe\u751f\u56fe', 'image to image', 'img2img', '\u53c2\u8003\u56fe'),
@@ -62,7 +40,6 @@ CANDIDATE_SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
 )
 
 def normalize_match_text(value: Any) -> str:
-    """Normalize case, underscores, hyphens and punctuation for fuzzy matching."""
     text = common.normalized_text(value)
     text = re.sub(r'[_\-/]+', ' ', text)
     text = re.sub(r'[^\w\u4e00-\u9fff]+', ' ', text)
@@ -72,7 +49,6 @@ def match_tokens(value: Any) -> list[str]:
     return [token for token in normalize_match_text(value).split(' ') if token]
 
 def edit_distance(left: str, right: str) -> int:
-    """Small word-level Levenshtein, used to tolerate slight spelling differences."""
     if left == right:
         return 0
     if not left:
@@ -111,7 +87,6 @@ def synonym_variants(term: str, *, allow_chinese: bool | None = None) -> list[st
     return [item for item in variants if normalize_match_text(item) != low]
 
 def expand_candidate_search_terms(terms: list[str], modality: str | None=None) -> list[str]:
-    """Keep the original terms first, then add Chinese/English synonyms, up to SEARCH_MAX_ROUNDS."""
     expanded: list[str] = []
     for term in terms:
         common.add_unique_key(expanded, term)
@@ -126,7 +101,6 @@ def expand_candidate_search_terms(terms: list[str], modality: str | None=None) -
     return expanded[:SEARCH_MAX_ROUNDS]
 
 def term_match_score(term: str, item: dict[str, Any]) -> tuple[float, str | None]:
-    """Return (score, matched term). Ranking only; it does not replace the server-side keyword filter."""
     term_norm = normalize_match_text(term)
     if not term_norm:
         return (0.0, None)
@@ -175,7 +149,6 @@ def used_count_bonus(item: dict[str, Any]) -> float:
     return min(18.0, math.log10(used + 1) * 6.0)
 
 def rank_remote_candidates(items: list[dict[str, Any]], terms: list[str], modality: str | None=None, recommended_route: str | None=None) -> list[dict[str, Any]]:
-    """Stable sort by name/base_model hit + usage count + type."""
     ranked: list[tuple[float, int, dict[str, Any]]] = []
     for index, item in enumerate(items):
         best_score = 0.0
@@ -217,9 +190,6 @@ def summarize_remote_candidate(item: dict[str, Any]) -> dict[str, Any]:
     object_type = item.get('type')
     asset_id = item.get('id')
     version_id = first_version.get('id')
-    # The app page / run / prefill only accept the version ID; the model hub lists the asset ID. Keep id and page_url
-    # from the same source, and carry the asset ID separately in bizy_model_id / asset_id, so pick output does not
-    # mislead with id=55649 and an app/56747 link.
     page_id = version_id if object_type == 'Application' and version_id not in (None, '') else asset_id
     return {
         'id': page_id,
@@ -341,20 +311,6 @@ def emit_candidate_reply(payload: dict[str, Any], *, reply_format: str='json') -
     print(json.dumps(payload, ensure_ascii=False, indent=2))
 
 def deduplicate_app_workflow_pairs(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Detect duplicate (App, Workflow shell) pairs for the same underlying app and keep only the Application in each pair.
-
-    BizyAir often has a workflow shell page wrapping a real app (the shell has input_nodes=0, so running it fails);
-    when both show up in search results they take up precious candidate slots.
-
-    Dedupe signal priority:
-      ① Strong signal: workflow.versions[0].ref_bizy_model_id points at an app in the same result set (hard evidence)
-      ② Heuristic: only applies when all three conditions hold (avoids killing a result on ID proximity alone)
-                 - exactly the same name (normalized_text equal)
-                 - numerically adjacent IDs (|id_a - id_b| <= 2)
-                 - one Application, one Workflow
-
-    Who to keep: keep the Application and drop the Workflow (apps are usually the real execution body, shell pages fail more often).
-    """
     by_id: dict[str, dict[str, Any]] = {}
     for it in items:
         item_id = str(it.get('id') or '').strip()
@@ -362,7 +318,6 @@ def deduplicate_app_workflow_pairs(items: list[dict[str, Any]]) -> list[dict[str
             by_id[item_id] = it
     drop: set[str] = set()
 
-    # ① Strong signal: ref_bizy_model_id points directly at some app in the same result set
     for it in items:
         if str(it.get('type') or '').lower() != 'workflow':
             continue
@@ -374,7 +329,6 @@ def deduplicate_app_workflow_pairs(items: list[dict[str, Any]]) -> list[dict[str
         if ref_str and ref_str in by_id and ref_str != str(it.get('id') or ''):
             drop.add(str(it.get('id') or ''))
 
-    # ② Heuristic: same name + numerically adjacent ID + one app and one workflow (all three conditions must hold)
     items_with_int_id: list[tuple[int, dict[str, Any]]] = []
     for it in items:
         raw_id = str(it.get('id') or '').strip()
@@ -394,7 +348,6 @@ def deduplicate_app_workflow_pairs(items: list[dict[str, Any]]) -> list[dict[str
             name_b = common.normalized_text(item_b.get('name'))
             if not name_a or name_a != name_b:
                 continue
-            # All three conditions hold: drop the workflow, keep the app
             drop.add(str(id_a) if type_a == 'workflow' else str(id_b))
 
     if not drop:
@@ -403,7 +356,6 @@ def deduplicate_app_workflow_pairs(items: list[dict[str, Any]]) -> list[dict[str
 
 
 def format_remote_candidates(items: list[dict[str, Any]], semantic_plan: dict[str, Any], modality: str | None, limit: int | None=None) -> list[dict[str, Any]]:
-    """Take the first N items and format them for output. Callers should rank with rank_remote_candidates first."""
     selected = items[:limit] if limit is not None else items
     return [summarize_remote_candidate(item) for item in selected]
 
@@ -415,15 +367,6 @@ def clean_search_term(value: str) -> str:
     return text[:48]
 
 def derive_subword_variants(term: str) -> list[str]:
-    """Derive short sub-words from a multi-token compound term, as fallback keywords when the long term misses.
-
-    Scenario: the BizyAir server keyword search is basically fuzzy matching on the app name. Passing a long term like
-    'Flux Kontext Max' returns 0 hits when no app in the library contains 'flux' and 'kontext' and 'max' together.
-    By splitting it into short sub-words like ['Flux', 'Kontext', 'Max'] and appending them to the search list,
-    a long term that misses can still have a chance to catch apps whose name only contains 'Kontext'.
-
-    Rules: split tokens on whitespace, drop too-short (< 2 chars) and punctuation-only ones, dedupe, keep the original order.
-    """
     text = str(term or '').strip()
     if not text or not re.search('\\s', text):
         return []
@@ -447,7 +390,6 @@ def derive_subword_variants(term: str) -> list[str]:
 
 def build_candidate_search_terms(query: str, modality: str | None=None) -> list[str]:
     raw = str(query or '').strip()
-    # internal input alias; never displayed
     if not raw:
         return ['image to video' if common.normalized_text(modality) == 'video' else 'general image generation']
     normalized = raw
@@ -464,14 +406,8 @@ def build_candidate_search_terms(query: str, modality: str | None=None) -> list[
         if cleaned:
             common.add_unique_key(terms, cleaned)
     if not terms:
-        # internal input alias; never displayed
         common.add_unique_key(terms, 'image to video' if common.normalized_text(modality) == 'video' else 'general image generation')
-    # Colloquial input is expanded into English/synonyms first; the search endpoint does literal matching, so
-    # the Chinese words for "retouch" / "lip-sync" easily return 0 hits without expansion.
     terms = expand_candidate_search_terms(terms, modality)
-    # Fallback fan-out: when the term count has not used up SEARCH_MAX_ROUNDS, add the sub-words of every
-    # multi-token compound term too (appended after the original terms, so the full name is searched first and
-    # sub-words later). This rescues the case where the LLM did not split short words on its own.
     if len(terms) < SEARCH_MAX_ROUNDS:
         for original in list(terms):
             for variant in derive_subword_variants(original):
@@ -485,23 +421,17 @@ def build_candidate_search_terms(query: str, modality: str | None=None) -> list[
 def infer_high_confidence_route_from_terms(terms: list[str], modality: str | None, *, has_image: bool=False, has_audio: bool=False) -> str:
     joined = ' '.join((common.normalized_text(term) for term in terms if term))
     if common.normalized_text(modality) == 'video':
-        # internal input alias; never displayed
         if has_audio or any((x in joined for x in ['\u5bf9\u53e3\u578b', '\u53e3\u64ad', '\u5634\u578b', '\u97f3\u9891\u9a71\u52a8', 'lip sync', 'lip-sync', '\u56fe\u7247\u52a0\u97f3\u9891'])):
             return 'lip-sync-or-audio-video'
-        # internal input alias; never displayed
         if any((x in joined for x in ['\u9996\u5c3e\u5e27', '\u9996\u5e27', '\u5c3e\u5e27', '\u5e27\u95f4\u8fc7\u6e21', '\u8f6c\u573a'])):
             return 'first-last-frame-video'
-        # internal input alias; never displayed
         if has_image or any((x in joined for x in ['\u56fe\u751f\u89c6\u9891', '\u7167\u7247\u52a8\u8d77\u6765', '\u56fe\u7247\u52a8\u8d77\u6765', 'image to video'])):
             return 'image-to-video'
         return 'video-search'
-    # internal input alias; never displayed
     if has_image or any((x in joined for x in ['\u6539\u56fe', '\u91cd\u7ed8', '\u5c40\u90e8\u91cd\u7ed8', '\u6362\u80cc\u666f', '\u56fe\u751f\u56fe', '\u4fee\u56fe', '\u62a0\u56fe', '\u6269\u56fe', '\u53c2\u8003\u56fe', 'inpaint', 'image edit'])):
         return 'image-edit-or-reference-search'
-    # internal input alias; never displayed
     if any((x in joined for x in ['\u5546\u54c1\u56fe', '\u4ea7\u54c1\u56fe', '\u7535\u5546', '\u4e3b\u56fe', '\u8be6\u60c5\u9875', '\u767d\u5e95', '\u6a21\u7279\u4e0a\u8eab', 'product image', 'ecommerce'])):
         return 'commercial-image-search'
-    # internal input alias; never displayed
     if any((x in joined for x in ['\u5b57\u4f53', '\u4e2d\u6587\u6392\u7248', '\u6587\u5b57\u6d77\u62a5', 'logo\u5b57', 'text layout', 'font design'])):
         return 'text-capable-image-search'
     return 'image-search'
@@ -521,17 +451,6 @@ def is_remote_candidate_object(item: dict[str, Any]) -> bool:
 
 
 def _cmd_pick_remote_candidates(query: str, modality: str, *, api_key_arg: str | None=None, remote_source: str='community', page: int=1, page_size: int=24, sort: str | None=None, base_models: str | None=None, limit: int=10, reply_format: str='json') -> None:
-    """Unified AI app candidate search (shared by image / video).
-
-    Design changes (vs the old cmd_pick_image_candidates / cmd_pick_video_candidates):
-    - The server filters by Application + Workflow. Previously a mixed list was fetched and filtered on the client,
-      so the first 48 `image` entries were almost all LoRA/VAE/Checkpoint, apps were squeezed out, and it looked like nothing was found.
-    - Colloquial input is expanded first: retouch -> edit/inpaint, lip-sync -> lip sync, image-to-video -> image to video.
-    - 0-hit term-splitting fallback: the server keyword does not support whitespace tokenization (e.g. "Seedream text-to-image" returns 0 directly);
-      when nothing is hit, derive_subword_variants splits the terms and tries them one by one.
-    - The list endpoint is public, so search does not require an API key; candidate ranking happens on the client and does not hard-filter by modality.
-      AI apps have no authoritative modality field, so the LLM decides from name / base_model itself.
-    """
     if not common.CATALOG_SEARCH_SUPPORTED:
         print(json.dumps({'source': 'remote-pick', 'remote_source': remote_source, 'query': query, 'modality': modality, 'catalog_search_supported': False, 'candidates': [], 'platform_results': [], 'notice': f'Community/official list search for {common.SITE_LABEL} has been disabled by configuration. Alternatives: ① send me the BizyAir app link or numeric ID directly; ② use ModelZoo search (menu 6) to pick an underlying model.'}, ensure_ascii=False, indent=2))
         return
@@ -547,11 +466,9 @@ def _cmd_pick_remote_candidates(query: str, modality: str, *, api_key_arg: str |
     terms_to_search = list(search_terms[:SEARCH_MAX_ROUNDS])
 
     def run_term(term: str) -> int:
-        """Run one keyword and return how many candidates it added this round."""
         term_added = 0
         for current_page in range(page, page + max_pages_per_term):
             resp: dict[str, Any] = {}
-            # Retry transport resets / 5xx; 4xx is a parameter problem, so retrying is pointless.
             for retry_index in range(3):
                 resp = api.fetch_remote_models(api_key, remote_source=remote_source, page=current_page, page_size=page_size, keyword=term, sort=resolved_sort, model_types=APP_SEARCH_MODEL_TYPES, base_models=base_models)
                 status = resp.get('status') if isinstance(resp, dict) else None
@@ -587,7 +504,6 @@ def _cmd_pick_remote_candidates(query: str, modality: str, *, api_key_arg: str |
         if len(collected) >= internal_cap:
             break
 
-    # Fallback: if every original search_term returned 0 hits → split the terms and retry once
     if not collected:
         fallback_terms: list[str] = []
         for original in terms_to_search:
@@ -611,8 +527,6 @@ def _cmd_pick_remote_candidates(query: str, modality: str, *, api_key_arg: str |
     request_failed = bool(attempts) and len(search_errors) == len(attempts)
     payload = {'source': source_tag, 'remote_source': remote_source, 'query': query, 'semantic_plan': semantic_plan, 'expanded_keywords': search_terms, 'attempts': attempts, 'search_errors': search_errors, 'limit': limit, 'platform_results': platform_results, 'candidates': platform_results, 'raw_total': sum((a.get('raw_total') or 0 for a in attempts)), 'reply_markdown': build_candidate_reply_markdown(platform_results, modality=modality, request_failed=request_failed)}
     if request_failed:
-        # Every keyword attempt failed. Do not let an empty candidate list look like a
-        # successful search; the caller would keep going on a false "no results".
         payload['error'] = 'REMOTE_REQUEST_FAILED'
         payload['message'] = search_errors[0] if search_errors else 'The list endpoint did not return normally; retry later.'
         if common.normalized_text(reply_format) == 'markdown':
@@ -631,18 +545,7 @@ def cmd_pick_video_candidates(query: str, *, api_key_arg: str | None=None, remot
     _cmd_pick_remote_candidates(query, 'video', api_key_arg=api_key_arg, remote_source=remote_source, page=page, page_size=page_size, sort=sort, base_models=base_models, limit=limit, reply_format=reply_format)
 
 
-# ---------------------------------------------------------------------------
-# Workflow-only exact search (v1.8.1)
-#
-# Difference from pick-image / pick-video:
-#   - only Workflow is searched, Application is never mixed in;
-#   - one keyword, one search round (the normal path sends a single request), no synonym expansion, no multi-round splitting;
-#   - Recently by default, which fits "I clearly want to find one workflow";
-#   - results only carry Workflow metadata plus a read-only export command: no detail lookup, no task creation.
-# ---------------------------------------------------------------------------
-
 def summarize_workflow_candidate(item: dict[str, Any]) -> dict[str, Any]:
-    """Compress a Workflow entry from the list endpoint into a compact structure the agent can consume directly."""
     versions = item.get('versions') or []
     version = versions[0] if versions and isinstance(versions[0], dict) else {}
     cover_urls = [str(url) for url in (version.get('cover_urls') or []) if str(url or '').strip()]
@@ -711,11 +614,6 @@ def build_workflow_reply_markdown(payload: dict[str, Any]) -> str:
 
 
 def cmd_search_workflows(query: str, *, api_key_arg: str | None=None, remote_source: str='community', page: int=1, page_size: int=50, sort: str | None=None, base_models: str | None=None, limit: int=20, reply_format: str='json') -> None:
-    """Workflow-only exact search: one keyword, one search round, Workflow results only.
-
-    This command deliberately skips synonym expansion and term splitting, so "find a Workflow" is not diluted by
-    Applications or unrelated LoRAs. Use pick-image / pick-video when fuzzy recall is needed.
-    """
     keyword = str(query or '').strip()
     if not keyword:
         payload = {
@@ -813,7 +711,6 @@ def cmd_search_workflows(query: str, *, api_key_arg: str | None=None, remote_sou
 
 
 def compact_candidates_markdown(candidates: list[dict[str, Any]], *, keyword: str='') -> str:
-    """Compact Markdown table: only the fields needed to pick, so a whole page of raw JSON is not poured into the context."""
     head = f'Search "{keyword}": {len(candidates)} results' if keyword else f'{len(candidates)} results in total'
     lines = [head, '', '| Name | Type | Base model | Execution ID | Asset ID | Version ID |', '|---|---|---|---:|---:|---:|']
     for item in candidates:

@@ -1,4 +1,3 @@
-"""One before/after template for every BizyAir generation path."""
 from __future__ import annotations
 
 import json

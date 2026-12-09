@@ -1,18 +1,4 @@
 #!/usr/bin/env python3
-"""download-workflow — read-only export of one public BizyAir workflow.
-
-Design principles:
-  - Read-only: creates no task and costs nothing.
-  - Exports only public, available Workflow / Application source workflows.
-  - Writes ComfyUI UI format JSON plus a .meta.json describing source and version.
-  - `comfy-ui?id=...` draft links have no public mapping, so they are rejected explicitly.
-
-Usage:
-  python3 scripts/cli.py download-workflow <link or ID>
-  python3 scripts/cli.py download-workflow <link or ID> -o ./workflows/
-  python3 scripts/cli.py download-workflow <link or ID> --version v1.0
-  python3 scripts/cli.py download-workflow <link or ID> -o ./my-workflow.json --force
-"""
 from __future__ import annotations
 
 import argparse
@@ -28,10 +14,10 @@ from typing import Any
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
-import api  # noqa: E402
-import common  # noqa: E402
-import paths  # noqa: E402
-import remote  # noqa: E402
+import api
+import common
+import paths
+import remote
 
 SUPPORTED_OBJECT_TYPES = {"Workflow", "Application"}
 DEFAULT_FORMAT = "comfyui-ui"
@@ -60,11 +46,6 @@ def _fail(code: str, message: str, *, exit_code: int = 2, **extra: Any) -> None:
 
 
 def _request_with_transport_retry(request_fn, *args: Any, attempts: int = 3, **kwargs: Any) -> dict[str, Any]:
-    """Short retries for transport-layer resets / timeouts / 5xx; 4xx is never retried.
-
-    The normal path still sends a single request; this fallback only covers occasional
-    connection resets from BizyAir/Cloudflare.
-    """
     response: dict[str, Any] = {}
     for attempt in range(attempts):
         try:
@@ -115,12 +96,10 @@ def _resolve_output_path(
         return (expanded / filename).resolve()
     if expanded.suffix.lower() == ".json":
         return expanded
-    # Without a .json suffix, treat the value as a directory so a user's directory name is not used as a file name.
     return (expanded / filename).resolve()
 
 
 def _allocate_path(path: Path, *, force: bool) -> Path:
-    """Return a path that will not overwrite an existing file; --force allows overwriting."""
     if force:
         return path
     if not path.exists() and not _meta_path(path).exists():
@@ -195,12 +174,10 @@ def _pick_version(versions: list[dict[str, Any]], wanted: str | None) -> dict[st
 
 
 def _fetch_workflow_from_response(key: str, object_id: str, workflow_resp: dict[str, Any]) -> dict[str, Any]:
-    """Unwrap the workflow response already fetched; fall back to the webapp URL when needed."""
     workflow = api.extract_result_data(workflow_resp)
     if workflow:
         return workflow
 
-    # Fallback: some AI apps expose web_app_workflow_url.
     webapp = api.extract_result_data(_request_with_transport_retry(api.fetch_remote_webapp_detail, key, object_id))
     workflow_url = webapp.get("web_app_workflow_url") if isinstance(webapp, dict) else None
     if workflow_url:
@@ -259,14 +236,8 @@ def main(argv: list[str] | None = None) -> None:
         )
 
     object_id = str(resolved["resolved_object_id"])
-    # Try the model detail first; app version IDs (e.g. 57827) often have no model detail,
-    # so this must not fail early.
     detail, detail_resp = _fetch_detail(key, object_id, required=False)
 
-    # App version IDs and model hub asset IDs can collide (e.g. 56747 = App version + LoRA),
-    # or the input may already be an app version ID (e.g. 57827). Consistent with info/prefill/run:
-    # when there is a webapp detail and the model is not a Workflow, resolve it as an AI app;
-    # a pure Workflow stays a Workflow.
     id_collision = None
     webapp_resp = _request_with_transport_retry(api.fetch_remote_webapp_detail, key, object_id)
     webapp_auth_status = api.auth_error_status(webapp_resp)
@@ -311,8 +282,6 @@ def main(argv: list[str] | None = None) -> None:
     if version.get("available") is False:
         _fail("WORKFLOW_NOT_AVAILABLE", "This workflow version is currently unavailable and cannot be exported.", bizy_model_id=object_id, version_id=version_id)
 
-    # Version detail and workflow JSON are independent, so fetch them concurrently;
-    # on failure the webapp fallback still applies as before.
     with ThreadPoolExecutor(max_workers=2) as executor:
         version_detail_future = executor.submit(_request_with_transport_retry, api.fetch_remote_version_detail, key, version_id)
         workflow_future = executor.submit(_request_with_transport_retry, api.fetch_remote_workflow, key, version_id)

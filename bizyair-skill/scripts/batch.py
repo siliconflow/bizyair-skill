@@ -1,26 +1,3 @@
-"""Batch parameter cards / batch execution handling.
-
-Two main entry points:
-  - handle_batch_prefill: --batch-prefill. Chains the prefill cards of several tasks, **rendered via route B**
-                          (remote.build_remote_info_output -> build_remote_prefilled_card).
-                          per-batch cache: the same model id fetches its contract only once per batch.
-  - handle_batch_run:     --batch-run. Writes each task as its own subprocess
-                          (`python3 dispatch.py --model X --confirm-run ...`),
-                          starts a worker asynchronously to schedule them, and the main process
-                          returns status JSON immediately.
-                          The worker is itself a dispatch.py subprocess
-                          (`python3 dispatch.py --batch-worker-file <file>`).
-
-[WARNING: every subprocess entry point is dispatch.py, not batch.py itself]
-Where build_batch_child_command and handle_batch_run launch the worker, both use
-dispatch_common.DISPATCH_SCRIPT rather than Path(__file__). The reason: batch.py has no main(),
-and a previous misuse of __file__ made the whole --batch-run exit silently (the process died 0 seconds after launch).
-The watchdog is the only exception: it must bypass test/scheduler replacements of DISPATCH_SCRIPT,
-so launch_batch_watchdog explicitly uses the real dispatch.py in the same directory.
-
-Concurrency / task count are both limited by config.json's batch.max_concurrency / max_tasks
-plus a hard system cap (see resolve_batch_policy and enforce_batch_task_limits).
-"""
 from __future__ import annotations
 import argparse, json, os, secrets, subprocess, sys, time, traceback
 from contextlib import contextmanager
@@ -34,7 +11,7 @@ from typing import Any, Iterator
 
 try:
     import fcntl
-except ImportError:  # Windows fallback: atomic replace still prevents torn reads.
+except ImportError:
     fcntl = None
 
 import card
@@ -48,14 +25,11 @@ from dispatch_common import (
     SYSTEM_MAX_BATCH_CONCURRENCY, SYSTEM_MAX_BATCH_TASKS,
 )
 
-# Search routes (menu 6 / 7 / v6 / v7) are interactive pickers, not executable models. batch must not run such slugs.
 SEARCH_FLOW_SLUGS = {
     'remote-search-flow', 'remote-video-search-flow',
     'modelzoo-search-flow', 'modelzoo-video-search-flow',
 }
 
-# Runtime-only batch files. The heartbeat lets an independent watchdog detect a
-# SIGKILLed worker even when the parent batch-run process has already exited.
 BATCH_HEARTBEAT_FILENAME = 'batch-worker-heartbeat.json'
 BATCH_STATUS_FILENAME = 'batch-status.json'
 BATCH_WATCHDOG_LOG_FILENAME = 'batch-watchdog.log'
@@ -64,7 +38,6 @@ BATCH_WATCHDOG_DEFAULT_GRACE = 1.0
 BATCH_WATCHDOG_DEFAULT_HEARTBEAT_TIMEOUT = 15.0
 BATCH_WATCHDOG_DEFAULT_MAX_SECONDS = 86400.0
 
-# Worker status writes must not erase fields owned by the parent/watchdog.
 BATCH_STATUS_PRESERVED_KEYS = (
     'watchdog_pid',
     'watchdog_status',
@@ -74,7 +47,6 @@ BATCH_STATUS_PRESERVED_KEYS = (
 
 
 def reject_search_flow_target(target: str, *, task_index: int, phase: str) -> None:
-    """If a search route slug shows up in a batch task (writing scene: 6 / 7 triggers it), return a friendly error."""
     if target not in SEARCH_FLOW_SLUGS:
         return
     print(json.dumps({
@@ -154,7 +126,6 @@ def abort_invalid_batch_payload(error: str, message: str) -> None:
     sys.exit(2)
 
 def parse_batch_payload_or_exit(raw: str) -> tuple[list[dict], int | None]:
-    """Parse batch JSON; input errors become structured errors with exit 2, without exposing a traceback."""
     try:
         return parse_batch_payload(raw)
     except json.JSONDecodeError as exc:
@@ -205,12 +176,6 @@ def fail_invalid_params(exc, *, task_index: int | None = None, endpoint: str | N
     sys.exit(2)
 
 def resolve_task_run_manifest_path(output_path: str | None) -> Path | None:
-    """Locate the per-task run.json; --output may be a directory or a file basename.
-
-    Directory outputs use ``<dir>/run.json``. File outputs use the sidecar
-    ``<file>.run.json`` so tasks writing different files into the same directory cannot
-    overwrite or read each other's manifest.
-    """
     if not output_path:
         return None
     candidate = Path(output_path)
@@ -222,12 +187,6 @@ def resolve_task_run_manifest_path(output_path: str | None) -> Path | None:
 
 
 def inspect_task_run_manifest(output_path: str | None) -> tuple[dict | None, str | None, str | None]:
-    """Strictly check run.json and return (manifest, error_code, detail).
-
-    A worker exit code of 0 does not mean the task succeeded: run.json must exist and parse.
-    Only an empty error_code means the manifest is usable; detail is written to the status file
-    and logs and contains no secrets.
-    """
     manifest_path = resolve_task_run_manifest_path(output_path)
     if manifest_path is None:
         return None, 'run_manifest_missing', 'run.json was not found under the task output path'
@@ -290,7 +249,6 @@ def resolve_batch_concurrency(base_args: argparse.Namespace, requested: int | No
     return (normalized, effective, policy)
 
 def write_json_file_atomic(path: Path, payload: dict) -> None:
-    """Atomically write JSON: same-directory temp file + fsync + os.replace."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = path.with_name(f'.{path.name}.{os.getpid()}.{time.time_ns()}.tmp')
@@ -334,7 +292,6 @@ def _release_file_lock(handle) -> None:
 
 @contextmanager
 def batch_status_lock(status_path: Path) -> Iterator[None]:
-    """Serialize read-modify-write of batch-status on POSIX and Windows."""
     status_path = Path(status_path)
     status_path.parent.mkdir(parents=True, exist_ok=True)
     lock_path = status_path.with_name(status_path.name + '.lock')
@@ -373,7 +330,6 @@ def write_batch_status_file(status_path: Path, payload: dict) -> None:
 
 
 def update_batch_status_if_not_final(status_path: Path, updates: dict) -> dict:
-    """Merge updates only while the scheduler is not final, so the parent cannot overwrite the worker's completed state."""
     with batch_status_lock(status_path):
         payload = read_batch_status_file(status_path) or {}
         if payload.get('scheduler_status') in {'completed', 'failed', 'cancelled'}:
@@ -391,7 +347,6 @@ def write_worker_heartbeat(heartbeat_path: Path, *, status: str = 'running') -> 
             'scheduler_status': status,
         })
     except Exception:
-        # A failed heartbeat must not abort the task; the watchdog covers it with a timeout.
         pass
 
 
@@ -404,11 +359,6 @@ def _watchdog_env_float(name: str, default: float) -> float:
 
 
 def _windows_pid_is_alive(pid: int) -> bool:
-    """Windows check via OpenProcess/GetExitCodeProcess.
-
-    On Windows os.kill(pid, 0) does not probe liveness: Python maps non-console signals
-    to TerminateProcess, so calling it would kill the worker it is supposed to check.
-    """
     import ctypes
     from ctypes import wintypes
     PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
@@ -443,7 +393,6 @@ def pid_is_alive(pid: int | None) -> bool:
 
 
 def create_unique_batch_dirs() -> tuple[str, Path, Path]:
-    """Atomically create a unique batch directory; retry with a random suffix on same-second collisions."""
     base_name = time.strftime('%Y%m%d-%H%M%S')
     runs_root = resolve_batch_runs_dir()
     outputs_root = resolve_batch_outputs_dir()
@@ -477,8 +426,6 @@ def create_unique_batch_dirs() -> tuple[str, Path, Path]:
 
 
 def launch_batch_watchdog(status_path: Path, worker_pid: int, watchdog_log: Path) -> subprocess.Popen:
-    """Start a watchdog in its own session; it settles the final state even if the batch-run parent exits."""
-    # Must use the real dispatch.py, not DISPATCH_SCRIPT which tests/schedulers may replace.
     dispatch_script = Path(__file__).resolve().with_name('dispatch.py')
     watchdog_env = dict(os.environ)
     watchdog_env.pop('BIZYAIR_API_KEY', None)
@@ -508,7 +455,6 @@ def launch_batch_watchdog(status_path: Path, worker_pid: int, watchdog_log: Path
 
 
 def handle_batch_watchdog(status_file: str, worker_pid: int | None = None) -> None:
-    """Reconcile the worker heartbeat / PID; when the worker disappears unexpectedly, settle queued and running tasks as failed."""
     status_path = Path(status_file).resolve()
     supervisor_log = status_path.with_name('batch-supervisor.log')
     interval = _watchdog_env_float('BIZYAIR_BATCH_WATCHDOG_INTERVAL', BATCH_WATCHDOG_DEFAULT_INTERVAL)
@@ -563,13 +509,6 @@ def build_public_batch_payload(payload: dict[str, Any]) -> dict[str, Any]:
     return public_payload
 
 def resolve_batch_status_path(target: str | None) -> Path | None:
-    """Resolve a user-supplied batch directory / status file / empty value into a concrete batch-status.json path.
-
-    - Empty: take the newest batch under the runtime batch_runs directory.
-    - Directory: append batch-status.json.
-    - Anything else: treat it as a file path.
-    Returns None when no batch can be found.
-    """
     if target is None or str(target).strip() == '':
         runs_root = resolve_batch_runs_dir()
         if not runs_root.exists():
@@ -584,7 +523,6 @@ def resolve_batch_status_path(target: str | None) -> Path | None:
     return candidate
 
 def build_batch_status_summary(status_path: Path, payload: dict) -> dict:
-    """Reduce the raw batch-status.json into a compact query-facing summary (no internal caps / secrets)."""
     tasks = [task for task in (payload.get('tasks') or []) if isinstance(task, dict)]
     task_status_counts: dict[str, int] = {}
     for task in tasks:
@@ -618,7 +556,6 @@ def build_batch_status_summary(status_path: Path, payload: dict) -> dict:
     }
 
 def handle_batch_status(target: str | None) -> None:
-    """`batch-status`: read and summarize one batch's batch-status.json."""
     status_path = resolve_batch_status_path(target)
     if status_path is None:
         print(json.dumps({
@@ -652,12 +589,6 @@ def enforce_batch_task_limits(base_args: argparse.Namespace, *, task_count: int,
         sys.exit(2)
 
 def enforce_task_output_paths(tasks: list[dict], *, phase: str) -> None:
-    """Reject a task whose explicit `output` points into a protected directory
-    (skill install directory / runtime batch directory).
-
-    A legitimate workspace explicit output (including CJK, spaces, relative paths) is unaffected;
-    only paths under a protected root are rejected.
-    """
     seen_outputs: dict[str, int] = {}
     for (index, task) in enumerate(tasks, start=1):
         raw = task.get('output') if isinstance(task, dict) else None
@@ -690,9 +621,6 @@ def enforce_task_output_paths(tasks: list[dict], *, phase: str) -> None:
             sys.exit(2)
 
 def build_batch_child_command(task: dict) -> list[str]:
-    """Assemble the dispatch.py subprocess command for one batch task.
-    Must use DISPATCH_SCRIPT, not Path(__file__) (batch.py has no main and would exit silently).
-    """
     command = [sys.executable, str(dispatch_common.DISPATCH_SCRIPT), '--model', str(task['model'])]
     if task.get('prompt'):
         command += ['--prompt', str(task['prompt'])]
@@ -836,11 +764,6 @@ def handle_batch_worker(worker_file: str) -> None:
     append_supervisor_log(supervisor_log, 'worker finished')
 
 def handle_batch_prefill(base_args: argparse.Namespace) -> None:
-    """Batch prefill cards. Every task is rendered via route B (driven by the remote contract).
-
-    per-batch contract cache (_info_cache): the same model id is fetched only once per batch.
-    For example, 5 tasks all using ChatGPT Image2 hit the BizyAir API only once for the contract.
-    """
     (tasks, _) = parse_batch_payload_or_exit(base_args.batch_json)
     policy = resolve_batch_policy()
     enforce_batch_task_limits(base_args, task_count=len(tasks), policy=policy, phase='batch_prefill')
@@ -861,7 +784,6 @@ def handle_batch_prefill(base_args: argparse.Namespace) -> None:
         card.apply_compiled_selection(task_args, target)
         is_endpoint_target = dispatch_common.is_modelzoo_endpoint(target)
         if target in ROUTE_TABLE or is_endpoint_target:
-            # Fixed model or arbitrary ModelZoo endpoint: render the prefill card from remote detail.
             import modelzoo
             import api as _api
             endpoint = ROUTE_TABLE[target]['endpoint'] if target in ROUTE_TABLE else target
@@ -900,7 +822,6 @@ def handle_batch_prefill(base_args: argparse.Namespace) -> None:
             price_line = run_report.price_line(run_report.price_facts(estimate_credits=modelzoo.get_indicative_price(key, endpoint, payload), price_data=_price_cache[endpoint], payload=payload))
             card_markdown = f"**{display_name}** (ModelZoo: `{endpoint}`)\n{price_line}\n" + '\n'.join(param_lines)
         else:
-            # Not a fixed model: legacy webapp path
             app_id = target
             if app_id not in _info_cache:
                 _info_cache[app_id] = remote.build_remote_info_output(app_id, api_key_arg=base_args.api_key, include_workflow=True)
@@ -934,7 +855,6 @@ def handle_batch_run(base_args: argparse.Namespace) -> None:
         print(json.dumps({'error': 'BATCH_CONCURRENCY_REQUIRES_APPROVAL', 'message': f"Requested concurrency {requested_concurrency} exceeds configured max_concurrency {policy['max_concurrency']}. Ask for explicit user approval, then rerun with --batch-concurrency-approved.", 'requested_concurrency': requested_concurrency, 'configured_max_concurrency': policy['max_concurrency'], 'system_max_concurrency': policy['system_max_concurrency']}, ensure_ascii=False, indent=2), file=sys.stderr)
         sys.exit(2)
     batch_name, batch_dir, batch_output_dir = create_unique_batch_dirs()
-    # Status / logs are runtime state; task-XX-output is user output and goes to the workspace output root.
     status_path = batch_dir / 'batch-status.json'
     worker_file = batch_dir / 'batch-payload.json'
     supervisor_log = batch_dir / 'batch-supervisor.log'
@@ -955,7 +875,6 @@ def handle_batch_run(base_args: argparse.Namespace) -> None:
         card.apply_compiled_selection(task_args, target)
         is_endpoint_target = dispatch_common.is_modelzoo_endpoint(target)
         if target in ROUTE_TABLE or is_endpoint_target:
-            # Free preflight before submitting a batch: parameter errors must surface before any subprocess starts.
             import modelzoo
             import api as _api
             endpoint = ROUTE_TABLE[target]['endpoint'] if target in ROUTE_TABLE else target
@@ -982,8 +901,6 @@ def handle_batch_run(base_args: argparse.Namespace) -> None:
         output_path = str((batch_output_dir / f'task-{index:02d}-output').resolve())
         output_candidate = Path(task.get('output') or output_path)
         if not output_candidate.suffix:
-            # app.py downloads before creating the directory; pre-create the task dir so
-            # files and run.json stay together. A suffix path is a file base and is left alone.
             output_candidate.mkdir(parents=True, exist_ok=True)
         log_path = batch_dir / f'task-{index:02d}.log'
         if task_args.sync:
@@ -1017,8 +934,6 @@ def handle_batch_run(base_args: argparse.Namespace) -> None:
         raise
     finally:
         log_handle.close()
-    # The watchdog must be started before the parent process returns; it runs in its own session,
-    # so it can still settle the final state after the worker is SIGKILLed.
     try:
         watchdog_proc = launch_batch_watchdog(status_path, worker_proc.pid, watchdog_log)
         watchdog_pid = watchdog_proc.pid

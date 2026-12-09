@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""cli.py — unified CLI entry point for the BizyAir Skill.
-
-Subcommands map to the matching features of dispatch.py / app.py.
-The legacy entry points (dispatch.py / app.py) still work; this file is the new unified entry point.
+"""BizyAir skill CLI.
 
 Usage:
   python3 scripts/cli.py check
@@ -35,7 +32,7 @@ Usage:
   python3 scripts/cli.py pick-modelzoo-image "<keyword>"
   python3 scripts/cli.py pick-modelzoo-video "<keyword>"
 
-Works gallery (new in v1.8.2):
+Works gallery:
   python3 scripts/cli.py gallery [--sort Recently|Recommend] [--limit 20]
   python3 scripts/cli.py gallery-search "<keyword>" [--sort Recently|Recommend]
   python3 scripts/cli.py gallery-search --model "qwen image 2.1" [--limit 10] [--max-scan 2] [--refresh]
@@ -45,7 +42,7 @@ Works gallery (new in v1.8.2):
   python3 scripts/cli.py gallery-favorite <work ID or link>
   python3 scripts/cli.py gallery-unfavorite <work ID or link>
 
-Personal center (restructured in v1.12.0, recommended):
+Personal center:
   python3 scripts/cli.py my-profile                          # profile lookup
   python3 scripts/cli.py my-profile published [--kind creation|app|workflow|model|all]
   python3 scripts/cli.py my-profile forked    [--kind creation|app|workflow|model|all]
@@ -54,7 +51,7 @@ Personal center (restructured in v1.12.0, recommended):
   python3 scripts/cli.py my-profile edit ... --confirm      # submit profile changes after confirming
   python3 scripts/cli.py my-profile share                    # share link for the personal page
 
-Model hub / personal center / membership benefits (new in v1.9):
+Model hub, plan and account:
   python3 scripts/cli.py models ["keyword"] [--type LoRA] [--base-model Qwen-Image] [--source community|official]
   python3 scripts/cli.py model-detail <model ID or link>
   python3 scripts/cli.py model-types
@@ -63,7 +60,7 @@ Model hub / personal center / membership benefits (new in v1.9):
   python3 scripts/cli.py notifications [--limit 20]
   python3 scripts/cli.py credits [--limit 20]
 
-Model publishing (new in v1.10, uploads local model files):
+Model publishing:
   python3 scripts/cli.py model-repost --source-url https://huggingface.co/owner/repo --confirm-publish
   python3 scripts/cli.py model-publish -n model-name -t LoRA -p /path/a.safetensors \
     -b "FLUX.1 D" -cover cover.jpg -i "intro" [--public] [--dry-run] [--confirm-publish]
@@ -77,14 +74,12 @@ from pathlib import Path
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
-import common  # noqa: E402
+import common
 
-# Default truncation length for a single string value. Whole-JSON hard cuts are gone, so output stays parseable (see A2).
 DEFAULT_VALUE_LIMIT = 4000
 
 
 def _truncate_long_values(obj, limit: int | None):
-    """Truncate only over-long string scalars so the overall JSON output always stays parseable."""
     if limit is None:
         return obj
     if isinstance(obj, str):
@@ -103,13 +98,6 @@ def _dump_json(data, *, value_limit: int | None=DEFAULT_VALUE_LIMIT):
 
 
 def _format_price_tables(tables: list) -> str:
-    """Render price_tables as one line of readable prices.
-
-    Raw values in the international-site price table are 1/1000 USD (1,000 = $1); the official
-    price page shows USD per run. Only USD is emitted here, to avoid confusion with the credits
-    terminology used for wallet balances.
-    For example "output (resolution): 1k=$0.028/run, 1.5k=$0.048/run".
-    """
     parts: list[str] = []
     for table in tables or []:
         if not isinstance(table, dict):
@@ -144,7 +132,6 @@ def _price_text(data: dict) -> str | None:
 
 
 def _run_script_command(module_name: str, flags: list[str], rest: list[str]) -> None:
-    """Run a legacy argparse entry point with a fixed flag prefix."""
     import importlib
     script_name = 'app.py' if module_name == 'app' else f'{module_name}.py'
     sys.argv = [str(SCRIPT_DIR / script_name), *flags, *rest]
@@ -152,7 +139,6 @@ def _run_script_command(module_name: str, flags: list[str], rest: list[str]) -> 
 
 
 def _run_cli_command(module_name: str | None, function_name: str, kwargs: dict, rest: list[str]) -> None:
-    """Run a command function that already accepts a raw rest list."""
     if module_name:
         import importlib
         module = importlib.import_module(module_name)
@@ -162,7 +148,6 @@ def _run_cli_command(module_name: str | None, function_name: str, kwargs: dict, 
     handler(rest, **kwargs)
 
 
-# Commands implemented by an existing script entry point. Adding a new alias is a one-line table edit.
 _SCRIPT_COMMANDS: dict[str, tuple[str, list[str]]] = {
     'check': ('dispatch', ['--check']),
     'wallet': ('dispatch', ['--wallet']),
@@ -180,7 +165,6 @@ _SCRIPT_COMMANDS: dict[str, tuple[str, list[str]]] = {
     'pick-video': ('app', ['--pick-video-candidates']),
 }
 
-# Commands implemented by a module-level function that takes (rest, **kwargs).
 _CLI_COMMANDS: dict[str, tuple[str | None, str, dict]] = {
     'search-workflows': (None, '_search_workflows', {}),
     'download-workflow': ('workflow_download', 'main', {}),
@@ -249,10 +233,7 @@ def main():
     sys.exit(2)
 
 
-# ---- Workflow-specific search ----
-
 def _search_workflows(rest: list[str]):
-    """Exact workflow-specific search (one keyword, one round, returns workflows only)."""
     import search
 
     query = ""
@@ -351,8 +332,6 @@ def _search_workflows(rest: list[str]):
         reply_format=reply_format,
     )
 
-
-# ---- ModelZoo subcommand implementations ----
 
 def _get_key(rest: list[str]) -> str:
     import api
@@ -679,18 +658,12 @@ def _modelzoo_status(rest: list[str]):
 
 
 def _modelzoo_pick(rest: list[str], *, modality: str):
-    """ModelZoo endpoint candidate search (menu 6 / v6).
-
-    Supports --reply-format json|markdown, default json (compatible with the legacy picker output format).
-    --limit caps the number of candidates.
-    """
     import modelzoo
 
     query = ""
     if rest and not rest[0].startswith("--"):
         query = rest[0]
 
-    # Simple flag parsing (matching the existing _modelzoo_run style; no argparse)
     reply_format = "json"
     limit = 10
     i = 0
@@ -700,7 +673,6 @@ def _modelzoo_pick(rest: list[str], *, modality: str):
             i += 2
         elif rest[i] == "--limit" and i + 1 < len(rest):
             try:
-                # Cap at 30: the picker no longer filters by modality and recalls everything, so avoid output blowups
                 limit = max(1, min(30, int(rest[i + 1])))
             except ValueError:
                 pass
@@ -715,8 +687,6 @@ def _modelzoo_pick(rest: list[str], *, modality: str):
     key = _get_key(rest)
     payload = modelzoo.pick_endpoint_candidates(key, query, modality, limit=limit)
     if payload.get("error"):
-        # A failed search request must not masquerade as "no candidates", or the agent will
-        # spin and retry on an empty reply_markdown.
         print(json.dumps(payload, ensure_ascii=False), file=sys.stderr)
         sys.exit(1)
 

@@ -1,27 +1,3 @@
-"""Remote-object info assembly + card rendering.
-
-Main responsibilities:
-  - resolve_info_target / resolve_remote_prefill_target: normalize a link / draft id / app id
-    into a usable bizy_model_id
-  - build_remote_info_output: fold remote detail / webapp_detail / version_detail / workflow into
-    a two-layer JSON of summary (for the LLM) + raw (for development)
-  - build_remote_info_summary: inner structure of summary (identity / capability / workflow_summary
-    / human_summary / resolved_contract / execution_support / executable_draft)
-  - build_remote_prefilled_card: **the only confirmation-card renderer**. The 10 fixed menu models
-    (5 image + 5 video) and any remote app all go through it. Card fields, English labels and
-    option values all come from the contract
-  - choose_remote_field_display_label / humanize_remote_prefill_label: generic English label
-    translation (logical_name first, fallback to field_name heuristics). Covers prompt /
-    aspect_ratio / resolution / quality / cfg / strength / temperature / top_p / sampler and 20+
-    other fields
-
-[After the unified execution path]
-The 10 fixed menu models (5 image + 5 video) no longer have dedicated renderers. Single-task
-dispatch.py and batch batch.py both call build_remote_prefilled_card directly; the parameter
-table / English labels / option values are all taken dynamically from the BizyAir remote
-contract. Adding a new menu model only needs one ID row in dispatch_common.ROUTE_TABLE, with
-zero field configuration.
-"""
 from __future__ import annotations
 import argparse, json, re, sys, urllib.parse
 from collections import Counter
@@ -35,8 +11,6 @@ from common import (
     BIZYAIR_INFO_HOSTS, BIZY_MODEL_DETAIL_URL, COMMUNITY_URL, OFFICIAL_URL,
 )
 
-# The public list endpoint accepts these enums. Unknown values return HTTP 200 with an
-# empty page, which looks like "no data" instead of "bad parameter", so validate locally.
 SUPPORTED_REMOTE_TYPES = {
     'Application', 'Workflow', 'MCP', 'Checkpoint', 'LoRA', 'VAE', 'UNet',
     'CLIP', 'CLIP Vision', 'ControlNet', 'Upscaler', 'Embedding', 'Other',
@@ -51,8 +25,6 @@ REMOTE_TYPE_ALIASES = {
     'other': 'Other',
 }
 
-# Verified against the public community/official list endpoints on 2026-11-06:
-# all four values return 200; Recommend/Trending return 400 invalid parameter: Sort.
 SUPPORTED_SORTS = {'Most Used', 'Recently', 'Most Liked', 'Auto'}
 SORT_ALIASES = {
     'recent': 'Recently', 'recently': 'Recently', 'new': 'Recently', 'latest': 'Recently',
@@ -61,11 +33,6 @@ SORT_ALIASES = {
 }
 
 def resolve_list_sort(value: str | None, *, remote_source: str='community', default: str | None=None) -> str:
-    """Normalize a user sort word to the list endpoint enum; unknown values pass through for local validation.
-
-    `default` lets each caller keep its historical default (browse/search use Recently;
-    app pickers use Most Used).
-    """
     raw = str(value or '').strip()
     if not raw:
         if default:
@@ -74,7 +41,6 @@ def resolve_list_sort(value: str | None, *, remote_source: str='community', defa
     return SORT_ALIASES.get(raw.lower(), raw)
 
 def resolve_remote_type(value: str | None) -> str | None:
-    """Map a user modality/type word to the platform enum; unknown values are returned unchanged."""
     if value is None or not str(value).strip():
         return None
     raw = str(value).strip()
@@ -112,13 +78,6 @@ def build_workflow_ref_app_ready_message() -> str:
     return 'All set~ the channel for this workflow is fully open, so I can run it for you at any time~'
 
 def resolve_execution_webapp_id(detail_result: dict[str, Any] | None, version_detail: dict[str, Any] | None, fallback_model: dict[str, Any] | None=None) -> Any:
-    """When /v1/webapp/{id}/detail cannot find the object by bizy_model_id, find a version ID that works.
-
-    Community Applications have two ID namespaces: the model ID (e.g. 56818) and the version ID used
-    in web page URLs (e.g. 57978).
-    `/v1/webapp/{id}/detail` only accepts the latter; querying with the model ID returns empty data
-    (no id field).
-    """
     version_data = api.extract_result_data(version_detail)
     for candidate in (version_data.get('id'), version_data.get('bizy_model_version_id'), version_data.get('version_id')):
         if candidate not in (None, '', [], {}):
@@ -143,7 +102,6 @@ def resolve_remote_execution_target(api_key: str, detail_result: dict[str, Any] 
         supported = bool(webapp_data.get('id'))
         resolved_from = None
         if not supported:
-            # Querying webapp detail with the model ID returns empty data; fall back to the resolved version ID and retry.
             fallback_id = resolve_execution_webapp_id(detail_result, version_detail, fallback_model=fallback_model)
             if fallback_id is not None:
                 retry = api.fetch_remote_webapp_detail(api_key, fallback_id)
@@ -179,18 +137,12 @@ def preflight_remote_app_run(api_key: str, bizy_model_id: str | int) -> dict[str
     id_collision = detect_model_webapp_collision(original_detail, webapp_detail_attempt) if prefer_webapp else None
     fallback_model = None
     if prefer_webapp:
-        # An app page version ID can collide with a model hub ID (e.g. 56747: App version + LoRA asset):
-        # trust webapp detail so the LoRA's version_id / base model / file fields do not leak into the
-        # execution summary.
         version_id = webapp_data.get('id')
         version_detail = api.fetch_remote_version_detail(api_key, version_id) if version_id is not None else {}
         effective_detail = build_webapp_app_detail(bizy_model_id, webapp_detail_attempt, version_detail)
     else:
         detail = original_detail
         detail_data = api.extract_result_data(detail)
-        # An Application's bizy_model_id is sometimes rejected by /v1/bizy_models/{id}/detail (400 invalid parameter);
-        # in that case find the object again by ID in the community/official list and use its
-        # versions[0].id as the version ID.
         if not api.result_is_ok(detail_attempt) or not detail_data.get('versions'):
             fallback_model = api.find_remote_model_by_id(api_key, bizy_model_id, remote_source='community')
             if fallback_model is None:
@@ -379,11 +331,6 @@ def build_remote_info_summary(*, bizy_model_id: str, detail_result: dict[str, An
     return {'identity': identity, 'capability': capability, 'brief': brief, 'workflow_summary': workflow_summary, 'human_summary': human_summary, 'resolved_contract': resolved, 'execution_support': execution_support, 'executable_draft': executable_draft}
 
 def remote_identity_kind(identity: dict[str, Any]) -> str:
-    """Normalize the object type: workflow / application / unknown.
-
-    In bizyair.ai webapp detail the `type` is often null, so infer from available evidence:
-    an execution webapp id → app; only a base model and no channel → workflow.
-    """
     kind = common.normalized_text(identity.get('type'))
     if kind in {'workflow', 'application'}:
         return kind
@@ -394,11 +341,9 @@ def remote_identity_kind(identity: dict[str, Any]) -> str:
     return 'unknown'
 
 def remote_identity_label(identity: dict[str, Any]) -> str:
-    """Short type name used in the confirmation-card title."""
     return {'workflow': 'Workflow', 'application': 'App'}.get(remote_identity_kind(identity), 'Object')
 
 def remote_identity_label_zh(identity: dict[str, Any]) -> str:
-    """Type name used in the confirmation card's "type" row; when it cannot be inferred, explain why instead of just writing "object"."""
     return {'workflow': 'Workflow', 'application': 'AI app'}.get(remote_identity_kind(identity), 'Object (type not labeled by the platform)')
 
 def infer_remote_prompt_modality(human_summary: dict[str, Any]) -> str:
@@ -431,7 +376,6 @@ def summarize_remote_confirmation_fields(summary: dict[str, Any]) -> list[str]:
         if contract.remote_contract_supports(resolved_contract, logical_name):
             raw_fields.append(logical_name)
     joined = '\n'.join(raw_fields).lower()
-    # Chinese tokens in the matchers below are internal input aliases; never displayed
     if any((x in joined for x in ['ratio', 'aspect'])):
         add('Aspect ratio / frame')
     if any((x in joined for x in ['size', 'resolution', 'width', 'height'])):
@@ -445,7 +389,6 @@ def summarize_remote_confirmation_fields(summary: dict[str, Any]) -> list[str]:
     return labels
 
 def _humanize_remote_field_label(field_label: str) -> str:
-    """Turn a remote field_label into a readable English label; unknown fields keep their original text so at least the meaning is not lost."""
     raw = re.sub(r'^\s*\d+\.\s*', '', str(field_label or '').strip())
     low = raw.lower()
     known = {
@@ -489,10 +432,8 @@ def _humanize_remote_field_label(field_label: str) -> str:
 def choose_remote_field_display_label(field: dict[str, Any], *, prefer_field_label: bool = False) -> str:
     display_name = str(field.get('display_name') or '').strip()
     field_label = str(field.get('field_label') or '').strip()
-    # Duplicate-named fields must be told apart by field_label, otherwise several a's render as the same "Size / spec".
     if prefer_field_label and field_label:
         return _humanize_remote_field_label(field_label)
-    # internal input alias; never displayed (legacy Chinese generic label produced by older callers)
     generic_display_prefixes = ('Other controllable parameters',)
     if display_name and (not display_name.startswith(generic_display_prefixes)):
         return display_name
@@ -577,13 +518,6 @@ def should_show_remote_contract_field(field: dict[str, Any]) -> bool:
     return bool(field.get('user_input')) or bool(field.get('system_inject'))
 
 def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespace, *, input_kind: str | None=None, original_object_id: str | None=None, resolved_object_id: str | None=None, draft_resolution: dict[str, Any] | None=None, webapp_detail_data: dict[str, Any] | None=None, price: dict[str, Any] | None=None) -> str:
-    """**The single confirmation-card renderer after routes A and B were merged.**
-    The 10 fixed menu models (5 image + 5 video) + any remote app/workflow all go through it.
-    summary comes from build_remote_info_output; args is an argparse.Namespace (overrides the user
-    already supplied).
-    Outputs a markdown string containing: identity → status → prompt → required inputs → fields set
-    by args → optional contract fields.
-    """
     identity = summary.get('identity') or {}
     execution_support = summary.get('execution_support') or {}
     draft = summary.get('executable_draft') or {}
@@ -600,10 +534,6 @@ def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespac
     if price is not None:
         lines.append(run_report.price_line(price))
     lines.append(f'- **Type**: {remote_identity_label_zh(identity)}')
-    # App pages / execution only accept the version ID; an asset ID (e.g. 56818) must not appear as the
-    # executing "ID".
-    # When the user gives an asset ID, the card's main ID shows the version ID and keeps the input ID
-    # separately, so the numbers still line up.
     display_object_id = resolved_object_id
     identity_version_id = identity.get('version_id') or identity.get('bizy_model_version_id')
     if str(identity.get('type') or '') == 'Application' and identity_version_id not in (None, ''):
@@ -680,8 +610,6 @@ def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespac
     if visible_fields:
         lines.append('')
         lines.append('### Confirmable fields for this object')
-        # Duplicate-named fields (e.g. four a's) must be told apart by field_label + variable_name;
-        # template guesses such as "items still worth confirming this round" are no longer rendered.
         name_counts = Counter(str(field.get('field_name') or '') for field in visible_fields)
         for field in visible_fields[:8]:
             field_name = str(field.get('field_name') or '')
@@ -742,12 +670,6 @@ def resolve_info_target(target: str) -> dict[str, Any]:
     return {'ok': False, 'error': 'INFO_TARGET_ID_NOT_FOUND', 'message': 'Could not extract a BizyAir object id from the provided link', 'input_value': raw}
 
 def webapp_is_application(webapp_detail: dict[str, Any] | None) -> bool:
-    """Whether webapp detail represents an app that can be run directly.
-
-    Only objects returned by `/v1/webapp/{id}/detail` count: they have an id and at least a name or
-    input_nodes.
-    That endpoint only accepts version IDs; querying with an app asset ID usually 404s.
-    """
     data = api.extract_result_data(webapp_detail)
     if not data.get('id'):
         return False
@@ -756,12 +678,6 @@ def webapp_is_application(webapp_detail: dict[str, Any] | None) -> bool:
 
 def build_webapp_app_detail(requested_id: str | int, webapp_detail: dict[str, Any] | None,
                             version_detail: dict[str, Any] | None=None) -> dict[str, Any]:
-    """Wrap webapp detail into the detail shape so summary / draft can use it uniformly.
-
-    Scenario: the same numeric ID is a LoRA in the model hub and a version ID on the app page (e.g. 56747).
-    The app page's webapp detail is the object the user wants to run; model detail must not be used as
-    the identity.
-    """
     webapp = api.extract_result_data(webapp_detail)
     version = api.extract_result_data(version_detail)
     version_id = webapp.get('id')
@@ -801,7 +717,6 @@ def build_webapp_app_detail(requested_id: str | int, webapp_detail: dict[str, An
 
 def detect_model_webapp_collision(detail_result: dict[str, Any] | None,
                                   webapp_detail: dict[str, Any] | None) -> dict[str, Any] | None:
-    """Detect that the same numeric ID exists both in the model hub and in the app version store."""
     model = api.extract_result_data(detail_result)
     webapp = api.extract_result_data(webapp_detail)
     if not model.get('id') or not webapp.get('id'):
@@ -817,16 +732,10 @@ def detect_model_webapp_collision(detail_result: dict[str, Any] | None,
 
 def should_prefer_webapp_identity(detail_result: dict[str, Any] | None,
                                   webapp_detail: dict[str, Any] | None) -> bool:
-    """Prefer the webapp identity when an app version ID collides with a model ID.
-
-    Workflow exception: for a workflow its own detail is the identity; webapp detail may just be the
-    app it references.
-    """
     if not webapp_is_application(webapp_detail):
         return False
     model = api.extract_result_data(detail_result)
     return str(model.get('type') or '').strip().lower() != 'workflow'
-
 
 
 def build_remote_info_output(app_id: str, *, api_key_arg: str | None=None, include_workflow: bool=False) -> dict[str, Any]:
@@ -865,8 +774,6 @@ def build_remote_info_output(app_id: str, *, api_key_arg: str | None=None, inclu
     workflow_raw = api.fetch_remote_workflow(api_key, version_id) if include_workflow and version_id is not None else None
     if include_workflow and (not api.extract_result_data(workflow_raw)):
         workflow_raw = api.fetch_remote_workflow_from_url(api.extract_result_data(webapp_detail_attempt).get('web_app_workflow_url'))
-    # fetch_remote_workflow returns an {ok, status, data} envelope; summary/contract need the inner data.
-    # Passing the envelope straight into collect_workflow_summary previously made node_count always 0.
     workflow = api.extract_result_data(workflow_raw) or workflow_raw
     execution_target = resolve_remote_execution_target(api_key, effective_detail, webapp_detail_attempt, version_detail, fallback_model=fallback_model)
     effective_webapp_detail = execution_target.get('webapp_detail') or webapp_detail_attempt
@@ -874,7 +781,6 @@ def build_remote_info_output(app_id: str, *, api_key_arg: str | None=None, inclu
     summary = build_remote_info_summary(bizy_model_id=str(app_id), detail_result=effective_detail, webapp_detail=effective_webapp_detail, fallback_model=fallback_model, version_detail=version_detail, workflow=workflow, execution_target=execution_target, resolved_contract=resolved_contract)
     summary['workflow_summary_included'] = bool(include_workflow)
     if not include_workflow:
-        # Do not fake node_count=0 when the workflow was not requested, so the user does not read it as a parse failure.
         summary['workflow_summary_status'] = 'not_requested'
     out: dict[str, Any] = {
         'source': 'remote',

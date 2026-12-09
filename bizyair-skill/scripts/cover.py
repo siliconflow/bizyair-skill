@@ -1,13 +1,3 @@
-"""cover.py — placeholder cover generation for model publishing (pure Python, no third-party deps).
-
-When the user has no cover ready, `model-publish` generates a 1024x1024 placeholder:
-  - Background: two-color gradient + diagonal texture, seeded by a hash of "model name + type"
-  - Text: model type (large), model name (ASCII-displayable), base model (small)
-  - Drawn with a 5x7 bitmap font, no reliance on PIL / system fonts / CJK fonts
-
-The generated PNG goes through exactly the same upload flow as a local cover;
-the server then converts it to WebP.
-"""
 from __future__ import annotations
 
 import hashlib
@@ -17,7 +7,6 @@ from pathlib import Path
 
 SIZE = 1024
 
-# 5x7 bitmap font: 7 rows per character, 5 bits per row ('1' = lit)
 FONT: dict[str, tuple[str, ...]] = {
     'A': ('01110', '10001', '10001', '11111', '10001', '10001', '10001'),
     'B': ('11110', '10001', '10001', '11110', '10001', '10001', '11110'),
@@ -93,7 +82,6 @@ def _blend(a: tuple[int, int, int], b: tuple[int, int, int], t: float) -> tuple[
 
 
 def _draw_text(pixels: list[list[tuple[int, int, int]]], text: str, *, scale: int, center_y: int, color: tuple[int, int, int]) -> int:
-    """Draw one line of 5x7 bitmap text into the pixel buffer, returning the drawn width; unsupported characters are treated as spaces."""
     glyphs = []
     for char in text.upper():
         glyph = FONT.get(char)
@@ -138,7 +126,7 @@ def _fit_scale(text: str, max_width: int, preferred: int) -> int:
 def _write_png(path: Path, pixels: list[list[tuple[int, int, int]]]) -> None:
     raw = bytearray()
     for row in pixels:
-        raw.append(0)  # filter type 0
+        raw.append(0)
         for r, g, b in row:
             raw.extend((r & 0xFF, g & 0xFF, b & 0xFF))
 
@@ -156,7 +144,6 @@ def _write_png(path: Path, pixels: list[list[tuple[int, int, int]]]) -> None:
 
 
 def render_cover(path: str | Path, *, name: str, model_type: str, base_model: str = '') -> Path:
-    """Generate a 1024x1024 placeholder cover PNG and return its path."""
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     dark, light = _palette(f'{name}|{model_type}')
@@ -169,17 +156,14 @@ def render_cover(path: str | Path, *, name: str, model_type: str, base_model: st
             dx = x / (SIZE - 1)
             t = min(1.0, (dx * 0.55 + dy * 0.75))
             color = _blend(dark, light, t)
-            # Diagonal fine texture so the placeholder does not look too flat
             if ((x + y) // 26) % 9 == 0:
                 color = _blend(color, light, 0.18)
-            # Slightly darken the four corners
             edge = min(dx, dy, 1 - dx, 1 - dy)
             if edge < 0.12:
                 color = _blend(color, dark, (0.12 - edge) * 2.2)
             row.append(color)
         pixels.append(row)
 
-    # A highlight horizontal line in the middle acts as the visual anchor
     for y in range(430, 438):
         for x in range(96, SIZE - 96):
             pixels[y][x] = _blend(pixels[y][x], accent, 0.5)

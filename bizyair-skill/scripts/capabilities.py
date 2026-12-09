@@ -1,11 +1,3 @@
-"""capabilities.py — map colloquial user intent to ModelZoo capabilities (v1.12.5).
-
-Background: the ModelZoo list uses literal keyword matching, so when the user says
-"remove the background" it does not necessarily hit `background-remover`. This module
-normalizes synonyms through a local capability table, then the modelzoo picker expands
-those capability words. Dedicated endpoints win; general editing is used as the
-fallback only when no dedicated capability exists.
-"""
 from __future__ import annotations
 
 import json
@@ -33,7 +25,6 @@ def load_capabilities() -> dict[str, Any]:
 
 
 def detect(query: str | None) -> dict[str, Any] | None:
-    """Return the matched capability (with name/label/aliases/...); the longest alias wins."""
     q = normalized_text(query)
     if not q:
         return None
@@ -65,7 +56,6 @@ def get_capability(name: str | None) -> dict[str, Any] | None:
 
 
 def search_terms(query: str | None, capability: dict[str, Any] | None) -> list[str]:
-    """Capability words first; fall back to the raw query when there is no capability. Dedupe, max 3."""
     terms: list[str] = []
     if capability:
         for term in capability.get('search_terms') or []:
@@ -92,7 +82,6 @@ def dedicated_endpoints(capability: dict[str, Any] | None) -> set[str]:
 
 
 def suggested_prompt(capability: dict[str, Any] | None) -> str | None:
-    """Prompt used by the general-editing fallback; a dedicated cutout endpoint needs no prompt."""
     if not capability:
         return None
     prompt = capability.get('suggested_prompt')

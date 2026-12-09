@@ -1,22 +1,3 @@
-"""app.py — CLI entry point for BizyAir remote objects.
-
-Every CLI that actually calls the BizyAir API lives here. dispatch.py is only a
-wrapper; underneath it shells out to this file.
-
-Entry points:
-  --check / --wallet                       account check + balance
-  --browse / --search                      list / keyword search
-  --pick-image-candidates / --pick-video-... pick model candidates (for the LLM to choose)
-  --info / --info-from-link                remote object metadata + contract (full debug
-                                            payload by default trimmed, see
-                                            _strip_info_debug_payload)
-  --prefill-card <link-or-id>              build a confirmation card (single renderer, used by
-                                            the 10 fixed menu models and any remote app)
-  --run <app-id>                           the card; with --confirm-run, submit, poll and download
-
-api.py / remote.py / contract.py are the muscles behind app.py; this file mainly does
-CLI parsing + routing.
-"""
 from __future__ import annotations
 import argparse, json, sys, time
 from typing import Any
@@ -29,13 +10,6 @@ import run_report
 from common import WALLET_URL, WEBAPP_RETRY_LIMIT
 
 def _wallet_request(key: str, *, attempts: int = 3) -> dict:
-    """Wallet GET is idempotent: only transport-layer failures get bounded retries;
-    HTTP errors are returned immediately.
-
-    On the current network urllib intermittently raises "Connection reset by peer"; a
-    single blip should not make check / wallet fail outright. If retries still fail,
-    report the error as usual without masking a real outage.
-    """
     resp = {}
     for attempt in range(attempts):
         resp = api.request_json('GET', WALLET_URL, key)
@@ -55,12 +29,6 @@ def _wallet_amount(data: dict, *keys: str):
     return None
 
 def _wallet_total(data: dict):
-    """Balance aggregation: prefer charge + gift; fall back to total only when missing.
-
-    The international and mainland sites expose different fields: when gift_balance=0
-    and charge_balance>0, the old logic read gift_balance first, got 0, and misjudged
-    it as no_balance.
-    """
     charge = _wallet_amount(data, 'recharge_balance_amount', 'recharge_balance', 'charge_balance_amount', 'charge_balance')
     gift = _wallet_amount(data, 'gift_balance_amount', 'gift_balance')
     if charge is not None or gift is not None:
@@ -97,8 +65,6 @@ def _remote_info_transport_error(out: dict[str, Any]) -> bool:
     return False
 
 def ensure_remote_info_found(out: dict[str, Any], target: str) -> None:
-    # Invalid/expired keys are not "object missing". Check 401/403 first so users are not
-    # told to verify the link/ID when the real problem is authentication.
     auth = api.auth_error_from_raw(out.get('raw') if isinstance(out, dict) else None)
     if auth:
         print(json.dumps({
@@ -126,7 +92,6 @@ def _invalid_input(code: str, message: str, **extra: Any) -> None:
     sys.exit(2)
 
 def _positive_int(value: Any, flag: str, *, default: int | None=None) -> int:
-    """Validate --page / --page-size / --limit locally instead of silently clamping negatives to a default."""
     if value is None:
         if default is None:
             _invalid_input('INVALID_PARAM', f'{flag} requires a positive integer')
@@ -166,19 +131,14 @@ def cmd_check(api_key_arg: str | None):
     if not key:
         print(json.dumps({'status': 'no_key', 'message': 'No BizyAir API key configured', 'supported_inputs': {'cli': '--api-key YOUR_BIZYAIR_KEY', 'env': 'BIZYAIR_API_KEY', 'config': f'{common.config_display_path()} -> credentials.api_key'}, 'recommended': f'Save the key to {common.config_display_path()} at credentials.api_key'}, ensure_ascii=False))
         sys.exit(1)
-    # Placeholders are already filtered into no_key inside resolve_api_key; once we have a
-    # candidate key, the server response is still the source of truth.
     resp = _wallet_request(key)
     http_status = (resp or {}).get('status')
     if not api.result_is_ok(resp):
-        # Only 401/403 mean the key is invalid; everything else (network/5xx) must surface
-        # as-is and must not masquerade as invalid_key.
         if http_status in (401, 403):
             print(json.dumps({'status': 'invalid_key', 'key_prefix': key[:4] + '****', 'source': api.get_key_source(api_key_arg), 'message': 'The API key is invalid or expired; check it and configure it again', 'http_status': http_status}, ensure_ascii=False))
             sys.exit(1)
         print(json.dumps({'status': 'request_failed', 'error': 'REMOTE_REQUEST_FAILED', 'key_prefix': key[:4] + '****', 'source': api.get_key_source(api_key_arg), 'http_status': http_status, 'message': api.request_error_message(resp)}, ensure_ascii=False), file=sys.stderr)
         sys.exit(1)
-    # Success envelope: {ok: True, status: 200, data: {code: 20000, data: {wallet}}}
     inner = resp.get('data') if isinstance(resp, dict) else {}
     biz_code = inner.get('code') if isinstance(inner, dict) else None
     if biz_code != 20000:
@@ -195,7 +155,6 @@ def cmd_wallet(api_key_arg: str | None):
     api_key = api.require_api_key(api_key_arg)
     resp = _wallet_request(api_key)
     if not api.result_is_ok(resp):
-        # Never print "balance retrieved" on failure.
         print(json.dumps({
             'status': 'request_failed',
             'error': 'REMOTE_REQUEST_FAILED',
@@ -206,9 +165,6 @@ def cmd_wallet(api_key_arg: str | None):
         sys.exit(1)
     source = api.get_key_source(api_key_arg)
     data = api.extract_result_data(resp)
-    # The .cn wallet returns total / charge / gift; .ai currently returns only
-    # gift_balance. Aggregate charge + gift here so a zero gift is not misread as a
-    # zero balance.
     total_amount = _wallet_total(data)
     if isinstance(total_amount, (int, float)):
         if total_amount >= 50000:
@@ -225,8 +181,6 @@ def cmd_wallet(api_key_arg: str | None):
     gift_display = _wallet_amount(data, 'gift_balance', 'gift_balance_amount')
     total_display = total_amount if isinstance(total_amount, (int, float)) else None
 
-    # Raw API values are in credits; USD converts at 1,000 credits = $1.
-    # *_display keeps the old numeric / "—" semantics; *_text / *_usd are new display text.
     charge_credits = common.format_credits(charge_display)
     gift_credits = common.format_credits(gift_display)
     total_credits = common.format_credits(total_display)
@@ -268,7 +222,6 @@ def cmd_wallet(api_key_arg: str | None):
     }, ensure_ascii=False, indent=2))
 
 def cmd_browse(modality: str | None=None, *, api_key_arg: str | None=None, remote_source: str='community', page: int=1, page_size: int=10, base_models: str | None=None, sort: str | None=None):
-    # The list endpoint is public; an invalid key would 401, so no key is enforced here.
     api_key = api_key_arg or ''
     model_types, resolved_sort, page, page_size = _validated_remote_query(
         modality=modality, sort=sort, remote_source=remote_source, page=page, page_size=page_size,
@@ -278,7 +231,6 @@ def cmd_browse(modality: str | None=None, *, api_key_arg: str | None=None, remot
     api.finish_remote_result(resp, payload, action='browse')
 
 def cmd_search(query: str, *, api_key_arg: str | None=None, remote_source: str='community', page: int=1, page_size: int=10, modality: str | None=None, sort: str | None=None, base_models: str | None=None, compact: bool=False, limit: int=10):
-    # The list endpoint is public; an invalid key would 401, so no key is enforced here.
     api_key = api_key_arg or ''
     model_types, resolved_sort, page, page_size = _validated_remote_query(
         modality=modality, sort=sort, remote_source=remote_source, page=page, page_size=page_size,
@@ -309,13 +261,6 @@ def cmd_info(app_id: str, *, api_key_arg: str | None=None, include_workflow: boo
     print(json.dumps(out, ensure_ascii=False, indent=2))
 
 def cmd_info_from_link(target: str, *, api_key_arg: str | None=None, include_workflow: bool=True, debug: bool=False):
-    """`--info-from-link X`. Print the full info JSON for the remote object.
-    debug=False (default): drop the result.raw branch + every fields[].raw_node child
-    (fields[].field_value already holds the raw values), cutting ~60% of the bytes.
-    debug=True: keep everything for development debugging.
-    cmd_prefill_card also calls build_remote_info_output internally, but in-process rather
-    than through stdout, so it is unaffected by the strip here.
-    """
     resolved = remote.resolve_info_target(target)
     if not resolved.get('ok'):
         print(json.dumps(resolved, ensure_ascii=False, indent=2), file=sys.stderr)
@@ -336,16 +281,6 @@ def cmd_info_from_link(target: str, *, api_key_arg: str | None=None, include_wor
 
 
 def _strip_info_debug_payload(out: dict[str, Any]) -> dict[str, Any]:
-    """Return a deep-copied view of build_remote_info_output() with raw branch / raw_node trimmed.
-
-    - Drops top-level `out['raw']` (debug-only branch; ~50% of bytes).
-    - Recursively drops every `raw_node` key inside `summary` (each contract field
-      currently carries a self-duplicating raw_node copy; appears under both
-      `summary.resolved_contract.fields[]` and `summary.executable_draft.resolved_contract.fields[]`).
-
-    Caller-side cosmetic stripping only — does not mutate the original `out`,
-    so other consumers (cmd_prefill_card) keep getting the full structure.
-    """
     if not isinstance(out, dict):
         return out
 

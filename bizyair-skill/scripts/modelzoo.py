@@ -1,13 +1,3 @@
-"""modelzoo.py — BizyAir ModelZoo task module.
-
-Covers: list / detail / price / create task / poll status / call records.
-Differences from webapp (AI app):
-  - create is always asynchronous (returns request_id in < 5s), no X-Bizyair-Task-Async header needed
-  - field_name is the payload key directly (no contract mapping needed)
-  - field_options is already a dict (no JSON.parse needed)
-  - field_type=images must be passed a list[str]
-  - outputs keeps four field kinds side by side: {texts, images, videos, audios}
-"""
 from __future__ import annotations
 
 import json
@@ -29,7 +19,6 @@ import capabilities
 
 
 class ParamError(ValueError):
-    """Parameter parsing / validation failure. Callers turn it into a structured error + exit code 2."""
 
     def __init__(self, issues: list[dict[str, Any]], *, available_params: list[str] | None = None):
         self.issues = issues or []
@@ -39,7 +28,6 @@ class ParamError(ValueError):
 
 
 def _coerce_param(field_type: str, value: Any) -> Any:
-    """Coerce the parameter type according to field_type, to avoid a server-side 500."""
     if value is None:
         return value
     ft = (field_type or "").lower()
@@ -60,24 +48,20 @@ def _coerce_param(field_type: str, value: Any) -> Any:
     if ft == "images":
         if isinstance(value, list):
             return value
-        return [str(value)]  # wrap a single value into a list too
+        return [str(value)]
     return value
 
 
-# Parameter name alias map. field_name naming is not consistent across ModelZoo endpoints,
-# so this defines field_name → possible alias list. When user_params has no exact match,
-# build_task_payload tries to read the value through the aliases.
 _FIELD_ALIASES: dict[str, list[str]] = {
-    'ratio': ['aspect_ratio'],           # happyhorse/wan use ratio
-    'aspect_ratio': ['ratio'],           # and the reverse
-    'size': ['resolution', 'image_size'], # seedream uses size
-    'resolution': ['size', 'image_size'], # and the reverse
-    'image_size': ['resolution', 'size'], # some endpoints
+    'ratio': ['aspect_ratio'],
+    'aspect_ratio': ['ratio'],
+    'size': ['resolution', 'image_size'],
+    'resolution': ['size', 'image_size'],
+    'image_size': ['resolution', 'size'],
 }
 
 
 def _resolve_user_param(field_name: str, user_params: dict[str, Any]) -> tuple[Any, bool]:
-    """Read the value from user_params, allowing alias fallback. Returns (value, found)."""
     if field_name in user_params:
         return user_params[field_name], True
     for alias in _FIELD_ALIASES.get(field_name, []):
@@ -87,11 +71,6 @@ def _resolve_user_param(field_name: str, user_params: dict[str, Any]) -> tuple[A
 
 
 def parse_param_pairs(raw_params: list[str] | None) -> tuple[dict[str, str], list[dict[str, Any]]]:
-    """Parse the --param key=value list.
-
-    Returns (params, issues). A missing `=` / an empty key counts as an input error; callers turn it into exit code 2.
-    Values may contain `=` (split only on the first `=`).
-    """
     params: dict[str, str] = {}
     issues: list[dict[str, Any]] = []
     for raw in raw_params or []:
@@ -125,7 +104,6 @@ def _schema_available(detail_data: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 
 def _resolve_schema_field(key: str, schema: dict[str, dict[str, Any]]) -> tuple[str | None, list[str]]:
-    """Map the key the user passed to a schema field_name, with _FIELD_ALIASES support."""
     if key in schema:
         return key, [key]
     candidates = [
@@ -202,7 +180,6 @@ def _validate_param_value(
             seed = int(str(value).strip())
         except (TypeError, ValueError):
             return value, issue("INVALID_SEED", f"{field_label} needs an integer, got {value!r}")
-        # -1 is the ModelZoo convention for a random seed; it must pass even when field_options min is 1.
         if seed != -1:
             min_value = options.get("min")
             max_value = options.get("max")
@@ -248,13 +225,6 @@ def validate_user_params(
     require_all: bool = True,
     supplied_media_types: set[str] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Validate --param against the remote schema and normalize combo/number/boolean values.
-
-    - unknown parameters, invalid combo values, out of range, wrong type → issues (callers use exit code 2)
-    - combo is case-insensitive and returns the canonical spelling from the schema
-    - a required customtext (prompt etc.) must be supplied explicitly by the user; never fall back to the vendor example prompt
-    - require_all=False is used for the prefill card: the prompt may still be empty, but parameters already filled in wrongly still error
-    """
     schema = _schema_available(detail_data)
     if not schema:
         return dict(user_params or {}), [{
@@ -266,7 +236,6 @@ def validate_user_params(
     provided = dict(user_params or {})
     supplied_media = set(supplied_media_types or set())
 
-    # Old cards / the generic CLI may pass width+height; if the schema only knows image_size, merge them into WxH.
     if (
         "width" in provided
         and "height" in provided
@@ -320,11 +289,9 @@ def validate_user_params(
             field_type = str(param.get("field_type") or "").lower()
             if field_name in normalized:
                 continue
-            # Media fields can be supplied via --image / --audio / --video, not through --param.
             if field_type in supplied_media:
                 continue
             default_value = param.get("field_value")
-            # Required text fields must be given explicitly by the user; the remote field_value is the vendor example prompt.
             if field_type == "customtext" or default_value is None:
                 field_label = str(param.get("field_label") or field_name)
                 issues.append({
@@ -338,18 +305,11 @@ def validate_user_params(
 
 
 def _strip_default_media(value: Any, default_urls: set[str]) -> Any:
-    """Strip default example URLs that got mixed into the user's media value.
-
-    Scenario: the Agent sees field_value ["demo.jpg"] in the detail, the user also provides their own image,
-    and the Agent may wrongly assemble ["user.jpg", "demo.jpg"].
-    This function removes the URLs that belong to the defaults and keeps only the user's own.
-    If the result is empty (meaning everything the user passed was a default), return the original value unchanged.
-    """
     if isinstance(value, list):
         filtered = [u for u in value if str(u) not in default_urls]
         return filtered if filtered else value
     if isinstance(value, str) and value in default_urls:
-        return value  # single value and it is the default → do not strip (otherwise the field would be empty)
+        return value
     return value
 
 
@@ -364,11 +324,9 @@ def list_endpoints(
     page_size: int = 20,
     show_deprecated: bool = False,
 ) -> dict[str, Any]:
-    """Search the modelzoo endpoint list."""
 
     url = f"{MODELZOO_LIST_URL}?current={page}&page_size={page_size}"
     if keyword:
-        # Must be URL encoded, otherwise a non-ASCII keyword is rejected by the server (urllib.error or 0 results).
         url += f"&keyword={urllib.parse.quote(keyword)}"
     if sort:
         url += f"&sort={sort}"
@@ -381,19 +339,16 @@ def list_endpoints(
 
 
 def get_detail(api_key: str, endpoint: str) -> dict[str, Any]:
-    """Fetch endpoint detail (input_params + outputs_example)."""
 
     return api.safe_request_json("GET", MODELZOO_DETAIL_URL.format(endpoint=endpoint), api_key)
 
 
 def get_price(api_key: str, endpoint: str) -> dict[str, Any]:
-    """Fetch the endpoint price table. Prefer showing simple_price_text."""
 
     return api.safe_request_json("GET", MODELZOO_PRICE_URL.format(endpoint=endpoint), api_key)
 
 
 def get_indicative_price(api_key: str, endpoint: str, payload: dict[str, Any]) -> str | None:
-    """BizyAir's own price estimate in credits for this exact payload, or None."""
 
     resp = api.safe_request_json("POST", MODELZOO_INDICATIVE_PRICE_URL.format(endpoint=endpoint), api_key, payload=payload)
     if not api.result_is_ok(resp):
@@ -408,23 +363,11 @@ def build_task_payload(
     *,
     media_overrides: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
-    """Build the create payload from the detail's input_params + user parameters.
-
-    Rules (highest priority first):
-    1. media_overrides: matched by field_type (images/audios/videos),
-       replaces the default value as a whole, never merged with it. Used for files uploaded via --image/--audio/--video.
-    2. user_params: parameters the user passed explicitly via --param key=value
-    3. the input_params field_value (default): fallback default value
-    - type coercion is done per field_type
-
-    media_overrides format: {"images": ["url1", ...], "audios": ["url1"], ...}
-    """
     input_params = detail_data.get("input_params") or []
     payload: dict[str, Any] = {}
     overrides = media_overrides or {}
     consumed_media_types: set[str] = set()
 
-    # Collect the default URLs of all media fields, for fallback filtering
     _default_media_urls: set[str] = set()
     for param in input_params:
         ft = (param.get("field_type") or "").lower()
@@ -444,21 +387,17 @@ def build_task_payload(
         if not field_name:
             continue
 
-        # media_overrides has the highest priority: match field_type and replace the default value as a whole
         if ft in overrides and ft not in consumed_media_types:
             payload[field_name] = _coerce_param(field_type, overrides[ft])
             consumed_media_types.add(ft)
             continue
 
-        # Parameters the user passed explicitly via --param (with alias fallback)
         user_value, user_found = _resolve_user_param(field_name, user_params)
         raw_value = user_value if user_found else default_value
 
-        # Fallback: if the user explicitly passed a media value, strip any default example URLs mixed in
         if ft in ("images", "audios", "videos") and user_found and _default_media_urls:
             raw_value = _strip_default_media(raw_value, _default_media_urls)
 
-        # Skip None values that are not required
         if raw_value is None and not param.get("required"):
             continue
 
@@ -468,7 +407,6 @@ def build_task_payload(
 
 
 def create_task(api_key: str, endpoint: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """Create a modelzoo task. Always asynchronous, request_id returned in < 5s."""
 
     return api.safe_request_json(
         "POST",
@@ -479,7 +417,6 @@ def create_task(api_key: str, endpoint: str, payload: dict[str, Any]) -> dict[st
 
 
 def query_task(api_key: str, request_id: str) -> dict[str, Any]:
-    """Query modelzoo task status."""
 
     return api.safe_request_json(
         "GET",
@@ -489,7 +426,6 @@ def query_task(api_key: str, request_id: str) -> dict[str, Any]:
 
 
 def poll_until_done(api_key: str, request_id: str) -> dict[str, Any]:
-    """Poll until the task finishes or fails. Returns the final data."""
 
     start = time.time()
     last_status = None
@@ -533,7 +469,6 @@ def _output_extension(url: str) -> str | None:
 
 
 def flatten_outputs(outputs: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """Flatten ModelZoo's {texts,images,videos,audios} into download items."""
     flattened: list[dict[str, Any]] = []
     for media_type in ("images", "videos", "audios"):
         for url in ((outputs or {}).get(media_type) or []):
@@ -555,13 +490,6 @@ def save_task_outputs(
     prompt: str | None = None,
     params: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Write task outputs to disk and write run.json.
-
-    output_path semantics:
-      - with a suffix (e.g. out.png): treated as the base name of a single file; multiple outputs get -01/-02 suffixes
-      - without a suffix: treated as a directory, files are named result.png / result-01.png ...
-      - omitted: goes to paths.resolve_output_root()/<time>-<slug>/
-    """
     from paths import resolve_output_root
 
     raw_output = str(output_path).strip() if output_path else ""
@@ -638,20 +566,7 @@ def save_task_outputs(
     return manifest
 
 
-# ---- ModelZoo endpoint candidate search (menu option 6 / v6 entry) ----
-
-# Modality inference: read the category field the server returns directly; authoritative + simple.
-# The old version scanned keywords across display_name + endpoint + description in one blob, treated brand names (wan/hunyuan)
-# as video signals, and wrongly killed the image edition of Wan. The category field values are "Text to Image" / "Text to Video" /
-# "FLF to Video" / "Image to Image" / "Vision" etc.; containing the video/image substring is enough to split them.
-
-
 def infer_modality_hint(item: dict[str, Any]) -> tuple[str, str]:
-    """Decide the modality from the ModelZoo server category field. Returns (hint, reason).
-
-    hint: 'image' / 'video' / 'unknown' (Vision / LLM / TTS and other non image/video types fall to unknown)
-    reason: a short explanation for the LLM / debug output
-    """
     category = item.get("category") or ""
     cat_low = category.lower()
     if "video" in cat_low:
@@ -662,14 +577,6 @@ def infer_modality_hint(item: dict[str, Any]) -> tuple[str, str]:
 
 
 def summarize_modelzoo_candidate(item: dict[str, Any]) -> dict[str, Any]:
-    """Pick the few fields shown to the user, so the whole raw item is not passed through.
-
-    cover_image priority:
-      1. outputs_example.images[0] / videos[0] (a real example image from the detail API; the picker must inject it into the raw item's _cover_image_url field beforehand)
-      2. icon_url (already available at the list stage; it is the model logo, not a real example)
-      3. None
-    The cover_image_source field tells the caller whether this is a real example or a logo.
-    """
     endpoint = item.get("endpoint")
     hint, reason = infer_modality_hint(item)
 
@@ -701,7 +608,6 @@ def _modelzoo_number_badge(index: int) -> str:
 
 
 def _modality_label(hint: str) -> str:
-    """Label appended to the title when rendering reply_markdown. unknown gets no label."""
     if hint == "image":
         return " [image]"
     if hint == "video":
@@ -710,7 +616,6 @@ def _modality_label(hint: str) -> str:
 
 
 def discovery_followup_query(query: str, capability: dict[str, Any] | None = None) -> str:
-    """Short query for the follow-up pick-image/search-workflows, so a whole question is not used as a keyword."""
     q = str(query or '').strip()
     if not capability:
         return q
@@ -723,7 +628,6 @@ def discovery_followup_query(query: str, capability: dict[str, Any] | None = Non
 
 
 def _discovery_followup_markdown(query: str) -> str:
-    """When a question-style request only searched ModelZoo, give the user a cross-source next step."""
     return (
         "\n\n---\n\n"
         "🔎 **You are asking \"which services are available\"**: the results above only cover **ModelZoo**.\n\n"
@@ -738,11 +642,6 @@ def _discovery_followup_markdown(query: str) -> str:
 
 
 def build_modelzoo_reply_markdown(candidates: list[dict[str, Any]], *, modality: str, query: str = "", capability: dict[str, Any] | None = None, discovery_mode: bool = False, discovery_query: str | None = None) -> str:
-    """Build the reply_markdown shown to the user.
-
-    v1.12.5: when a capability is recognized, mark dedicated/general matches explicitly and tell the agent not to switch to AI apps automatically.
-    v1.12.7: a question-style request only searches ModelZoo, and appends "want me to check AI apps / Workflows".
-    """
     cap_label = str((capability or {}).get('label') or '').strip()
     if not candidates:
         hint = ''
@@ -827,13 +726,6 @@ def build_modelzoo_reply_markdown(candidates: list[dict[str, Any]], *, modality:
 
 
 def _fetch_outputs_example_url(api_key: str, endpoint: str) -> tuple[str | None, str]:
-    """Hit detail once for a single endpoint and take the first example image/video URL from outputs_example.
-
-    Returns (url, source). source is one of:
-      - 'outputs_example': a real example image was obtained
-      - 'none': nothing obtained (detail failed / outputs_example empty / the endpoint is an LLM/TTS type with no image)
-    A single failure falls back silently, raises nothing, and does not affect other candidates.
-    """
     if not endpoint:
         return None, "none"
     try:
@@ -865,14 +757,6 @@ def pick_endpoint_candidates(
     limit: int = 10,
     page_size: int = 50,
 ) -> dict[str, Any]:
-    """Search ModelZoo endpoints: capability mapping -> term expansion -> dedicated first.
-
-    v1.12.5 design:
-    - colloquial input is first mapped to a capability in capabilities.json (e.g. background_removal)
-    - expand with capability words (instead of throwing "remove the background" at the literal keyword)
-    - dedicated endpoints come first; when there is no dedicated endpoint, keep the general-editing fallback
-    - return fallback_policy=do_not_search_apps, explicitly forbidding an automatic switch to AI apps
-    """
     keyword = (query or "").strip()
     target = (modality or "image").lower()
     discovery_mode = is_discovery_query(keyword)
@@ -885,14 +769,12 @@ def pick_endpoint_candidates(
     def _has_han(text: str) -> bool:
         return any('\u4e00' <= ch <= '\u9fff' for ch in str(text or ''))
 
-    # Keep the full expansion for the API calls, but never print Chinese search terms.
     display_expanded = [term for term in expanded if not _has_han(term)]
     if not display_expanded:
         display_expanded = [cap_label or keyword]
 
     preferred = capabilities.preferred_endpoints(capability)
     dedicated = capabilities.dedicated_endpoints(capability)
-    # When the user names a model (qwen/flux/...), keep the original query so capability words do not push the explicit model out.
     model_hints = ('qwen', 'flux', 'seedream', 'wan', 'kling', 'pixverse', 'vidu', 'minimax', 'hunyuan', 'nano banana', 'ideogram')
     model_hint = next((token for token in model_hints if token in keyword.lower()), None)
     if model_hint and keyword and keyword not in expanded:
@@ -901,7 +783,6 @@ def pick_endpoint_candidates(
     def fetch(term: str) -> dict[str, Any]:
         return list_endpoints(api_key, keyword=term, page=1, page_size=page_size, sort="Auto")
 
-    # Fetch at most 3 capability words in parallel; only successful results are merged, and the request only counts as failed if all fail.
     if not expanded:
         expanded = [keyword] if keyword else []
     results: list[dict[str, Any]] = []
@@ -929,7 +810,6 @@ def pick_endpoint_candidates(
             "reply_markdown": "",
         }
 
-    # Merge and dedupe; keep the original raw item (cover_image is injected later).
     seen: set[str] = set()
     raw_unique: list[dict[str, Any]] = []
     def merge_results(items: list[dict[str, Any]]) -> None:
@@ -943,8 +823,6 @@ def pick_endpoint_candidates(
         data = (result.get("data") or {}).get("data") or result.get("data") or {}
         merge_results(data.get("list") or [])
 
-    # Only when no dedicated endpoint hit do we search the fallback capability (bg -> image_edit),
-    # so "there is no dedicated model" still has a general-editing fallback instead of switching to apps empty-handed.
     fallback_used = False
     if cap_name and dedicated and not any(str(it.get("endpoint") or "").strip() in dedicated for it in raw_unique):
         fallback_cap = capabilities.get_capability((capability or {}).get("fallback_capability"))
@@ -961,7 +839,6 @@ def pick_endpoint_candidates(
                     merge_results(data.get("list") or [])
                 fallback_used = True
 
-    # Dedicated/preferred capability -> modality match -> everything else. This way "remove" does not push watermark first.
     def sort_key(it: dict[str, Any]) -> tuple[int, int]:
         endpoint = str(it.get("endpoint") or "").strip()
         if endpoint in dedicated:
@@ -981,7 +858,6 @@ def pick_endpoint_candidates(
     raw_unique.sort(key=sort_key)
     top_n = raw_unique[:limit]
 
-    # Hit detail in parallel for the outputs_example example image (only for the final top N)
     if top_n:
         with ThreadPoolExecutor(max_workers=min(10, len(top_n))) as pool:
             cover_results = list(pool.map(

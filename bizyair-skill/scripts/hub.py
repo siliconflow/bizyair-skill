@@ -1,23 +1,4 @@
 #!/usr/bin/env python3
-"""hub.py — model hub capabilities, new in v1.9.
-
-The model hub and ModelZoo are two different things; do not mix them up:
-  - **Model hub (bizy_models)**: downloadable/loadable model assets with versions
-    (LoRA / VAE / UNet / Workflow, etc.), each with an author, cover and file size,
-    published by community users.
-  - **ModelZoo**: per-call low-level endpoints (image/video/audio tasks), billed via modelzoo-run.
-
-This module covers model hub browsing, search, detail and your own published models.
-Write operations (publish/edit/delete a model) are out of scope for this version.
-
-Endpoints (all on meta.bizyair.ai):
-  GET /v1/bizy_models/community         community model list (public; supports keyword / model_types / base_models)
-  GET /v1/bizy_models/official          official model list
-  GET /v1/bizy_models/{id}/detail       model detail (including all versions)
-  GET /v1/userspace/{user_id}/bizy_models  models published by a user (your own published models go here)
-
-Verified: list sort accepts `Most Used` / `Recently` / `Auto`; any other value returns 400.
-"""
 from __future__ import annotations
 
 import json
@@ -34,9 +15,6 @@ COMMUNITY_URL = MODELS_URL + '/community'
 OFFICIAL_URL = MODELS_URL + '/official'
 DETAIL_URL = MODELS_URL + '/{model_id}/detail'
 USER_MODELS_URL = META_BASE + '/v1/userspace/{user_id}/bizy_models'
-# Verified: /community/models/{id} returns 404; the public model page is
-# /community/models/publicity/{id} and your own published model is /community/models/my/{id}.
-# The international site must not use the /zh prefix.
 MODEL_PAGE_URL = 'https://www.bizyair.ai/community/models/publicity/{id}'
 MY_MODEL_PAGE_URL = 'https://www.bizyair.ai/community/models/my/{id}'
 APP_PAGE_URL = 'https://www.bizyair.ai/community/app/{id}'
@@ -44,8 +22,6 @@ APP_PAGE_URL = 'https://www.bizyair.ai/community/app/{id}'
 SUPPORTED_SORTS = {'Most Used', 'Recently', 'Auto'}
 DEFAULT_SORT = 'Most Used'
 
-# Types that can appear in the model hub (display and hints only, no hard validation --
-# the server is the source of truth).
 KNOWN_TYPES = [
     'Checkpoint', 'LoRA', 'VAE', 'UNet', 'CLIP', 'CLIP Vision', 'ControlNet',
     'Upscaler', 'Embedding', 'Workflow', 'Application', 'Other',
@@ -53,10 +29,6 @@ KNOWN_TYPES = [
 
 MAX_MARKDOWN_IMAGES = 6
 
-
-# ---------------------------------------------------------------------------
-# Requests
-# ---------------------------------------------------------------------------
 
 def resolve_sort(value: str | None, *, source: str='community') -> str:
     raw = str(value or '').strip()
@@ -69,18 +41,14 @@ def resolve_sort(value: str | None, *, source: str='community') -> str:
 
 
 def normalize_split(value: Any) -> list[str]:
-    """Normalize "LoRA,VAE" / ["LoRA","VAE"] into a list."""
     if isinstance(value, (list, tuple)):
         parts = [str(v) for v in value]
     else:
-        parts = str(value or '').replace('，', ',').split(',')  # internal input alias; never displayed
+        parts = str(value or '').replace('，', ',').split(',')
     return [p.strip() for p in parts if p.strip()]
 
 
 def list_models(keyword: str | None=None, *, source: str='community', model_types: Any=None, base_models: Any=None, sort: str | None=None, page: int=1, page_size: int=20) -> dict[str, Any]:
-    """Listing uses public requests: the model list itself needs no auth, and an invalid key may cause a 401."""
-    # `/v1/bizy_models/community?mode=official` is ignored by the server and still returns
-    # all community models; filtering to official must use `/v1/bizy_models/official`.
     url = OFFICIAL_URL if common.normalized_text(source) == 'official' else COMMUNITY_URL
     params: list[tuple[str, Any]] = [
         ('current', max(1, int(page))),
@@ -113,10 +81,6 @@ def my_models(api_key: str, user_id: str, *, keyword: str | None=None, sort: str
     return api.safe_request_json('GET', USER_MODELS_URL.format(user_id=user_id), api_key, params=params)
 
 
-# ---------------------------------------------------------------------------
-# Shaping
-# ---------------------------------------------------------------------------
-
 def summarize_version(version: dict[str, Any]) -> dict[str, Any]:
     return {
         'version_id': version.get('id'),
@@ -135,13 +99,6 @@ def summarize_version(version: dict[str, Any]) -> dict[str, Any]:
 
 
 def page_url_for(item: dict[str, Any], *, page_variant: str='publicity') -> str | None:
-    """Return the page that actually opens, keyed by type.
-
-    Verified (v1.9.1):
-      Application -> /community/app/{id} (/community/models/* only renders the generic Model Details)
-      Workflow    -> /community/models/publicity/{id} (the title correctly says Workflow)
-      Other models -> /community/models/publicity/{id}; your own published ones use /community/models/my/{id}
-    """
     model_id = item.get('id')
     if model_id is None:
         return None
@@ -149,7 +106,6 @@ def page_url_for(item: dict[str, Any], *, page_variant: str='publicity') -> str 
     if kind == 'Application':
         versions = item.get('versions') or []
         version_id = versions[0].get('id') if versions and isinstance(versions[0], dict) else None
-        # App pages require the version ID; an asset ID can be empty or point at another app.
         return APP_PAGE_URL.format(id=version_id) if version_id is not None else None
     if kind == 'Workflow':
         return MODEL_PAGE_URL.format(id=model_id)
@@ -201,10 +157,6 @@ def _fmt_size(size: Any) -> str:
         value /= 1024
     return ''
 
-
-# ---------------------------------------------------------------------------
-# markdown
-# ---------------------------------------------------------------------------
 
 def build_list_markdown(payload: dict[str, Any]) -> str:
     head = f"**Model hub{' (official)' if payload.get('source') == 'official' else ''}**"
@@ -281,10 +233,6 @@ def build_detail_markdown(payload: dict[str, Any]) -> str:
         lines.extend(['', f"![{model.get('id')}]({model['cover_url']})"])
     return '\n'.join(lines) + '\n'
 
-
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
 
 def _take_value(rest: list[str], index: int, flag: str) -> str:
     if index + 1 >= len(rest):
@@ -413,7 +361,6 @@ def cmd_model_detail(rest: list[str]) -> None:
 
 
 def cmd_model_types(rest: list[str]) -> None:
-    """Sample the types present in community models to give users usable --type values."""
     options = _parse_list_args(rest)
     result = list_models(None, source=options['source'], sort='Most Used', page=1, page_size=100)
     page = extract_page(result)

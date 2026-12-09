@@ -1,12 +1,3 @@
-"""tasks.py — single task lookup and local file upload (v1.11).
-
-These three commands cover "resume-style checks after or outside run":
-  status  <request_id>   check task status once (no polling, no billing)
-  outputs <request_id>   fetch outputs; optionally download them locally
-  upload  <file>         local file -> OSS URL (for assembling your own payload)
-
-Read-only/idempotent, no confirmation gate, and no task is created.
-"""
 from __future__ import annotations
 
 import json
@@ -37,7 +28,6 @@ def _option(rest: list[str], flag: str) -> str | None:
 
 
 def _positionals(rest: list[str], *, value_flags: set[str]) -> list[str]:
-    """Return positional arguments while skipping option values such as --reply-format markdown."""
     positionals: list[str] = []
     index = 0
     while index < len(rest):

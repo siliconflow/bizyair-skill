@@ -1,27 +1,3 @@
-"""dispatch.py — 10 fixed models (5 image + 5 video) + ModelZoo search + AI app search + batch entry.
-
-Main flow (main() runs top to bottom):
-  --image-menu / --video-menu        print the local menu copy
-  --clear-runtime-state              clear resume cache
-  --batch-watchdog-file <file>       start as a batch watchdog child process (hidden entry)
-  --batch-worker-file <file>         start as a batch worker child process (spawned by batch.py)
-  --batch-json + --batch-prefill/run batch entry; delegates to batch.handle_batch_*
-  --check / --wallet / --browse / --search / --info  shell out to app.py
-  --param-help / --prefill-card      render a confirmation card (ROUTE_TABLE models use ModelZoo)
-  --model X (default)                resolve -> fixed models run directly through ModelZoo
-
-All 10 fixed models (ROUTE_TABLE) run through the standard ModelZoo API; they no longer shell out to app.py.
-Non-fixed models (AI app links / IDs) still use app.py's webapp path.
-ModelZoo search routes go through pick-modelzoo-*; AI app search routes (remote-search-flow / -video) go through
-pick-image / pick-video, and the server filters by Application + Workflow.
-
-[⚠️ args.scene handling order]
-args.scene is parsed at L155-156 (scene -> model). Does this belong before or after the batch path?
-Current design:
-  - single-task path parses at L155
-  - batch path goes through batch.build_task_args, which falls back to base_args.scene (fixed once)
-Previously the batch path did not read base_args.scene, so `--scene 5 --batch-prefill` quietly fell back to the default.
-"""
 from __future__ import annotations
 import argparse, json, sys
 from pathlib import Path
@@ -35,9 +11,6 @@ from dispatch_common import (
 )
 
 def _append_user_args(cmd: list[str], args, *, skip_prompt: bool = False) -> None:
-    """Turn every user argument (image/audio/video/aspect_ratio/...) into an ['--flag', value] fragment.
-    Used by both the prefill and run shell paths so the mapping is written once.
-    """
     if not skip_prompt and getattr(args, 'prompt', None):
         cmd += ['--prompt', args.prompt]
     for image in args.image or []:
@@ -87,7 +60,6 @@ def _emit_param_error(exc, *, extra: dict | None = None) -> None:
 
 
 def _collect_modelzoo_params(slug: str, args) -> dict[str, str]:
-    """Collect explicit user parameters (standard flags + --param) without injecting defaults."""
     return card.collect_modelzoo_params(slug, args)
 
 
@@ -109,11 +81,6 @@ def _batch_input_error(code: str, message: str) -> None:
     sys.exit(2)
 
 def resolve_batch_json_input(batch_json: str | None, batch_json_file: str | None) -> str | None:
-    """Resolve --batch-json-file or --batch-json @path into the inline JSON string.
-
-    Long batch payloads are awkward and error-prone inline in a shell, so the file form is
-    the recommended path for real batches. Exactly one of the two inputs may be supplied.
-    """
     inline = batch_json if batch_json is not None else None
     if inline and batch_json_file:
         _batch_input_error('INVALID_BATCH_INPUT', 'Use either --batch-json or --batch-json-file, not both.')
@@ -132,7 +99,6 @@ def resolve_batch_json_input(batch_json: str | None, batch_json_file: str | None
     return text
 
 def _modelzoo_execute(slug: str, args, *, endpoint: str | None=None, display_name: str | None=None) -> None:
-    """Run a ModelZoo task (fixed route or arbitrary endpoint) through the shared pipeline."""
     import modelzoo
     import api as _api
     import run_report
@@ -245,7 +211,6 @@ def _modelzoo_execute(slug: str, args, *, endpoint: str | None=None, display_nam
 
 
 def _modelzoo_prefill(slug: str, args, *, endpoint: str | None=None, display_name: str | None=None) -> None:
-    """Render a confirmation card from ModelZoo detail input_params (fixed route or endpoint)."""
     import modelzoo
     import api as _api
     import run_report
@@ -382,7 +347,6 @@ def main():
             batch.handle_batch_prefill(args)
             return
         if not args.confirm_run:
-            # Match the modelzoo-run confirmation gate: without --confirm-run, print the card and do not submit.
             batch.handle_batch_prefill(args)
             sys.stdout.flush()
             print(json.dumps({'error': 'CONFIRM_REQUIRED', 'message': 'Nothing was submitted. After reviewing the parameter card above, rerun the same command with --confirm-run at the end.'}, ensure_ascii=False), file=sys.stderr)
@@ -421,7 +385,6 @@ def main():
         target = SCENE_NUMBER_MAP.get(info_target, info_target)
         target = MODEL_MAP.get(target, MODEL_MAP.get(str(target).lower(), target))
         if target in ROUTE_TABLE:
-            # Fixed model: print ModelZoo detail directly instead of shelling out to app.py --info
             import modelzoo
             import api as _api
             endpoint = ROUTE_TABLE[target]['endpoint']
@@ -429,7 +392,6 @@ def main():
             _api.require_ok(detail, 'modelzoo info')
             print(json.dumps(detail, ensure_ascii=False, indent=2))
             return
-        # Non-fixed model: shell out to app.py --info
         dispatch_common.run_subprocess(base_cmd + ['--info', target])
         return
     model = args.model
@@ -438,10 +400,8 @@ def main():
     if args.param_help or args.prefill_card:
         target = dispatch_common.resolve_model(args.task, model)
         if target in ROUTE_TABLE:
-            # Fixed model: render the confirmation card from ModelZoo
             _modelzoo_prefill(target, args)
         elif dispatch_common.is_modelzoo_endpoint(target):
-            # Arbitrary ModelZoo endpoint
             _modelzoo_prefill(target, args, endpoint=target, display_name=target)
         else:
             prefill_cmd = list(base_cmd) + ['--prefill-card', target]
@@ -496,7 +456,6 @@ def main():
     dispatch_common.ensure_api_key_ready(args.api_key)
 
     if app_id in ROUTE_TABLE or is_endpoint:
-        # Fixed model or arbitrary ModelZoo endpoint: execute directly through ModelZoo.
         prompt_bundle = card.build_prompt_bundle_for_model(app_id, args)
         execution_prompt = prompt_bundle.get('execution_prompt', '') or (args.prompt or '')
         state_entry = dispatch_common.build_runtime_state_entry(str(app_id), args, execution_prompt)
@@ -504,13 +463,11 @@ def main():
             _modelzoo_execute(app_id, args, endpoint=app_id, display_name=app_id)
         else:
             _modelzoo_execute(app_id, args)
-        # Persist runtime state after success
         state = dispatch_common.load_runtime_state()
         state.setdefault('last_run', {})[str(app_id)] = state_entry
         dispatch_common.save_runtime_state(state)
         return
 
-    # Non-fixed model: legacy webapp path (user-provided AI app link / ID)
     cmd = list(base_cmd) + ['--run', app_id, '--confirm-run']
     prompt_bundle = card.build_prompt_bundle_for_model(app_id, args)
     execution_prompt = prompt_bundle.get('execution_prompt', '') or (args.prompt or '')
@@ -523,7 +480,6 @@ def main():
         state = dispatch_common.load_runtime_state()
         state.setdefault('last_run', {})[str(app_id)] = state_entry
         dispatch_common.save_runtime_state(state)
-        # Announce "submitted" only when the child process reports a successful webapp submit.
         print(dispatch_common.build_run_dispatch_message(app_id))
 
     dispatch_common.run_subprocess(cmd, success_callback=on_success)

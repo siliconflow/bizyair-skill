@@ -1,21 +1,4 @@
 #!/usr/bin/env python3
-"""gallery.py — Work gallery (Gallery / creations) capabilities, new in v1.8.2.
-
-Covers four things:
-  1. Gallery browse    list_works()            POST /v1/creations/community
-  2. Work search       list_works(keyword=..)  same endpoint, keyword does literal matching
-  3. Like              like_work()             PUT  /v1/creations/{id}/like (additive, no unlike endpoint)
-  4. Favorite          fork_work()/unfork_work() POST/DELETE /v1/creations/{id}/fork
-
-Publishing generated outputs to the gallery is not available in this skill;
-`gallery-publish` and `--publish` now return an explicit GALLERY_PUBLISH_REMOVED error and never write.
-
-Design constraints (aligned with existing skill conventions):
-  - Read operations run directly; like/favorite cost nothing and are reversible, so run directly when the
-    user explicitly asks and report the new state.
-  - Every output provides both a structured payload and reply_markdown, selected by --reply-format.
-  - All endpoints live on meta.bizyair.ai and use the same API Key as generation tasks.
-"""
 from __future__ import annotations
 
 import concurrent.futures
@@ -36,12 +19,10 @@ CREATIONS_URL = META_BASE + '/v1/creations'
 COMMUNITY_URL = CREATIONS_URL + '/community'
 MY_URL = CREATIONS_URL + '/my'
 MY_FORK_URL = CREATIONS_URL + '/my_fork'
-# The international site does not want a /zh prefix; /creation/{id} returns 200 in practice.
 CREATION_PAGE_URL = 'https://www.bizyair.ai/creation/{id}'
 USER_INFO_URL = META_BASE + '/v1/user/info'
 USER_OUTPUTS_URL = META_BASE + '/v1/userspace/{user_id}/task/outputs'
 
-# The gallery list only accepts these two sort values; anything else makes the server return 400 invalid parameter: Sort.
 SORT_ALIASES = {
     'recent': 'Recently',
     'recently': 'Recently',
@@ -51,7 +32,6 @@ SORT_ALIASES = {
     'recommended': 'Recommend',
 }
 DEFAULT_SORT = 'Recently'
-# In practice the gallery accepts only these two sort enums; other values get a uniform 400 invalid parameter: Sort from the server.
 SUPPORTED_SORTS = {'Recently', 'Recommend'}
 
 IMAGE_EXTS = {'.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'}
@@ -60,17 +40,11 @@ VIDEO_EXTS = {'.mp4', '.webm', '.mov', '.m4v'}
 MAX_MARKDOWN_IMAGES = 12
 
 
-# ---------------------------------------------------------------------------
-# Base requests
-# ---------------------------------------------------------------------------
-
 def request(method: str, url: str, api_key: str, *, payload: dict[str, Any] | None=None, params: dict[str, Any] | None=None) -> dict[str, Any]:
-    """Go through api.safe_request_json uniformly and return the {ok, status, data|error} envelope."""
     return api.safe_request_json(method, url, api_key, payload=payload, params=params)
 
 
 def resolve_sort(value: str | None) -> str:
-    """Normalize the sort word from the user/LLM into the server enum; unknown values pass through for the server to reject."""
     raw = str(value or '').strip()
     if not raw:
         return DEFAULT_SORT
@@ -91,12 +65,7 @@ def normalize_page_size(value: Any, default: int=20, maximum: int=50) -> int:
         return default
 
 
-# ---------------------------------------------------------------------------
-# Data shaping
-# ---------------------------------------------------------------------------
-
 def pick_object(item: dict[str, Any]) -> dict[str, Any]:
-    """Take a work's first display object (images first), normalized to url/ext/width/height/size."""
     objects = item.get('objects') or []
     if not isinstance(objects, list):
         return {}
@@ -144,11 +113,6 @@ def counter_of(item: dict[str, Any]) -> dict[str, Any]:
 
 
 def summarize_work(item: dict[str, Any], *, owner_fallback: str | None=None) -> dict[str, Any]:
-    """Compress one work from the gallery list/detail into a stable structure, shared by JSON output and markdown rendering.
-
-    owner_fallback is used for "my published / my favorites" — those two endpoints do not return an
-    owner field, so without it the author would show as "anonymous".
-    """
     obj = pick_object(item)
     work_id = item.get('id')
     owner = owner_of(item)
@@ -178,13 +142,6 @@ def summarize_work(item: dict[str, Any], *, owner_fallback: str | None=None) -> 
 
 
 def extract_related_resources(item: dict[str, Any]) -> dict[str, Any]:
-    """Take `resources_used` (Related Resources) from work detail.
-
-    Observed structure (v1.10.1):
-      resources_used.webapp = {id, name, cover_url, usable, base_model, type, version, bizy_model_version_id}
-      resources_used.models = [{id, name, cover_url, usable, base_model, type, ...}]
-    The list endpoint does not return this field; only /v1/creations/{id}/detail has it.
-    """
     raw = item.get('resources_used')
     if not isinstance(raw, dict):
         return {'webapp': None, 'models': []}
@@ -210,7 +167,6 @@ def extract_related_resources(item: dict[str, Any]) -> dict[str, Any]:
 
 
 def resource_labels(resources: dict[str, Any] | None) -> list[str]:
-    """Compress resources into readable labels, e.g. ['PLAYGROUND · Qwen-Image 2.1'] / ['LoRA · my-lora']."""
     if not isinstance(resources, dict):
         return []
     labels: list[str] = []
@@ -246,11 +202,6 @@ def _is_numeric_id(value: str) -> bool:
 
 
 def _match_one_text(candidate: str, query: str) -> bool:
-    """Exact model-name match (ignoring case, spaces and hyphens); no substring/word-subset matching.
-
-    The old substring match made "Qwen Image 2.1" hit "Qwen Image 2.1 Turbo ...";
-    prefer numeric IDs for model search; names must match exactly.
-    """
     norm_candidate = _norm_model_text(candidate)
     norm_query = _norm_model_text(query)
     return bool(norm_candidate) and norm_candidate == norm_query
@@ -266,11 +217,6 @@ def _resource_ids(resource: dict[str, Any]) -> set[str]:
 
 
 def match_resource(resources: dict[str, Any] | None, query: str) -> str | None:
-    """Find a matching model in Related Resources and return its display label; None when nothing matches.
-
-    - query is numeric: exact match on id / bizy_model_version_id / ref_bizy_model_id / ref_bizy_model_version_id;
-    - query is a name: only a normalized exact name counts as a match (no substring, no base_model/type matching).
-    """
     if not isinstance(resources, dict) or not str(query or '').strip():
         return None
     query = str(query).strip()
@@ -289,13 +235,7 @@ def match_resource(resources: dict[str, Any] | None, query: str) -> str | None:
     return None
 
 
-
 def list_works(api_key: str, *, keyword: str | None=None, sort: str | None=None, page: int=1, page_size: int=20, mine: bool=False, favorites: bool=False) -> dict[str, Any]:
-    """Gallery list / search / my published / my favorites.
-
-    Gallery and search share one endpoint (POST + keyword); "my published" and "my favorites" use GET
-    paginated endpoints.
-    """
     keyword = str(keyword or '').strip()
     resolved_sort = resolve_sort(sort)
     page = normalize_page(page)
@@ -318,19 +258,9 @@ APP_WORKS_URL = CREATIONS_URL + '/bizy_model_version/{version_id}'
 
 
 def resolve_app_version(api_key: str, target: str | int) -> dict[str, Any]:
-    """Normalize an app link / model ID / version ID into a bizy_model_version_id.
-
-    Observed field hierarchy (v1.12):
-      bizy_models.id                     = app/model asset ID (not accepted by web page /community/app/)
-      bizy_models.versions[].id          = bizy_model_version_id (app page / community/app/{version_id})
-      resources_used.webapp.id           = app asset ID
-      resources_used.webapp.bizy_model_version_id = version ID (required when querying works by app)
-      resources_used.webapp.ref_bizy_model_id     = another app ID referenced by a Workflow, not its own ID
-    """
     target_id = api.extract_remote_target_id(str(target or ''))
     if target_id is None:
         return {'ok': False, 'error': 'INVALID_TARGET', 'message': f'Cannot recognize this app input: {target}'}
-    # 1) The input itself may already be a version ID
     webapp = api.fetch_remote_webapp_detail(api_key, target_id)
     data = api.extract_result_data(webapp) or {}
     if api.result_is_ok(webapp) and data.get('id'):
@@ -339,7 +269,6 @@ def resolve_app_version(api_key: str, target: str | int) -> dict[str, Any]:
             'bizy_model_version_id': str(data['id']), 'name': data.get('name'),
             'ref_bizy_model_id': data.get('ref_bizy_model_id'), 'resolved_from': 'webapp-detail',
         }
-    # 2) The input is an app asset ID: recover versions[0].id from the community/official list
     model = api.find_remote_model_by_id(api_key, target_id, remote_source='community')
     if model is None:
         model = api.find_remote_model_by_id(api_key, target_id, remote_source='official')
@@ -356,7 +285,6 @@ def resolve_app_version(api_key: str, target: str | int) -> dict[str, Any]:
             'ref_bizy_model_id': data2.get('ref_bizy_model_id'),
             'resolved_from': 'model-list',
         }
-    # 3) Not an app, but possibly a model version ID directly; let the endpoint decide
     return {
         'ok': True, 'input': str(target), 'input_id': str(target_id),
         'bizy_model_version_id': str(target_id), 'name': None,
@@ -392,12 +320,6 @@ RESOURCE_CACHE_MAX_ENTRIES = 3000
 
 
 def _resource_cache_candidates() -> list[Path]:
-    """Candidate cache file paths (by priority).
-
-    In sandboxes / permission-limited setups the user state directory may not be writable, so
-    `.bizyair-cache/` in the current workspace comes first, and ~/Library/Application Support/bizyair
-    is the fallback.
-    """
     candidates: list[Path] = []
     env_dir = os.environ.get('BIZYAIR_CACHE_DIR', '').strip()
     if env_dir:
@@ -408,7 +330,6 @@ def _resource_cache_candidates() -> list[Path]:
 
 
 def _resource_cache_path() -> Path:
-    """The currently writable cache path; when none is writable, return the workspace path (saving then fails silently)."""
     for candidate in _resource_cache_candidates():
         try:
             candidate.parent.mkdir(parents=True, exist_ok=True)
@@ -422,12 +343,6 @@ def _resource_cache_path() -> Path:
 
 
 def load_resource_cache() -> dict[str, Any]:
-    """Load the detail resource cache: {work_id: {"resources_used": {...}, "cached_at": epoch}}.
-
-    Model search has to fetch detail per work (about 1.5–3 s each), so results are cached for 7 days;
-    repeated searches over the same works do not request again. Cache read/write failures always
-    degrade silently.
-    """
     raw: Any = None
     for candidate in _resource_cache_candidates():
         try:
@@ -468,14 +383,6 @@ def work_detail(api_key: str, work_id: str | int) -> dict[str, Any]:
 def search_works_by_model(api_key: str, *, model_query: str, keyword: str | None=None, sort: str | None=None,
                           page: int=1, page_size: int=20, limit: int=10, max_scan: int=2,
                           workers: int=4, refresh: bool=False) -> dict[str, Any]:
-    """Search works by "calling model / Related Resources".
-
-    The list endpoint only does keyword over name/description and does not return resources_used; to
-    search by model the only way is: page through the list → concurrently fetch each work's detail
-    (which contains resources_used) → match locally.
-    Two limits are therefore applied: --limit (number of matches) and --max-scan (max pages), to avoid
-    an unbounded scan.
-    """
     model_query = str(model_query or '').strip()
     scan_pages = 0
     scanned = 0
@@ -516,7 +423,6 @@ def search_works_by_model(api_key: str, *, model_query: str, keyword: str | None
                 }
             return item, {**item, **data} if isinstance(data, dict) else item, False
 
-        # Batch the detail fetches + stop early: once enough matches are found, stop hitting the detail endpoint (each detail takes ~1.5–3 s)
         batch_size = max(1, workers)
         for start in range(0, len(items), batch_size):
             chunk = items[start:start + batch_size]
@@ -557,9 +463,7 @@ def search_works_by_model(api_key: str, *, model_query: str, keyword: str | None
     }
 
 
-
 def extract_page(result: dict[str, Any]) -> dict[str, Any]:
-    """Extract {list,total,current,page_size} from a list response; also tolerates data being the paginated object directly."""
     data = api.extract_result_data(result) or {}
     if isinstance(data.get('data'), dict):
         data = data['data']
@@ -572,23 +476,12 @@ def extract_page(result: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-# ---------------------------------------------------------------------------
-# Write operations: like / favorite
-# ---------------------------------------------------------------------------
-
 def current_user_id(api_key: str) -> str | None:
-    """Get the user_id for the current API Key (needed by the userspace outputs endpoint)."""
     data = api.extract_result_data(request('GET', USER_INFO_URL, api_key)) or {}
     return data.get('id') or data.get('user_id')
 
 
 def fetch_published_output_map(api_key: str, *, max_pages: int=5, page_size: int=50) -> tuple[dict[int, int], bool]:
-    """Return (output id → work id, complete).
-
-    `complete` is false when a page request fails or the page cap is reached before the
-    server's total is covered; callers must not label an unmatched output as definitively
-    unpublished in that case.
-    """
     mapping: dict[int, int] = {}
     complete = True
     total: int | None = None
@@ -682,14 +575,6 @@ def summarize_output(item: dict[str, Any], published: dict[int, int], *, publish
 
 
 def like_work(api_key: str, work_id: str | int) -> dict[str, Any]:
-    """Like a work.
-
-    Observed behaviour (verified online in v1.8.2): `PUT /v1/creations/{id}/like` is **additive**, not
-    a toggle, so repeated calls keep raising liked_count; no unlike endpoint was found (DELETE on the
-    same path times out / 404s).
-    The command layer therefore calls it once, only when the user explicitly asks, with no automatic
-    retry.
-    """
     return request('PUT', f'{CREATIONS_URL}/{work_id}/like', api_key)
 
 
@@ -701,27 +586,18 @@ def unfork_work(api_key: str, work_id: str | int) -> dict[str, Any]:
     return request('DELETE', f'{CREATIONS_URL}/{work_id}/unfork', api_key)
 
 
-# ---------------------------------------------------------------------------
-# Removed write operation: gallery publishing
-# ---------------------------------------------------------------------------
-
 GALLERY_PUBLISH_REMOVED_MESSAGE = (
     'Publishing generated outputs to the work gallery is not available in this skill. '
     'Gallery reads, search, like, favorite and unfavorite still work.'
 )
 
 def reject_gallery_publish() -> None:
-    """Hard stop for the retired work-publishing entry points; no request is sent."""
     print(json.dumps({
         'error': 'GALLERY_PUBLISH_REMOVED',
         'message': GALLERY_PUBLISH_REMOVED_MESSAGE,
     }, ensure_ascii=False), file=sys.stderr)
     raise SystemExit(2)
 
-
-# ---------------------------------------------------------------------------
-# markdown rendering
-# ---------------------------------------------------------------------------
 
 def _fmt_size(size: Any) -> str:
     try:
@@ -824,10 +700,6 @@ def build_detail_markdown(payload: dict[str, Any]) -> str:
     return '\n'.join(lines) + '\n'
 
 
-# ---------------------------------------------------------------------------
-# CLI commands
-# ---------------------------------------------------------------------------
-
 def _take_value(rest: list[str], index: int, flag: str) -> str:
     if index + 1 >= len(rest):
         print(f'Parameter {flag} is missing a value', file=sys.stderr)
@@ -848,7 +720,6 @@ def _strict_limit(value: str, flag: str) -> int:
 
 
 def _parse_common_args(rest: list[str]) -> dict[str, Any]:
-    """Parse the common arguments of list-style commands; the first non-flag positional is the keyword."""
     options: dict[str, Any] = {
         'keyword': '', 'model': '', 'sort': None, 'page': 1, 'page_size': 20,
         'max_scan': 2, 'refresh': False,
@@ -894,7 +765,6 @@ def _parse_common_args(rest: list[str]) -> dict[str, Any]:
 
 
 def _model_search_payload(api_key: str, options: dict[str, Any]) -> dict[str, Any]:
-    """Payload for searching works by model (used by gallery-search --model)."""
     found = search_works_by_model(
         api_key,
         model_query=options['model'],
@@ -934,7 +804,6 @@ def _model_search_payload(api_key: str, options: dict[str, Any]) -> dict[str, An
 
 
 def cmd_gallery_app_works(rest: list[str]) -> None:
-    """Look up works by app/model version: hit /v1/creations/bizy_model_version/{version_id} directly, no per-work detail scan."""
     options: dict[str, Any] = {
         'target': None, 'page': 1, 'limit': 20, 'sort': None,
         'reply_format': 'markdown', 'api_key': None,
@@ -1123,7 +992,6 @@ def build_my_generated_markdown(payload: dict[str, Any]) -> str:
 
 
 def cmd_my_generated(rest: list[str]) -> None:
-    """The "my generated" list: distinguishes published/unpublished, both visible; publishing is not available."""
     if any(flag in rest for flag in ('--publish', '--output-id', '--confirm-publish')):
         reject_gallery_publish()
     options: dict[str, Any] = {
@@ -1178,7 +1046,6 @@ def cmd_my_generated(rest: list[str]) -> None:
     unpublished_count = 0
     unknown_count = 0
     error_payload: dict[str, Any] | None = None
-    # Status is determined locally, so keep paging until limit is reached or everything is scanned (at most 10 pages)
     while page < options['page'] + 10 and len(collected) < options['limit']:
         fetched = list_my_outputs(key, user_id=user_id, page=page, page_size=options['page_size'], types=options['types'])
         if not fetched['ok']:
