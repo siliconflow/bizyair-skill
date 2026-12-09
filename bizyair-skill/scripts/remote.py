@@ -1,6 +1,6 @@
 from __future__ import annotations
 import argparse, json, re, sys, urllib.parse
-from collections import Counter
+from pathlib import Path
 from typing import Any
 
 import api
@@ -343,175 +343,113 @@ def remote_identity_label(identity: dict[str, Any]) -> str:
 def remote_identity_label_zh(identity: dict[str, Any]) -> str:
     return {'workflow': 'Workflow', 'application': 'AI app'}.get(remote_identity_kind(identity), 'Object (type not labeled by the platform)')
 
-def infer_remote_prompt_modality(human_summary: dict[str, Any]) -> str:
-    input_profile = human_summary.get('input_profile') or {}
-    if common.safe_int(input_profile.get('video_inputs')) > 0:
-        return 'video'
-    if str(human_summary.get('task_guess') or '').startswith('video'):
-        return 'video'
-    return 'image'
+MEDIA_KINDS = ('image', 'audio', 'video')
+FLAG_FIELDS = (('seed', 'seed'), ('random_seed', 'seed'), ('steps', 'steps'), ('duration', 'duration'), ('width', 'width'), ('height', 'height'), ('aspect_ratio', 'aspect_ratio'), ('resolution', 'resolution'), ('model_name', 'model_name'))
+INT_FLAGS = {'seed', 'steps', 'duration', 'width', 'height'}
+RANDOM_SEED_SOURCES = {'--random-seed', 'empty seed field'}
 
-def summarize_remote_confirmation_fields(summary: dict[str, Any]) -> list[str]:
-    draft = summary.get('executable_draft') or {}
-    human_summary = summary.get('human_summary') or {}
-    important_params = human_summary.get('important_params') or []
-    candidate_fields = draft.get('candidate_fields') or []
-    resolved_contract = summary.get('resolved_contract') or draft.get('resolved_contract') or {}
-    labels: list[str] = []
-    seen: set[str] = set()
+def app_input_nodes(webapp_detail_data: dict[str, Any] | None, resolved_contract: dict[str, Any] | None=None) -> list[dict[str, Any]]:
+    nodes = (webapp_detail_data or {}).get('input_nodes') or [field.get('raw_node') or {} for field in (resolved_contract or {}).get('fields') or []]
+    return [node for node in nodes if node.get('variable_name')]
 
-    def add(label: str) -> None:
-        if label not in seen:
-            seen.add(label)
-            labels.append(label)
-    raw_fields = []
-    for item in important_params:
-        raw_fields.append(str(item.get('name') or ''))
-    for item in candidate_fields:
-        raw_fields.append(str(item))
-    for logical_name in ['aspect_ratio', 'resolution', 'duration', 'model_name', 'seed']:
-        if contract.remote_contract_supports(resolved_contract, logical_name):
-            raw_fields.append(logical_name)
-    joined = '\n'.join(raw_fields).lower()
-    if any((x in joined for x in ['ratio', 'aspect'])):
-        add('Aspect ratio / frame')
-    if any((x in joined for x in ['size', 'resolution', 'width', 'height'])):
-        add('Size / spec')
-    if any((x in joined for x in ['duration'])):
-        add('Duration')
-    if any((x in joined for x in ['seed'])):
-        add('Randomness / Seed')
-    if any((x in joined for x in ['model', 'checkpoint'])):
-        add('Model tier')
-    return labels
+def short_value(value: Any, limit: int=80) -> str:
+    text = ' '.join(str(value).split())
+    return text if len(text) <= limit else text[:limit - 1] + '…'
 
-def _humanize_remote_field_label(field_label: str) -> str:
-    raw = re.sub(r'^\s*\d+\.\s*', '', str(field_label or '').strip())
-    low = raw.lower()
-    known = {
-        'upload image': 'upload image',
-        'english prompt (optional)': 'English prompt (optional)',
-        'prompt': 'prompt',
-        'long-edge size of the uploaded image (in pixels) (not absolute; the value affects the generated image size)': 'long-edge size of the uploaded image (pixels)',
-        'extend size to the left (in pixels)': 'extend left (pixels)',
-        'upward expansion size (in pixels)': 'extend upward (pixels)',
-        'expand size to the right (unit: pixels)': 'extend right (pixels)',
-        'downward expansion size (pixels)': 'extend downward (pixels)',
-        'feathering (unit: pixels)': 'feathering (pixels)',
-        'feathering': 'feathering (pixels)',
-        'bottom watermark extension': 'bottom watermark extension',
-    }
-    if low in known:
-        return known[low]
-    if low.startswith('extend size to the left'):
-        return 'extend left (pixels)'
-    if low.startswith('upward expansion size'):
-        return 'extend upward (pixels)'
-    if low.startswith('expand size to the right'):
-        return 'extend right (pixels)'
-    if low.startswith('downward expansion size'):
-        return 'extend downward (pixels)'
-    if low.startswith('long-edge size'):
-        return 'long-edge size of the uploaded image (pixels)'
-    simple = {
-        'left': 'left extension (pixels)', 'top': 'top extension (pixels)',
-        'right': 'right extension (pixels)', 'bottom': 'bottom extension (pixels)',
-    }
-    if low in simple:
-        return simple[low]
-    if low.startswith('pixels to expand'):
-        for direction, label in simple.items():
-            if direction in low:
-                return label
-    return raw or str(field_label or '')
+def resolve_param_key(nodes: list[dict[str, Any]], key: str) -> list[str]:
+    low = key.strip().lower()
+    keys = [str(node['variable_name']) for node in nodes]
+    exact = [item for item in keys if item.lower() == low]
+    return exact or [str(node['variable_name']) for node in nodes if low in {str(node.get('field_name') or '').strip().lower(), str(node.get('field_label') or '').strip().lower()}]
 
-
-def choose_remote_field_display_label(field: dict[str, Any], *, prefer_field_label: bool = False) -> str:
-    display_name = str(field.get('display_name') or '').strip()
-    field_label = str(field.get('field_label') or '').strip()
-    if prefer_field_label and field_label:
-        return _humanize_remote_field_label(field_label)
-    if display_name and (not display_name.startswith(contract.GENERIC_FIELD_LABEL)):
-        return display_name
-    if field_label:
-        humanized = _humanize_remote_field_label(field_label)
-        if humanized:
-            return humanized
-    logical_name = str(field.get('logical_name') or '').strip()
-    logical_labels = {'prompt': 'text instruction (tells the model what to do this round)', 'negative_prompt': 'negative prompt (what should not appear)', 'aspect_ratio': 'aspect ratio / frame (orientation and composition ratio)', 'resolution': 'size / spec (quality or output tier)', 'width': 'width (pixels)', 'height': 'height (pixels)', 'duration': 'duration (seconds)', 'seed': 'randomness / seed (fix it to reproduce)', 'steps': 'sampling steps (refinement strength)', 'model_name': 'model tier', 'batch_size': 'generation count (how many per run)', 'sound': 'sound toggle', 'cfg_scale': 'motion strength', 'image': 'image asset', 'audio': 'audio asset', 'video': 'video asset'}
-    return logical_labels.get(logical_name, display_name or f'{contract.GENERIC_FIELD_LABEL} (needs confirmation)')
-
-def format_remote_option_values(field: dict[str, Any]) -> str | None:
-    options = field.get('field_options') or []
-    labels: list[str] = []
-    ignored_markers = {'max', 'min', 'precision', 'step', 'step2', 'hideonzoom', 'minnodesize'}
-    for option in options[:8]:
-        label = str(option.get('label') or option.get('value') or '').strip()
-        if not label:
+def plan_app_inputs(nodes: list[dict[str, Any]], args: argparse.Namespace, media: dict[str, list[str]] | None=None) -> dict[str, Any]:
+    media = media if media is not None else {kind: list(getattr(args, kind, None) or []) for kind in MEDIA_KINDS}
+    rows = []
+    for node in nodes:
+        kind = contract.classify_remote_media_slot(node)
+        rows.append({'key': str(node['variable_name']), 'node': node, 'media': kind, 'hidden_media': kind is not None and str(node.get('field_type') or '').lower() == 'hidden', 'value': node.get('field_value'), 'set_by': None})
+    issues: list[dict[str, Any]] = []
+    for kind in MEDIA_KINDS:
+        slots = [row for row in rows if row['media'] == kind]
+        files = list(media.get(kind) or [])
+        for index, (row, value) in enumerate(zip(slots, files), start=1):
+            row.update(value=value, set_by=f'--{kind} #{index}')
+        if len(files) > len(slots):
+            issues.append({'error': 'INVALID_PARAM', 'param': f'--{kind}', 'message': f'{len(files)} --{kind} file(s) given, but this app has {len(slots)} {kind} field(s): {", ".join(row["key"] for row in slots) or "none"}.', 'fields': [row['key'] for row in slots]})
+    for row in rows:
+        if row['set_by']:
             continue
-        if label.lower() in ignored_markers:
+        node = row['node']
+        hit = match_remote_field_override(node.get('field_name'), args) or match_remote_field_override(node.get('field_label'), args)
+        if hit:
+            row['set_by'], row['value'] = hit
+        elif contract.is_remote_seed_field(node.get('field_name'), node.get('field_label')) and not isinstance(row['value'], bool) and row['value'] in (None, '', 0, '0'):
+            row.update(value=api.generate_seed(), set_by='empty seed field')
+    prompt = getattr(args, 'prompt', None)
+    if prompt:
+        text_rows = [row for row in rows if contract.is_text_input_field(row['node'].get('field_type'))]
+        if len(text_rows) == 1:
+            text_rows[0].update(value=prompt, set_by='--prompt')
+        else:
+            text_fields = [{'key': row['key'], 'node_name': row['node'].get('node_name'), 'field_value': short_value(row['node'].get('field_value'))} for row in text_rows]
+            message = f'This app has {len(text_rows)} text fields, so --prompt cannot tell which one to fill. Set each with --param <key>=<text>: ' + '; '.join(f'{item["key"]} ({item["node_name"]})' for item in text_fields) if text_rows else 'This app has no text field, so --prompt has nowhere to go. Drop --prompt, or set a field with --param <key>=<value>.'
+            issues.append({'error': 'INVALID_PARAM', 'param': '--prompt', 'message': message, 'text_fields': text_fields})
+    for item in getattr(args, 'param', None) or []:
+        if '=' not in str(item):
             continue
-        if label and label not in labels:
-            labels.append(label)
-    if not labels:
-        return None
-    return ' / '.join(labels)
+        key, value = str(item).split('=', 1)
+        key = key.strip()
+        matches = resolve_param_key(nodes, key)
+        if len(matches) == 1:
+            next(row for row in rows if row['key'] == matches[0]).update(value=api.coerce_value(value), set_by='--param')
+        elif matches:
+            issues.append({'error': 'AMBIGUOUS_PARAM', 'param': key, 'message': f'Parameter {key!r} maps to several fields: {", ".join(matches)}; use the full key instead, e.g. --param "{matches[0]}=...".', 'candidates': matches})
+        else:
+            issues.append({'error': 'UNKNOWN_PARAM', 'param': key, 'message': f'Parameter {key!r} matches no input field of this app; valid keys: {", ".join(row["key"] for row in rows) or "none"}.', 'valid_keys': [row['key'] for row in rows]})
+    return {'rows': rows, 'issues': issues}
 
-def prefilled_remote_contract_value(field: dict[str, Any], args: argparse.Namespace, prompt_bundle: dict[str, Any] | None=None) -> str | None:
-    logical_name = str(field.get('logical_name') or '').strip()
-    bundle = prompt_bundle or {}
-    prompt = str(bundle.get('card_display_prompt') or getattr(args, 'prompt', None) or '').strip()
-    negative_prompt = str(bundle.get('negative_prompt') or '').strip()
-    field_value = field.get('field_value')
-    if logical_name == 'prompt':
-        if prompt:
-            return prompt
-    elif logical_name == 'negative_prompt':
-        if negative_prompt:
-            return negative_prompt
-        if field_value not in (None, ''):
-            return str(field_value)
-        if field.get('system_inject'):
-            return '`system default negative prompt`'
-    elif logical_name == 'seed':
-        if getattr(args, 'seed', None) is not None:
-            return f'`{args.seed}`'
-        if getattr(args, 'random_seed', False):
-            return '`random`'
-    elif logical_name == 'aspect_ratio' and getattr(args, 'aspect_ratio', None):
-        return f'`{args.aspect_ratio}`'
-    elif logical_name == 'resolution' and getattr(args, 'resolution', None):
-        return f'`{args.resolution}`'
-    elif logical_name == 'duration' and getattr(args, 'duration', None) is not None:
-        return f'`{args.duration} s`'
-    elif logical_name == 'model_name' and getattr(args, 'model_name', None):
-        return f'`{args.model_name}`'
-    elif logical_name == 'width' and getattr(args, 'width', None) is not None:
-        return f'`{args.width}`'
-    elif logical_name == 'height' and getattr(args, 'height', None) is not None:
-        return f'`{args.height}`'
-    elif logical_name == 'steps' and getattr(args, 'steps', None) is not None:
-        return f'`{args.steps}`'
-    override_value = match_remote_field_override(logical_name, args)
-    if override_value is not None and logical_name not in {'image', 'audio', 'video'}:
-        if logical_name == 'duration':
-            return f'`{override_value} s`'
-        return f'`{override_value}`'
-    if field_value not in (None, '') and (not field.get('media_type')):
-        return f'`{field_value}`' if not isinstance(field_value, str) or not str(field_value).startswith('`') else str(field_value)
-    return None
+def app_input_issues(nodes: list[dict[str, Any]], args: argparse.Namespace) -> list[dict[str, Any]]:
+    issues = []
+    for kind in MEDIA_KINDS:
+        for path in getattr(args, kind, None) or []:
+            if not Path(str(path)).is_file():
+                reason = 'is a URL; download it first, or put the URL straight into the field with --param <key>=<url>' if '://' in str(path) else 'does not exist'
+                issues.append({'error': 'FILE_NOT_FOUND', 'param': f'--{kind}', 'file': str(path), 'message': f'--{kind} needs a local file; {str(path)!r} {reason}.'})
+    return issues + plan_app_inputs(nodes, args)['issues']
 
-def should_show_remote_contract_field(field: dict[str, Any]) -> bool:
-    if str(field.get('support_level') or 'supported') != 'supported':
-        return False
-    if field.get('media_type'):
-        return False
-    logical_name = str(field.get('logical_name') or '').strip()
-    if logical_name in {'image', 'audio', 'video'}:
-        return False
-    if logical_name == 'negative_prompt':
-        return True
-    return bool(field.get('user_input')) or bool(field.get('system_inject'))
+def field_options_text(node: dict[str, Any]) -> str:
+    options = node.get('field_options')
+    if isinstance(options, str):
+        try:
+            options = json.loads(options)
+        except ValueError:
+            return ''
+    if not isinstance(options, dict):
+        return ''
+    field_type = str(node.get('field_type') or '').lower()
+    if field_type == 'number':
+        bounds = [f'{name} {options[name]}' for name in ('min', 'max', 'step', 'precision') if options.get(name) is not None]
+        return 'range: ' + ', '.join(bounds) if bounds else ''
+    values = options.get('values')
+    if isinstance(values, list) and values and field_type != 'hidden':
+        return 'options: ' + ' / '.join(f'`{value}`' for value in values)
+    return ''
+
+def format_app_field_line(row: dict[str, Any]) -> str:
+    node = row['node']
+    if row['set_by'] in RANDOM_SEED_SOURCES:
+        value = 'random, drawn at submit'
+    else:
+        value = f"`{short_value(row['value'])}`" if row['value'] not in (None, '') else '(empty)'
+    if row['set_by']:
+        value += f" (set by {row['set_by']})"
+    elif row['hidden_media'] and row['value'] not in (None, ''):
+        value += f" (on-site demo {row['media']}; a run needs your own file via --{row['media']})"
+    parts = [f"`{row['key']}`", str(node.get('node_name') or '-'), str(node.get('field_label') or '-'), str(node.get('field_type') or '-'), value]
+    options = field_options_text(node)
+    if options:
+        parts.append(options)
+    return '- ' + ' | '.join(parts)
 
 def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespace, *, input_kind: str | None=None, original_object_id: str | None=None, resolved_object_id: str | None=None, draft_resolution: dict[str, Any] | None=None, webapp_detail_data: dict[str, Any] | None=None, price: dict[str, Any] | None=None) -> str:
     identity = summary.get('identity') or {}
@@ -546,86 +484,20 @@ def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespac
     status_text = '✅ ready to run' if supported else '⚠️ currently stops at the info/parameter layer; not executed directly'
     lines.append(f'- **Current status**: {status_text}')
     lines.append('- **Billing confirmation**: credits are charged only on submit; one confirmation submits once. If you are not happy with the result, check the outputs first and do not rerun automatically; a rerun needs a new confirmation.')
-    human_summary = summary.get('human_summary') or {}
-    prompt_bundle = common.build_prompt_bundle_for_args(args, route_name=name, modality=infer_remote_prompt_modality(human_summary), task=str(human_summary.get('task_guess') or ''), input_profile=human_summary.get('input_profile') or {})
-    prompt = str(prompt_bundle.get('raw_prompt') or getattr(args, 'prompt', None) or '').strip()
-    card_display_prompt = str(prompt_bundle.get('card_display_prompt') or prompt).strip()
-    prompt_supported = bool(contract.get_supported_remote_prompt_binding_keys(resolved_contract))
-    if prompt:
-        lines.append(f'- **Original request**: {prompt}')
-        if prompt_bundle.get('changed') and prompt_supported:
-            lines.append(f'- **Execution prompt after system normalization**: {card_display_prompt}')
-    required_inputs = draft.get('required_inputs') or []
-    prompt_required = any((str(item.get('type')) == 'prompt' for item in required_inputs))
-    image_required = next((item for item in required_inputs if str(item.get('type')) == 'image'), None)
-    audio_required = next((item for item in required_inputs if str(item.get('type')) == 'audio'), None)
-    video_required = next((item for item in required_inputs if str(item.get('type')) == 'video'), None)
-    if prompt_required and (not prompt):
-        lines.append('- **Prompt**: [to be filled in by you]')
-    image_count = len(getattr(args, 'image', None) or [])
-    if image_required:
-        required = int(image_required.get('count') or 0)
-        if image_count >= required and required > 0:
-            lines.append(f'- **Image assets**: received `{image_count} image(s)`')
-        elif image_count > 0:
-            lines.append(f'- **Image assets**: received `{image_count} image(s)`, `{max(required - image_count, 0)}` still missing')
-        else:
-            lines.append(f'- **Image assets**: [to provide `{required} image(s)`]')
-    elif image_count > 0:
-        lines.append(f'- **Image assets**: received `{image_count} image(s)`')
-    audio_count = len(getattr(args, 'audio', None) or [])
-    if audio_required:
-        required = int(audio_required.get('count') or 0)
-        if audio_count >= required and required > 0:
-            lines.append(f'- **Audio assets**: received `{audio_count} audio clip(s)`')
-        elif audio_count > 0:
-            lines.append(f'- **Audio assets**: received `{audio_count} audio clip(s)`, `{max(required - audio_count, 0)}` still missing')
-        else:
-            lines.append(f'- **Audio assets**: [to provide `{required} audio clip(s)`]')
-    elif audio_count > 0:
-        lines.append(f'- **Audio assets**: received `{audio_count} audio clip(s)`')
-    if video_required:
-        required = int(video_required.get('count') or 0)
-        video_count = len(getattr(args, 'video', None) or [])
-        if video_count >= required and required > 0:
-            lines.append(f'- **Video assets**: received `{video_count} video clip(s)`')
-        elif video_count > 0:
-            lines.append(f'- **Video assets**: received `{video_count} video clip(s)`, `{max(required - video_count, 0)}` still missing')
-        else:
-            lines.append(f'- **Video assets**: [to provide `{required} video clip(s)`]')
-    if getattr(args, 'aspect_ratio', None) and contract.remote_contract_supports(resolved_contract, 'aspect_ratio'):
-        lines.append(f'- **Aspect ratio / frame**: `{args.aspect_ratio}`')
-    if getattr(args, 'resolution', None) and contract.remote_contract_supports(resolved_contract, 'resolution'):
-        lines.append(f'- **Size / spec**: `{args.resolution}`')
-    if getattr(args, 'duration', None) is not None and contract.remote_contract_supports(resolved_contract, 'duration'):
-        lines.append(f'- **Duration**: `{args.duration} s`')
-    if getattr(args, 'model_name', None) and contract.remote_contract_supports(resolved_contract, 'model_name'):
-        lines.append(f'- **Model tier**: `{args.model_name}`')
-    if getattr(args, 'seed', None) is not None and contract.remote_contract_supports(resolved_contract, 'seed'):
-        lines.append(f'- **Fixed seed**: `{args.seed}`')
-    elif getattr(args, 'random_seed', False) and contract.remote_contract_supports(resolved_contract, 'seed'):
-        lines.append('- **Randomness / seed**: `random`')
-    visible_fields = [field for field in resolved_contract.get('fields') or [] if should_show_remote_contract_field(field)]
-    if visible_fields:
-        lines.append('')
-        lines.append('### Confirmable fields for this object')
-        name_counts = Counter(str(field.get('field_name') or '') for field in visible_fields)
-        for field in visible_fields[:8]:
-            field_name = str(field.get('field_name') or '')
-            duplicated = name_counts.get(field_name, 0) > 1
-            label = choose_remote_field_display_label(field, prefer_field_label=duplicated)
-            value = prefilled_remote_contract_value(field, args, prompt_bundle=prompt_bundle)
-            if value is None:
-                value = '[to be confirmed]'
-            option_values = format_remote_option_values(field)
-            key_hint = ''
-            variable_name = str(field.get('variable_name') or '').strip()
-            if duplicated and variable_name:
-                key_hint = f'  parameter key `{variable_name}`'
-            if option_values:
-                lines.append(f'- **{label}**: {value}{key_hint}  options `{option_values}`')
-            else:
-                lines.append(f'- **{label}**: {value}{key_hint}')
+    plan = plan_app_inputs(app_input_nodes(webapp_detail_data, resolved_contract), args)
+    lines.append('')
+    lines.append(f"### Input fields ({len(plan['rows'])})")
+    if plan['rows']:
+        lines.append('Each line: `--param` key | node name | field label | type | value. Change any field with `--param <key>=<value>`.')
+    else:
+        lines.append('This app lists no input fields.')
+    lines.extend(format_app_field_line(row) for row in plan['rows'])
+    landed = {row['set_by'] for row in plan['rows']}
+    for attr, _ in FLAG_FIELDS:
+        flag = '--' + attr.replace('_', '-')
+        if getattr(args, attr, None) not in (None, False) and flag not in landed:
+            lines.append(f'- ⚠️ `{flag}` matched no field by name, so it is not applied.')
+    lines.extend(f"- ⚠️ {issue['message']}" for issue in plan['issues'])
     lines.append('')
     if supported:
         lines.append('Nothing was submitted. To submit, run `run` with the same target and options plus `--confirm-run`.')
@@ -813,37 +685,17 @@ def resolve_remote_prefill_target(target: str, *, api_key_arg: str | None=None) 
     final_object_id = original_object_id
     return {'ok': True, 'input_kind': resolved.get('input_kind'), 'input_value': resolved.get('input_value'), 'normalized_url': resolved.get('normalized_url'), 'original_object_id': original_object_id, 'resolved_object_id': final_object_id, 'draft_resolution': None}
 
-def match_remote_field_override(field_name: str, args: argparse.Namespace) -> Any:
-    low = str(field_name or '').strip().lower()
-    if not low:
+def match_remote_field_override(field_name: Any, args: argparse.Namespace) -> tuple[str, Any] | None:
+    if not str(field_name or '').strip():
         return None
-    seed = getattr(args, 'seed', None)
-    random_seed = bool(getattr(args, 'random_seed', False))
-    steps = getattr(args, 'steps', None)
-    duration = getattr(args, 'duration', None)
-    width = getattr(args, 'width', None)
-    height = getattr(args, 'height', None)
-    aspect_ratio = getattr(args, 'aspect_ratio', None)
-    resolution = getattr(args, 'resolution', None)
-    model_name = getattr(args, 'model_name', None)
-    if seed is not None and contract.is_remote_logical_field('seed', low):
-        return int(seed)
-    if random_seed and contract.is_remote_logical_field('seed', low):
-        return api.generate_seed()
-    if steps is not None and contract.is_remote_logical_field('steps', low):
-        return int(steps)
-    if duration is not None and contract.is_remote_logical_field('duration', low):
-        return int(duration)
-    if width is not None and contract.is_remote_logical_field('width', low):
-        return int(width)
-    if height is not None and contract.is_remote_logical_field('height', low):
-        return int(height)
-    if aspect_ratio is not None and contract.is_remote_logical_field('aspect_ratio', low):
-        return aspect_ratio
-    if resolution is not None and contract.is_remote_logical_field('resolution', low):
-        return resolution
-    if model_name is not None and contract.is_remote_logical_field('model_name', low):
-        return model_name
+    for attr, logical in FLAG_FIELDS:
+        value = getattr(args, attr, None)
+        if value is None or value is False or not contract.is_remote_logical_field(logical, field_name):
+            continue
+        flag = '--' + attr.replace('_', '-')
+        if attr == 'random_seed':
+            return flag, api.generate_seed()
+        return flag, int(value) if attr in INT_FLAGS else value
     return None
 
 def collect_hidden_remote_media_slots(webapp_detail_data: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:

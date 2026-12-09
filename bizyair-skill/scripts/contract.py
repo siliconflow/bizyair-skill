@@ -419,15 +419,6 @@ def get_remote_contract_binding_keys(contract_data: dict[str, Any], logical_name
 def remote_contract_supports(contract: dict[str, Any], logical_name: str) -> bool:
     return bool(get_remote_contract_binding_keys(contract, logical_name))
 
-def contract_field_by_binding_key(contract: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    mapping: dict[str, dict[str, Any]] = {}
-    for field in contract.get('fields') or []:
-        binding = str((field.get('execution_binding') or {}).get('write_key') or '').strip()
-        if not binding:
-            continue
-        mapping.setdefault(binding, field)
-    return mapping
-
 def resolve_remote_input_contract(*, execution_target: dict[str, Any] | None=None, webapp_detail: dict[str, Any] | None=None, workflow: dict[str, Any] | None=None) -> dict[str, Any]:
     execution = execution_target or {}
     runtime_webapp_detail = execution.get('webapp_detail') or {}

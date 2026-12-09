@@ -290,6 +290,11 @@ def _strip_info_debug_payload(out: dict[str, Any]) -> dict[str, Any]:
         trimmed['summary'] = _scrub(summary)
     return trimmed
 
+def exit_on_param_issues(issues: list[dict[str, Any]]) -> None:
+    if issues:
+        print(json.dumps({'error': issues[0]['error'], 'message': issues[0]['message'], 'issues': issues, 'submitted': False}, ensure_ascii=False, indent=2), file=sys.stderr)
+        sys.exit(2)
+
 def cmd_prefill_card(target: str, args: argparse.Namespace):
     validate_raw_param_pairs(args)
     target_info = remote.resolve_remote_prefill_target(target, api_key_arg=args.api_key)
@@ -304,6 +309,7 @@ def cmd_prefill_card(target: str, args: argparse.Namespace):
     webapp_detail_data = execution_target.get('webapp_detail') or raw.get('webapp_detail') or {}
     if isinstance(webapp_detail_data, dict) and isinstance(webapp_detail_data.get('data'), dict):
         webapp_detail_data = webapp_detail_data.get('data', {})
+    exit_on_param_issues(remote.app_input_issues(remote.app_input_nodes(webapp_detail_data, summary.get('resolved_contract')), args))
     print(remote.build_remote_prefilled_card(summary, args, input_kind=target_info.get('input_kind'), original_object_id=target_info.get('original_object_id'), resolved_object_id=target_info.get('resolved_object_id'), draft_resolution=target_info.get('draft_resolution'), webapp_detail_data=webapp_detail_data, price=run_report.price_facts(app=True, rates=run_report.gpu_rates(api.resolve_api_key(args.api_key)))))
     return
 
@@ -325,10 +331,7 @@ def cmd_run(args: argparse.Namespace):
         preflight = remote.preflight_remote_app_run(api_key, raw_app)
         id_diagnosis = api.diagnose_remote_numeric_id(api_key, raw_app)
         preflight_summary = remote.build_remote_info_summary(bizy_model_id=str(raw_app), detail_result=preflight.get('detail'), webapp_detail=preflight.get('webapp_detail'), fallback_model=None, version_detail=preflight.get('version_detail'), workflow=preflight.get('workflow'), execution_target=preflight.get('execution_target'), resolved_contract=preflight.get('resolved_contract'))
-        param_issues = api.validate_remote_param_keys(preflight, args)
-        if param_issues:
-            print(json.dumps({'error': 'AMBIGUOUS_PARAM', 'message': param_issues[0]['message'], 'issues': param_issues, 'submitted': False}, ensure_ascii=False, indent=2), file=sys.stderr)
-            sys.exit(2)
+        exit_on_param_issues(api.validate_remote_param_keys(preflight, args))
         execution_target = preflight.get('execution_target') or {}
         runtime_webapp = api.extract_result_data(execution_target.get('webapp_detail'))
         if not execution_target.get('supported'):

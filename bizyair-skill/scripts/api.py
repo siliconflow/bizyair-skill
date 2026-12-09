@@ -590,41 +590,10 @@ def coerce_value(value: str) -> Any:
     except ValueError:
         return value
 
-def remote_param_key_candidates(preflight: dict[str, Any]) -> tuple[dict[str, set[str]], set[str]]:
-    execution_target = preflight.get('execution_target') or {}
-    webapp_detail_data = extract_result_data(execution_target.get('webapp_detail') or preflight.get('webapp_detail')) or {}
-    alias_candidates: dict[str, set[str]] = {}
-    variable_keys: set[str] = set()
-    for node in webapp_detail_data.get('input_nodes', []) or []:
-        variable_key = str(node.get('variable_name') or '').strip()
-        if not variable_key:
-            continue
-        variable_keys.add(variable_key)
-        for alias in (node.get('field_name'), node.get('field_label')):
-            normalized = str(alias or '').strip().lower()
-            if normalized:
-                alias_candidates.setdefault(normalized, set()).add(variable_key)
-    return alias_candidates, variable_keys
-
-
 def validate_remote_param_keys(preflight: dict[str, Any], args: argparse.Namespace) -> list[dict[str, Any]]:
-    alias_candidates, _ = remote_param_key_candidates(preflight)
-    issues: list[dict[str, Any]] = []
-    for item in getattr(args, 'param', None) or []:
-        text = str(item)
-        if '=' not in text:
-            continue
-        key = text.split('=', 1)[0].strip()
-        normalized = key.lower()
-        candidates = sorted(alias_candidates.get(normalized, set()))
-        if len(candidates) > 1:
-            issues.append({
-                'param': key,
-                'error': 'AMBIGUOUS_PARAM',
-                'message': f'Parameter {key!r} maps to several fields: {", ".join(candidates)}; specify it with variable_name instead, e.g. --param "{candidates[0]}=...".',
-                'candidates': candidates,
-            })
-    return issues
+    execution_target = preflight.get('execution_target') or {}
+    webapp_detail_data = extract_result_data(execution_target.get('webapp_detail') or preflight.get('webapp_detail'))
+    return remote.app_input_issues(remote.app_input_nodes(webapp_detail_data, preflight.get('resolved_contract')), args)
 
 
 def build_remote_run_payload(bizy_model_id: str, preflight: dict[str, Any], args: argparse.Namespace, uploaded_urls: list[str] | None=None, uploaded_audios: list[str] | None=None, uploaded_videos: list[str] | None=None) -> dict[str, Any]:
@@ -639,103 +608,10 @@ def build_remote_run_payload(bizy_model_id: str, preflight: dict[str, Any], args
     uploaded_audios = list(uploaded_audios or [])
     uploaded_videos = list(uploaded_videos or [])
     contract_bindings = resolved_contract.get('bindings') or {}
-    logical_bindings = contract_bindings.get('logical') or {}
     media_slot_bindings = contract_bindings.get('media_slots') or {}
-    binding_field_map = contract.contract_field_by_binding_key(resolved_contract)
     if webapp_detail_data:
-        image_index = 0
-        audio_index = 0
-        video_index = 0
-        field_alias_map: dict[str, str] = {}
-        alias_candidates: dict[str, set[str]] = {}
-        bound_media_keys = {'image': set(), 'audio': set(), 'video': set()}
-        for node in webapp_detail_data.get('input_nodes', []) or []:
-            variable_name = node.get('variable_name')
-            if not variable_name:
-                continue
-            variable_key = str(variable_name)
-            field_name = str(node.get('field_name') or '').lower()
-            field_label = str(node.get('field_label') or '').lower()
-            field_type = str(node.get('field_type') or '').lower()
-            field_value = node.get('field_value')
-            media_slot_type = contract.classify_remote_media_slot(node)
-            contract_field = binding_field_map.get(variable_key) or {}
-            logical_name = str(contract_field.get('logical_name') or '')
-            for alias in (field_name, field_label):
-                if not alias:
-                    continue
-                alias_candidates.setdefault(alias, set()).add(variable_key)
-                if len(alias_candidates[alias]) == 1:
-                    field_alias_map[alias] = variable_key
-                else:
-                    field_alias_map.pop(alias, None)
-            if uploaded_urls and image_index < len(uploaded_urls) and (media_slot_type == 'image' or variable_key in (media_slot_bindings.get('image') or [])):
-                input_values[variable_key] = uploaded_urls[image_index]
-                image_index += 1
-                bound_media_keys['image'].add(variable_key)
-                continue
-            if uploaded_audios and audio_index < len(uploaded_audios) and (media_slot_type == 'audio' or variable_key in (media_slot_bindings.get('audio') or [])):
-                input_values[variable_key] = uploaded_audios[audio_index]
-                audio_index += 1
-                bound_media_keys['audio'].add(variable_key)
-                continue
-            if uploaded_videos and video_index < len(uploaded_videos) and (media_slot_type == 'video' or variable_key in (media_slot_bindings.get('video') or [])):
-                input_values[variable_key] = uploaded_videos[video_index]
-                video_index += 1
-                bound_media_keys['video'].add(variable_key)
-                continue
-            override_value = None
-            if logical_name and logical_name in logical_bindings and (variable_key in (logical_bindings.get(logical_name) or [])):
-                override_value = remote.match_remote_field_override(logical_name, args)
-            if override_value is None:
-                override_value = remote.match_remote_field_override(field_name or field_label, args)
-            if override_value is not None:
-                input_values[variable_key] = override_value
-                continue
-            if media_slot_type is not None and field_type == 'hidden':
-                continue
-            is_seed_field = logical_name == 'seed' or contract.is_remote_seed_field(field_name, field_label)
-            empty_seed_value = field_value is None or field_value == '' or (not isinstance(field_value, bool) and field_value == 0) or field_value == '0'
-            if is_seed_field and empty_seed_value:
-                input_values[variable_key] = generate_seed()
-                continue
-            input_values[variable_key] = field_value
-        for key in list(media_slot_bindings.get('image') or []):
-            if key in bound_media_keys['image'] or image_index >= len(uploaded_urls):
-                continue
-            input_values[str(key)] = uploaded_urls[image_index]
-            image_index += 1
-        for key in list(media_slot_bindings.get('audio') or []):
-            if key in bound_media_keys['audio'] or audio_index >= len(uploaded_audios):
-                continue
-            input_values[str(key)] = uploaded_audios[audio_index]
-            audio_index += 1
-        for key in list(media_slot_bindings.get('video') or []):
-            if key in bound_media_keys['video'] or video_index >= len(uploaded_videos):
-                continue
-            input_values[str(key)] = uploaded_videos[video_index]
-            video_index += 1
-        user_prompt = getattr(args, 'prompt', None)
-        if user_prompt:
-            text_field_types = {'customtext', 'textarea', 'text', 'string'}
-            for node in webapp_detail_data.get('input_nodes', []) or []:
-                vn = node.get('variable_name')
-                if not vn:
-                    continue
-                ft = str(node.get('field_type') or '').lower()
-                fn = str(node.get('field_name') or '').lower()
-                fl = str(node.get('field_label') or '').lower()
-                if ft not in text_field_types:
-                    continue
-                if contract.is_negative_prompt_key(fn, fl):
-                    continue
-                input_values[str(vn)] = user_prompt
-        for item in getattr(args, 'param', None) or []:
-            if '=' not in item:
-                continue
-            (key, value) = item.split('=', 1)
-            resolved_key = field_alias_map.get(str(key).strip().lower(), key)
-            input_values[resolved_key] = coerce_value(value)
+        plan = remote.plan_app_inputs(remote.app_input_nodes(webapp_detail_data), args, media={'image': uploaded_urls, 'audio': uploaded_audios, 'video': uploaded_videos})
+        input_values = {row['key']: row['value'] for row in plan['rows'] if row['set_by'] or not row['hidden_media']}
         return {'web_app_id': webapp_detail_data.get('id'), 'backend_id': 0, 'client_id': ''.join((random.choice('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789') for _ in range(25))), 'suppress_preview_output': False, 'input_values': input_values}
     for (key, url) in zip(list(media_slot_bindings.get('image') or []), uploaded_urls):
         input_values[str(key)] = url
