@@ -3,7 +3,7 @@ import argparse, re
 
 import dispatch_common
 from dispatch_common import (
-    COMPILER_RULES, INHERIT_MARKERS, RUN_AUTH_MARKERS, RUN_AUTH_NEGATION_MARKERS,
+    INHERIT_MARKERS, ROUTE_TABLE, RUN_AUTH_MARKERS, RUN_AUTH_NEGATION_MARKERS,
 )
 
 
@@ -209,7 +209,7 @@ def determine_parameter_state(args: argparse.Namespace, model: str | None) -> st
         return 'ready_to_run' if run_authorized else 'awaiting_confirmation'
     if has_explicit_tuning(args):
         return 'ready_to_run' if run_authorized else 'awaiting_confirmation'
-    if model in COMPILER_RULES:
+    if model in ROUTE_TABLE:
         return 'missing_required'
     return 'ready_to_run' if run_authorized else 'awaiting_confirmation'
 
@@ -249,8 +249,7 @@ def coerce_size_to_width_height(value: str) -> tuple[int, int] | None:
             return (int(left.strip()), int(right.strip()))
     return None
 
-def compile_card_selection(model: str, card_text: str) -> dict:
-    rule = COMPILER_RULES.get(model, {})
+def compile_card_selection(card_text: str) -> dict:
     parsed = parse_card_text(card_text)
     compiled = {'prompt': parsed.get('prompt') or parsed.get('\u63d0\u793a\u8bcd') or '', 'images': [], 'audios': [], 'aspect_ratio': None, 'resolution': None, 'duration': None, 'seed': None, 'random_seed': False, 'model_name': None, 'width': None, 'height': None, 'params': [], 'notes': parsed.get('notes') or parsed.get('\u5176\u4ed6\u8865\u5145') or ''}
 
@@ -303,30 +302,13 @@ def compile_card_selection(model: str, card_text: str) -> dict:
                 compiled['duration'] = 3
         if ('\u968f\u673a' in notes or 'random' in notes) and compiled.get('seed') is None and (not compiled.get('random_seed')):
             compiled['random_seed'] = True
-        if '\u9ad8\u6e05' in notes or 'high' in notes or 'large' in notes or 'hd' in notes:
-            for (idx, item) in enumerate(list(compiled['params'])):
-                if item.startswith('60:BizyAir_Sora_V2_T2V_API.size='):
-                    compiled['params'][idx] = '60:BizyAir_Sora_V2_T2V_API.size=large'
-            if model == 'nano-banana-pro-text' and (not compiled.get('resolution')):
-                compiled['resolution'] = '2K'
-
-    for (key, value) in (rule.get('defaults') or {}).items():
-        if key == 'params':
-            existing_param_keys = {p.split('=', 1)[0] for p in compiled['params'] if '=' in p}
-            for (p_key, p_val) in value.items():
-                if p_key not in existing_param_keys:
-                    compiled['params'].append(f'{p_key}={p_val}')
-        elif key == 'seed' and compiled.get('random_seed'):
-            continue
-        elif compiled.get(key) is None:
-            compiled[key] = value
 
     return compiled
 
 def apply_compiled_selection(args: argparse.Namespace, target: str) -> None:
     if not getattr(args, 'card_input', None):
         return
-    compiled = compile_card_selection(target, args.card_input)
+    compiled = compile_card_selection(args.card_input)
     if compiled.get('prompt') and (not args.prompt):
         args.prompt = compiled['prompt']
     if compiled.get('aspect_ratio') and (not args.aspect_ratio):

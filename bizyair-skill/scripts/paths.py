@@ -9,7 +9,6 @@ from pathlib import Path
 APP_NAME = "bizyair"
 SCRIPT_DIR = Path(__file__).resolve().parent
 SKILL_ROOT = SCRIPT_DIR.parent
-WORKSPACE_ROOT = SKILL_ROOT
 
 HOME_ENV = "BIZYAIR_HOME"
 STATE_DIR_ENV = "BIZYAIR_STATE_DIR"

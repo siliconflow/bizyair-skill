@@ -7,7 +7,7 @@ import remote
 import search
 import common
 import run_report
-from common import WALLET_URL, WEBAPP_RETRY_LIMIT
+from common import WALLET_URL
 
 def _wallet_request(key: str, *, attempts: int = 3) -> dict:
     resp = {}
@@ -201,12 +201,6 @@ def cmd_wallet(api_key_arg: str | None):
             'charge_balance': charge_display,
             'gift_balance': gift_display,
             'total_balance': total_display,
-            'charge_balance_amount': charge_display,
-            'gift_balance_amount': gift_display,
-            'total_balance_amount': total_display,
-            'charge_display': charge_display if charge_display is not None else '—',
-            'gift_display': gift_display if gift_display is not None else '—',
-            'total_display': total_display if total_display is not None else '—',
             'charge_text': charge_text,
             'gift_text': gift_text,
             'total_text': total_text,
@@ -222,23 +216,21 @@ def cmd_wallet(api_key_arg: str | None):
     }, ensure_ascii=False, indent=2))
 
 def cmd_browse(modality: str | None=None, *, api_key_arg: str | None=None, remote_source: str='community', page: int=1, page_size: int=10, base_models: str | None=None, sort: str | None=None):
-    api_key = api_key_arg or ''
     model_types, resolved_sort, page, page_size = _validated_remote_query(
         modality=modality, sort=sort, remote_source=remote_source, page=page, page_size=page_size,
     )
-    resp = api.fetch_remote_models(api_key, remote_source=remote_source, page=page, page_size=page_size, keyword='', sort=resolved_sort, model_types=model_types, base_models=base_models)
+    resp = api.fetch_remote_models(remote_source=remote_source, page=page, page_size=page_size, keyword='', sort=resolved_sort, model_types=model_types, base_models=base_models)
     payload = {'source': 'remote', 'remote_source': remote_source, 'query': {'page': page, 'page_size': page_size, 'model_types': model_types, 'base_models': base_models, 'sort': resolved_sort}, 'result': resp}
     api.finish_remote_result(resp, payload, action='browse')
 
 def cmd_search(query: str, *, api_key_arg: str | None=None, remote_source: str='community', page: int=1, page_size: int=10, modality: str | None=None, sort: str | None=None, base_models: str | None=None, compact: bool=False, limit: int=10):
-    api_key = api_key_arg or ''
     model_types, resolved_sort, page, page_size = _validated_remote_query(
         modality=modality, sort=sort, remote_source=remote_source, page=page, page_size=page_size,
     )
     limit = _positive_int(limit, '--limit', default=10)
     semantic_plan = search.build_semantic_plan(query, modality)
     primary_keyword = (semantic_plan.get('search_queries') or [query])[0]
-    resp = api.fetch_remote_models(api_key, remote_source=remote_source, page=page, page_size=page_size, keyword=primary_keyword, sort=resolved_sort, model_types=model_types, base_models=base_models)
+    resp = api.fetch_remote_models(remote_source=remote_source, page=page, page_size=page_size, keyword=primary_keyword, sort=resolved_sort, model_types=model_types, base_models=base_models)
     payload = {'source': 'remote', 'remote_source': remote_source, 'query': {'keyword': primary_keyword, 'page': page, 'page_size': page_size, 'model_types': model_types, 'base_models': base_models, 'sort': resolved_sort}, 'semantic_plan': semantic_plan, 'platform_results': [], 'candidates': [], 'result': resp}
     if not api.result_is_ok(resp):
         api.finish_remote_result(resp, payload, action='search')
@@ -268,7 +260,6 @@ def cmd_info_from_link(target: str, *, api_key_arg: str | None=None, include_wor
     if resolved.get('input_kind') == 'workflow_link':
         print(json.dumps({'error': 'WORKFLOW_LINK_NOT_SUPPORTED', 'input_kind': 'workflow_link', 'input_value': resolved.get('input_value'), 'draft_id': resolved.get('resolved_object_id'), 'message': common.WORKFLOW_LINK_NOT_SUPPORTED_MESSAGE}, ensure_ascii=False, indent=2))
         sys.exit(2)
-    api_key = api.resolve_api_key(api_key_arg)
     original_object_id = str(resolved['resolved_object_id'])
     final_object_id = original_object_id
     out = remote.build_remote_info_output(final_object_id, api_key_arg=api_key_arg, include_workflow=include_workflow)
@@ -355,64 +346,62 @@ def cmd_run(args: argparse.Namespace):
         uploaded_videos = [api.upload_input_file(api_key, p) for p in args.video or []]
         final_attempt = None
         last_poll_result = None
-        for retry_index in range(WEBAPP_RETRY_LIMIT + 1):
-            attempt = api.create_remote_task_attempt(api_key, raw_app, preflight, args, uploaded_urls=uploaded_urls, uploaded_audios=uploaded_audios, uploaded_videos=uploaded_videos, use_async=not args.sync)
-            final_attempt = attempt
-            attempt_result = attempt.get('result') or {}
-            nested_data = attempt_result.get('data', {}) if isinstance(attempt_result, dict) else {}
-            if isinstance(nested_data, dict) and isinstance(nested_data.get('data'), dict):
-                nested_data = nested_data.get('data', {})
-            request_id = attempt_result.get('data', {}).get('requestId') or attempt_result.get('data', {}).get('request_id') or nested_data.get('requestId') or nested_data.get('request_id') or attempt_result.get('requestId') or attempt_result.get('request_id') if isinstance(attempt_result, dict) else None
-            task_id = attempt_result.get('data', {}).get('task_id') or attempt_result.get('data', {}).get('taskId') or nested_data.get('task_id') or nested_data.get('taskId') or attempt_result.get('task_id') or attempt_result.get('taskId') if isinstance(attempt_result, dict) else None
-            if request_id:
-                print(f'REQUEST_ID:{request_id}')
-                outputs_resp = api.poll_until_done(api_key, request_id)
-                outputs = api.extract_result_data(outputs_resp).get('outputs', [])
-                app_name = f"{(preflight_summary.get('identity') or {}).get('name') or 'AI app'}"
-                if not outputs:
-                    failed_status = 'Timeout' if outputs_resp.get('error') == 'TIMEOUT' else 'Failed'
-                    print(run_report.result_line(run_report.result_facts(
-                        status=failed_status, model=app_name, id=raw_app, request_id=request_id,
-                        message=outputs_resp.get('message') or outputs_resp.get('error'),
-                        before=balance_before, after=run_report.balance(api_key) if track_cost else None, batch_child=not track_cost)))
-                    print(json.dumps({'error': 'NO_OUTPUTS', 'detail': outputs_resp}, ensure_ascii=False), file=sys.stderr)
-                    sys.exit(1)
-                if not args.output:
-                    args.output = str(api.new_run_dir(raw_app, request_id))
-                saved_outputs, saved_paths, download_errors = api.download_outputs_safe(outputs, args.output)
-                try:
-                    api.write_run_manifest(
-                        args.output,
-                        request_id=request_id,
-                        outputs=outputs,
-                        saved_files=saved_paths,
-                        download_errors=download_errors,
-                        slug=raw_app,
-                        prompt=args.prompt,
-                        params=(final_attempt or {}).get('payload') or {},
-                    )
-                except Exception as exc:
-                    print(json.dumps({'error': 'RUN_MANIFEST_WRITE_FAILED', 'message': str(exc), 'output': args.output, 'request_id': request_id}, ensure_ascii=False), file=sys.stderr)
-                    sys.exit(1)
-                durations = [o['cost_time'] for o in outputs if isinstance(o.get('cost_time'), (int, float))]
-                millis = (outputs_resp.get('task', {}).get('cost_times') or {}).get('total_cost_time') or (max(durations) if durations else None)
+        attempt = api.create_remote_task_attempt(api_key, raw_app, preflight, args, uploaded_urls=uploaded_urls, uploaded_audios=uploaded_audios, uploaded_videos=uploaded_videos, use_async=not args.sync)
+        final_attempt = attempt
+        attempt_result = attempt.get('result') or {}
+        nested_data = attempt_result.get('data', {}) if isinstance(attempt_result, dict) else {}
+        if isinstance(nested_data, dict) and isinstance(nested_data.get('data'), dict):
+            nested_data = nested_data.get('data', {})
+        request_id = attempt_result.get('data', {}).get('requestId') or attempt_result.get('data', {}).get('request_id') or nested_data.get('requestId') or nested_data.get('request_id') or attempt_result.get('requestId') or attempt_result.get('request_id') if isinstance(attempt_result, dict) else None
+        task_id = attempt_result.get('data', {}).get('task_id') or attempt_result.get('data', {}).get('taskId') or nested_data.get('task_id') or nested_data.get('taskId') or attempt_result.get('task_id') or attempt_result.get('taskId') if isinstance(attempt_result, dict) else None
+        if request_id:
+            print(f'REQUEST_ID:{request_id}')
+            outputs_resp = api.poll_until_done(api_key, request_id)
+            outputs = api.extract_result_data(outputs_resp).get('outputs', [])
+            app_name = f"{(preflight_summary.get('identity') or {}).get('name') or 'AI app'}"
+            if not outputs:
+                failed_status = 'Timeout' if outputs_resp.get('error') == 'TIMEOUT' else 'Failed'
                 print(run_report.result_line(run_report.result_facts(
-                    status='Success', model=app_name, id=raw_app, request_id=request_id, millis=millis,
+                    status=failed_status, model=app_name, id=raw_app, request_id=request_id,
+                    message=outputs_resp.get('message') or outputs_resp.get('error'),
                     before=balance_before, after=run_report.balance(api_key) if track_cost else None, batch_child=not track_cost)))
-                api.emit_downloaded_outputs(saved_outputs, saved_paths)
-                if download_errors:
-                    print(json.dumps({'warning': 'DOWNLOAD_ERRORS', 'request_id': request_id, 'download_errors': download_errors, 'message': 'The task succeeded; some outputs could not be downloaded. They are recorded in run.json and the original URLs remain available.'}, ensure_ascii=False), file=sys.stderr)
-                return
-            if task_id:
-                print(f'TASK_ID:{task_id}')
-                task_status = attempt_result.get('data', {}).get('task_status') or nested_data.get('task_status') or attempt_result.get('task_status')
-                if task_status:
-                    print(f'TASK_STATUS:{task_status}')
-                ws_url = attempt_result.get('data', {}).get('ws_url') or nested_data.get('ws_url') or attempt_result.get('ws_url')
-                if ws_url:
-                    print(f'WS_URL:{ws_url}')
-                return
-            break
+                print(json.dumps({'error': 'NO_OUTPUTS', 'detail': outputs_resp}, ensure_ascii=False), file=sys.stderr)
+                sys.exit(1)
+            if not args.output:
+                args.output = str(api.new_run_dir(raw_app, request_id))
+            saved_outputs, saved_paths, download_errors = api.download_outputs_safe(outputs, args.output)
+            try:
+                api.write_run_manifest(
+                    args.output,
+                    request_id=request_id,
+                    outputs=outputs,
+                    saved_files=saved_paths,
+                    download_errors=download_errors,
+                    slug=raw_app,
+                    prompt=args.prompt,
+                    params=(final_attempt or {}).get('payload') or {},
+                )
+            except Exception as exc:
+                print(json.dumps({'error': 'RUN_MANIFEST_WRITE_FAILED', 'message': str(exc), 'output': args.output, 'request_id': request_id}, ensure_ascii=False), file=sys.stderr)
+                sys.exit(1)
+            durations = [o['cost_time'] for o in outputs if isinstance(o.get('cost_time'), (int, float))]
+            millis = (outputs_resp.get('task', {}).get('cost_times') or {}).get('total_cost_time') or (max(durations) if durations else None)
+            print(run_report.result_line(run_report.result_facts(
+                status='Success', model=app_name, id=raw_app, request_id=request_id, millis=millis,
+                before=balance_before, after=run_report.balance(api_key) if track_cost else None, batch_child=not track_cost)))
+            api.emit_downloaded_outputs(saved_outputs, saved_paths)
+            if download_errors:
+                print(json.dumps({'warning': 'DOWNLOAD_ERRORS', 'request_id': request_id, 'download_errors': download_errors, 'message': 'The task succeeded; some outputs could not be downloaded. They are recorded in run.json and the original URLs remain available.'}, ensure_ascii=False), file=sys.stderr)
+            return
+        if task_id:
+            print(f'TASK_ID:{task_id}')
+            task_status = attempt_result.get('data', {}).get('task_status') or nested_data.get('task_status') or attempt_result.get('task_status')
+            if task_status:
+                print(f'TASK_STATUS:{task_status}')
+            ws_url = attempt_result.get('data', {}).get('ws_url') or nested_data.get('ws_url') or attempt_result.get('ws_url')
+            if ws_url:
+                print(f'WS_URL:{ws_url}')
+            return
         print(json.dumps({'error': 'REMOTE_APP_RUN_ATTEMPT_FAILED', 'message': raw_app, 'detail': 'Remote app submit was attempted with currently confirmed fields. Service response attached for next payload alignment.', 'attempt': final_attempt, 'last_poll_result': last_poll_result, 'preflight': {'auth_mode': 'api_key_only', 'bizy_model_id': preflight.get('bizy_model_id'), 'version_id': preflight.get('version_id'), 'detail_ok': api.result_is_ok(preflight.get('detail')), 'webapp_detail_ok': api.result_is_ok(preflight.get('webapp_detail')), 'version_detail_ok': api.result_is_ok(preflight.get('version_detail')), 'workflow_ok': api.result_is_ok(preflight.get('workflow')), 'id_diagnosis': id_diagnosis, 'summary': preflight_summary, 'detail': api.unwrap_result_payload(preflight.get('detail')), 'webapp_detail': api.unwrap_result_payload(preflight.get('webapp_detail')), 'version_detail': api.unwrap_result_payload(preflight.get('version_detail')), 'workflow': api.unwrap_result_payload(preflight.get('workflow'))}}, ensure_ascii=False, indent=2), file=sys.stderr)
         sys.exit(1)
 

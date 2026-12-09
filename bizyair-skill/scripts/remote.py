@@ -144,9 +144,9 @@ def preflight_remote_app_run(api_key: str, bizy_model_id: str | int) -> dict[str
         detail = original_detail
         detail_data = api.extract_result_data(detail)
         if not api.result_is_ok(detail_attempt) or not detail_data.get('versions'):
-            fallback_model = api.find_remote_model_by_id(api_key, bizy_model_id, remote_source='community')
+            fallback_model = api.find_remote_model_by_id(bizy_model_id, remote_source='community')
             if fallback_model is None:
-                fallback_model = api.find_remote_model_by_id(api_key, bizy_model_id, remote_source='official')
+                fallback_model = api.find_remote_model_by_id(bizy_model_id, remote_source='official')
         versions = detail_data.get('versions') or (fallback_model or {}).get('versions') or []
         version_id = None
         if versions and isinstance(versions[0], dict):
@@ -270,11 +270,9 @@ def get_remote_contract_binding_keys(contract_data: dict[str, Any], logical_name
     return contract.get_remote_contract_binding_keys(contract_data, logical_name)
 
 def build_remote_executable_draft(*, bizy_model_id: str, detail_result: dict[str, Any] | None, webapp_detail: dict[str, Any] | None, fallback_model: dict[str, Any] | None, version_detail: dict[str, Any] | None, workflow: dict[str, Any] | None, execution_target: dict[str, Any] | None=None, resolved_contract: dict[str, Any] | None=None) -> dict[str, Any]:
-    detail_data = api.extract_result_data(detail_result)
     execution = execution_target or {}
     runtime_webapp_detail = execution.get('webapp_detail') or webapp_detail or {}
     webapp_detail_data = api.extract_result_data(runtime_webapp_detail)
-    version_data = api.extract_result_data(version_detail)
     workflow_data = api.extract_result_data(workflow)
     input_hints = contract.collect_required_input_hints(workflow_data)
     resolved = resolved_contract or contract.resolve_remote_input_contract(execution_target=execution, webapp_detail=webapp_detail, workflow=workflow)
@@ -289,7 +287,6 @@ def build_remote_executable_draft(*, bizy_model_id: str, detail_result: dict[str
             required_inputs.append({'type': media_type, 'count': hidden_count, 'required': True})
     if execution and (not execution.get('supported')):
         return {'required_inputs': required_inputs, 'candidate_fields': resolved.get('candidate_fields') or input_hints.get('candidate_fields', []), 'resolved_contract': resolved, 'status': 'info_only', 'support_scope': execution.get('support_scope'), 'message': execution.get('message')}
-    payload = api.build_remote_run_payload(str(bizy_model_id), {'bizy_model_id': str(bizy_model_id), 'version_id': version_data.get('id') or detail_data.get('bizy_model_version_id') or detail_data.get('version_id'), 'detail': detail_result or {}, 'webapp_detail': webapp_detail or {}, 'version_detail': version_detail or {}, 'workflow': workflow or {}, 'execution_target': execution}, argparse.Namespace(prompt=None, image=None, audio=None, video=None, aspect_ratio=None, resolution=None, steps=None, duration=None, seed=None, random_seed=False, model_name=None, width=None, height=None, param=None, output=None, sync=False))
     return {'required_inputs': required_inputs, 'candidate_fields': resolved.get('candidate_fields') or input_hints.get('candidate_fields', []), 'resolved_contract': resolved, 'status': 'draft_from_detail_version_workflow', 'execution_mode': execution.get('mode') or 'direct_webapp', 'execution_web_app_id': webapp_detail_data.get('id')}
 
 def build_remote_info_summary(*, bizy_model_id: str, detail_result: dict[str, Any] | None, webapp_detail: dict[str, Any] | None, fallback_model: dict[str, Any] | None, version_detail: dict[str, Any] | None, workflow: dict[str, Any] | None, execution_target: dict[str, Any] | None=None, resolved_contract: dict[str, Any] | None=None) -> dict[str, Any]:
@@ -434,8 +431,7 @@ def choose_remote_field_display_label(field: dict[str, Any], *, prefer_field_lab
     field_label = str(field.get('field_label') or '').strip()
     if prefer_field_label and field_label:
         return _humanize_remote_field_label(field_label)
-    generic_display_prefixes = ('Other controllable parameters',)
-    if display_name and (not display_name.startswith(generic_display_prefixes)):
+    if display_name and (not display_name.startswith(contract.GENERIC_FIELD_LABEL)):
         return display_name
     if field_label:
         humanized = _humanize_remote_field_label(field_label)
@@ -443,7 +439,7 @@ def choose_remote_field_display_label(field: dict[str, Any], *, prefer_field_lab
             return humanized
     logical_name = str(field.get('logical_name') or '').strip()
     logical_labels = {'prompt': 'text instruction (tells the model what to do this round)', 'negative_prompt': 'negative prompt (what should not appear)', 'aspect_ratio': 'aspect ratio / frame (orientation and composition ratio)', 'resolution': 'size / spec (quality or output tier)', 'width': 'width (pixels)', 'height': 'height (pixels)', 'duration': 'duration (seconds)', 'seed': 'randomness / seed (fix it to reproduce)', 'steps': 'sampling steps (refinement strength)', 'model_name': 'model tier', 'batch_size': 'generation count (how many per run)', 'sound': 'sound toggle', 'cfg_scale': 'motion strength', 'image': 'image asset', 'audio': 'audio asset', 'video': 'video asset'}
-    return logical_labels.get(logical_name, display_name or 'Other controllable parameters (needs confirmation)')
+    return logical_labels.get(logical_name, display_name or f'{contract.GENERIC_FIELD_LABEL} (needs confirmation)')
 
 def format_remote_option_values(field: dict[str, Any]) -> str | None:
     options = field.get('field_options') or []
@@ -747,7 +743,6 @@ def build_remote_info_output(app_id: str, *, api_key_arg: str | None=None, inclu
     webapp_data = api.extract_result_data(webapp_detail_attempt)
     detail_attempt = api.safe_request_json('GET', f'{BIZY_MODEL_DETAIL_URL}/{app_id}/detail', api_key)
     original_detail = api.unwrap_result_payload(detail_attempt) if detail_attempt.get('ok') else None
-    original_detail_data = api.extract_result_data(original_detail)
     prefer_webapp = should_prefer_webapp_identity(original_detail, webapp_detail_attempt)
     id_collision = detect_model_webapp_collision(original_detail, webapp_detail_attempt) if prefer_webapp else None
     fallback_model = None
@@ -759,9 +754,9 @@ def build_remote_info_output(app_id: str, *, api_key_arg: str | None=None, inclu
     else:
         detail = original_detail
         if not detail_attempt.get('ok'):
-            fallback_model = api.find_remote_model_by_id(api_key, app_id, remote_source='community')
+            fallback_model = api.find_remote_model_by_id(app_id, remote_source='community')
             if fallback_model is None:
-                fallback_model = api.find_remote_model_by_id(api_key, app_id, remote_source='official')
+                fallback_model = api.find_remote_model_by_id(app_id, remote_source='official')
             id_diagnosis = api.diagnose_remote_numeric_id(api_key, app_id)
         versions: list[dict[str, Any]] = []
         if isinstance(detail, dict):
@@ -810,7 +805,6 @@ def resolve_remote_prefill_target(target: str, *, api_key_arg: str | None=None) 
         return resolved
     if resolved.get('input_kind') == 'workflow_link':
         return {'ok': False, 'error': 'WORKFLOW_LINK_NOT_SUPPORTED', 'input_kind': 'workflow_link', 'input_value': resolved.get('input_value'), 'draft_id': resolved.get('resolved_object_id'), 'message': common.WORKFLOW_LINK_NOT_SUPPORTED_MESSAGE}
-    api_key = api.resolve_api_key(api_key_arg)
     original_object_id = str(resolved['resolved_object_id'])
     final_object_id = original_object_id
     return {'ok': True, 'input_kind': resolved.get('input_kind'), 'input_value': resolved.get('input_value'), 'normalized_url': resolved.get('normalized_url'), 'original_object_id': original_object_id, 'resolved_object_id': final_object_id, 'draft_resolution': None}

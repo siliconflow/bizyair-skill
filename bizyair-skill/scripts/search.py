@@ -451,10 +451,6 @@ def is_remote_candidate_object(item: dict[str, Any]) -> bool:
 
 
 def _cmd_pick_remote_candidates(query: str, modality: str, *, api_key_arg: str | None=None, remote_source: str='community', page: int=1, page_size: int=24, sort: str | None=None, base_models: str | None=None, limit: int=10, reply_format: str='json') -> None:
-    if not common.CATALOG_SEARCH_SUPPORTED:
-        print(json.dumps({'source': 'remote-pick', 'remote_source': remote_source, 'query': query, 'modality': modality, 'catalog_search_supported': False, 'candidates': [], 'platform_results': [], 'notice': f'Community/official list search for {common.SITE_LABEL} has been disabled by configuration. Alternatives: ① send me the BizyAir app link or numeric ID directly; ② use ModelZoo search (menu 6) to pick an underlying model.'}, ensure_ascii=False, indent=2))
-        return
-    api_key = api_key_arg or ''
     semantic_plan = build_semantic_plan(query, modality)
     resolved_sort = sort or ('Auto' if common.normalized_text(remote_source) == 'official' else 'Most Used')
     search_terms = list(semantic_plan.get('search_queries', [])) or build_candidate_search_terms(query, modality)
@@ -470,7 +466,7 @@ def _cmd_pick_remote_candidates(query: str, modality: str, *, api_key_arg: str |
         for current_page in range(page, page + max_pages_per_term):
             resp: dict[str, Any] = {}
             for retry_index in range(3):
-                resp = api.fetch_remote_models(api_key, remote_source=remote_source, page=current_page, page_size=page_size, keyword=term, sort=resolved_sort, model_types=APP_SEARCH_MODEL_TYPES, base_models=base_models)
+                resp = api.fetch_remote_models(remote_source=remote_source, page=current_page, page_size=page_size, keyword=term, sort=resolved_sort, model_types=APP_SEARCH_MODEL_TYPES, base_models=base_models)
                 status = resp.get('status') if isinstance(resp, dict) else None
                 if api.result_is_ok(resp) or (isinstance(status, int) and 400 <= status < 500):
                     break
@@ -624,17 +620,6 @@ def cmd_search_workflows(query: str, *, api_key_arg: str | None=None, remote_sou
         print(json.dumps(payload, ensure_ascii=False, indent=2), file=sys.stderr)
         raise SystemExit(2)
 
-    if not common.CATALOG_SEARCH_SUPPORTED:
-        payload = {
-            'source': 'remote-workflow-search',
-            'remote_source': remote_source,
-            'query': {'keyword': keyword, 'model_types': ['Workflow']},
-            'error': 'CATALOG_SEARCH_DISABLED',
-            'message': f'Community/official list search for {common.SITE_LABEL} has been disabled by configuration.',
-        }
-        print(json.dumps(payload, ensure_ascii=False, indent=2), file=sys.stderr)
-        raise SystemExit(1)
-
     normalized_source = common.normalized_text(remote_source) or 'community'
     resolved_sort = sort or ('Auto' if normalized_source == 'official' else 'Recently')
     page = max(1, int(page or 1))
@@ -646,7 +631,6 @@ def cmd_search_workflows(query: str, *, api_key_arg: str | None=None, remote_sou
     for retry_index in range(3):
         try:
             response = api.fetch_remote_models(
-                api_key_arg or '',
                 remote_source=normalized_source,
                 page=page,
                 page_size=page_size,

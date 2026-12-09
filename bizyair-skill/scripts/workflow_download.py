@@ -137,9 +137,9 @@ def _fetch_detail(key: str, object_id: str, *, required: bool=True) -> tuple[dic
     if detail:
         return detail, detail_resp
 
-    fallback = api.find_remote_model_by_id(key, object_id, remote_source="community")
+    fallback = api.find_remote_model_by_id(object_id, remote_source="community")
     if fallback is None:
-        fallback = api.find_remote_model_by_id(key, object_id, remote_source="official")
+        fallback = api.find_remote_model_by_id(object_id, remote_source="official")
     if fallback:
         return fallback, detail_resp
     if not required:

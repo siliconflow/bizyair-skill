@@ -9,6 +9,7 @@ from typing import Any
 
 import api
 import common
+import oss_multipart
 
 MODEL_TYPES = ('Checkpoint', 'VAE', 'UNet', 'LoRA', 'Controlnet', 'CLIP', 'Upscaler', 'Detection', 'Other')
 
@@ -330,7 +331,7 @@ def _upload_one(api_key: str, item: dict[str, Any], model_type: str, index: int,
             return api.extract_result_data(refreshed) or {}
 
         upload_progress = _ProgressPrinter('Uploading')
-        info = api.upload_model_file_oss(
+        info = oss_multipart.upload_model_file(
             file_path, token_inner,
             token_refresh=refresh,
             concurrency=concurrency,

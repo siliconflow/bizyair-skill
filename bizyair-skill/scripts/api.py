@@ -1,5 +1,5 @@
 from __future__ import annotations
-import argparse, base64, hashlib, hmac, http.client, json, mimetypes, os, random, re, sys, time, urllib.parse, urllib.request
+import argparse, base64, hashlib, hmac, json, mimetypes, os, random, re, sys, time, urllib.parse, urllib.request
 from email.utils import formatdate
 from pathlib import Path
 from paths import load_config_json, resolve_output_root
@@ -15,6 +15,8 @@ from common import (
     INPUT_COMMIT_URL, MAX_POLL_SECONDS, OUTPUTS_URL, poll_delay,
     RESOLVE_VERSION_URL, UPLOAD_TOKEN_URL, WEBAPP_DETAIL_URL_TEMPLATE,
 )
+
+USER_AGENT = 'BizyAir-Skill/1.0'
 
 _PLACEHOLDER_API_KEYS = {
     'your_api_key_here',
@@ -53,9 +55,7 @@ def normalize_model_types(value: str | list[str] | tuple[str, ...] | None) -> li
             result.append(text)
     return result
 
-def fetch_remote_models(api_key: str, *, remote_source: str='community', page: int=1, page_size: int=10, keyword: str | None=None, sort: str | None=None, model_types: str | list[str] | tuple[str, ...] | None=None, base_models: str | None=None) -> dict[str, Any]:
-    if not common.CATALOG_SEARCH_SUPPORTED:
-        return {'ok': False, 'status': None, 'error': {'code': None, 'message': f'Community/official list search for {common.SITE_LABEL} has been disabled by configuration.'}}
+def fetch_remote_models(*, remote_source: str='community', page: int=1, page_size: int=10, keyword: str | None=None, sort: str | None=None, model_types: str | list[str] | tuple[str, ...] | None=None, base_models: str | None=None) -> dict[str, Any]:
     resolved_sort = sort or ('Auto' if common.normalized_text(remote_source) == 'official' else 'Most Used')
     params: list[tuple[str, Any]] = [('current', page), ('page_size', page_size), ('sort', resolved_sort)]
     if keyword is not None:
@@ -68,16 +68,16 @@ def fetch_remote_models(api_key: str, *, remote_source: str='community', page: i
         params.append(('mode', 'official'))
     return safe_request_json_public('GET', remote.remote_list_endpoint(remote_source), params=params)
 
-def find_remote_model_by_id(api_key: str, bizy_model_id: str | int, *, remote_source: str='community') -> dict[str, Any] | None:
+def find_remote_model_by_id(bizy_model_id: str | int, *, remote_source: str='community') -> dict[str, Any] | None:
     target = str(bizy_model_id)
     sort = 'Auto' if common.normalized_text(remote_source) == 'official' else 'Most Used'
-    resp = fetch_remote_models(api_key, remote_source=remote_source, page=1, page_size=100, keyword='', sort=sort, model_types=None)
+    resp = fetch_remote_models(remote_source=remote_source, page=1, page_size=100, keyword='', sort=sort, model_types=None)
     items = extract_result_data(resp).get('list', [])
     for item in items:
         if str(item.get('id')) == target:
             return item
     for model_type in ['Application', 'Workflow']:
-        resp = fetch_remote_models(api_key, remote_source=remote_source, page=1, page_size=100, keyword='', sort=sort, model_types=model_type)
+        resp = fetch_remote_models(remote_source=remote_source, page=1, page_size=100, keyword='', sort=sort, model_types=model_type)
         items = extract_result_data(resp).get('list', [])
         for item in items:
             if str(item.get('id')) == target:
@@ -92,7 +92,7 @@ def safe_request_json_public(method: str, url: str, *, params: dict[str, Any] | 
     if params:
         url = url + '?' + urllib.parse.urlencode(params, doseq=True)
     body = None
-    req_headers = {'Content-Type': 'application/json', 'Accept': 'application/json', 'User-Agent': 'BizyAir-Skill/1.0', 'lang': common.request_lang()}
+    req_headers = {'Content-Type': 'application/json', 'Accept': 'application/json', 'User-Agent': USER_AGENT, 'lang': common.request_lang()}
     if headers:
         req_headers.update(headers)
     if payload is not None:
@@ -220,7 +220,7 @@ def fetch_remote_workflow_from_url(url: str | None) -> dict[str, Any]:
     host = (parsed.hostname or '').lower()
     if not any(host == allowed or host.endswith('.' + allowed) for allowed in _WORKFLOW_URL_ALLOWED_HOSTS):
         return {'ok': False, 'error': f'blocked_host: {host}'}
-    req = urllib.request.Request(target, headers={'User-Agent': 'Mozilla/5.0'})
+    req = urllib.request.Request(target, headers={'User-Agent': USER_AGENT})
     try:
         with urllib.request.urlopen(req, timeout=DEFAULT_TIMEOUT) as resp:
             raw = resp.read().decode('utf-8')
@@ -235,7 +235,7 @@ def safe_request_json(method: str, url: str, api_key: str, *, params: dict[str, 
     if params:
         url = url + '?' + urllib.parse.urlencode(params)
     body = None
-    req_headers = {'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json', 'lang': common.request_lang(), 'User-Agent': 'BizyAir-Skill/1.0'}
+    req_headers = {'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json', 'lang': common.request_lang(), 'User-Agent': USER_AGENT}
     if headers:
         req_headers.update(headers)
     if payload is not None:
@@ -299,8 +299,8 @@ def diagnose_remote_numeric_id(api_key: str | None, raw_id: str) -> dict[str, An
             model_data = extract_result_data(model_detail)
             if model_data.get('id'):
                 result['id_collision'] = {'requested_id': str(raw_id), 'model': {'id': model_data.get('id'), 'name': model_data.get('name'), 'type': model_data.get('type')}, 'webapp': result['matched_webapp'], 'resolution': 'webapp_app_version'}
-        community = find_remote_model_by_id(api_key, str(raw_id), remote_source='community')
-        official = None if community else find_remote_model_by_id(api_key, str(raw_id), remote_source='official')
+        community = find_remote_model_by_id(str(raw_id), remote_source='community')
+        official = None if community else find_remote_model_by_id(str(raw_id), remote_source='official')
         matched = community or official
         if matched:
             result['matched_remote_bizy_model'] = search.summarize_remote_candidate(matched)
@@ -335,13 +335,10 @@ def read_key_from_skill_config() -> str | None:
 
 def _load_retryable_codes() -> tuple[set[int], set[int]]:
     config_dir = Path(__file__).resolve().parent.parent / 'config'
-    ec_file = config_dir / 'error_codes.json'
-    if ec_file.exists():
-        data = json.loads(ec_file.read_text(encoding='utf-8'))
-        biz = {int(k) for k in (data.get('retryable_biz_codes') or {}).keys()}
-        http = set(data.get('retryable_http_codes') or [])
-        return biz, http
-    return {20049, 20050, 20051, 30039, 30040, 30015, 30016, 30018, 50600, 50601, 50602, 50603, 50604}, {429, 402}
+    data = json.loads((config_dir / 'error_codes.json').read_text(encoding='utf-8'))
+    biz = {int(k) for k in (data.get('retryable_biz_codes') or {}).keys()}
+    http = set(data.get('retryable_http_codes') or [])
+    return biz, http
 
 _RETRYABLE_BIZ_CODES, _RETRYABLE_HTTP_CODES = _load_retryable_codes()
 
@@ -482,25 +479,6 @@ def _crc64_tables() -> tuple[list[int], ...]:
 _CRC64_TABLES = _crc64_tables()
 
 
-def crc64_ecma(data: bytes) -> int:
-    crc = 0xFFFFFFFFFFFFFFFF
-    length = len(data)
-    end = length - (length % 8)
-    tables = _CRC64_TABLES
-    index = 0
-    while index < end:
-        crc ^= int.from_bytes(data[index:index + 8], 'little')
-        crc = (tables[7][crc & 0xFF] ^ tables[6][(crc >> 8) & 0xFF]
-               ^ tables[5][(crc >> 16) & 0xFF] ^ tables[4][(crc >> 24) & 0xFF]
-               ^ tables[3][(crc >> 32) & 0xFF] ^ tables[2][(crc >> 40) & 0xFF]
-               ^ tables[1][(crc >> 48) & 0xFF] ^ tables[0][(crc >> 56) & 0xFF])
-        index += 8
-    table = tables[0]
-    for byte in data[end:]:
-        crc = table[(crc ^ byte) & 0xFF] ^ (crc >> 8)
-    return crc ^ 0xFFFFFFFFFFFFFFFF
-
-
 def _crc64_update(crc: int, data: bytes) -> int:
     length = len(data)
     end = length - (length % 8)
@@ -517,6 +495,10 @@ def _crc64_update(crc: int, data: bytes) -> int:
     for byte in data[end:]:
         crc = table[(crc ^ byte) & 0xFF] ^ (crc >> 8)
     return crc
+
+
+def crc64_ecma(data: bytes) -> int:
+    return _crc64_update(0xFFFFFFFFFFFFFFFF, data) ^ 0xFFFFFFFFFFFFFFFF
 
 
 def model_file_signature(file_path: str, *, chunk_size: int = 4 * 1024 * 1024,
@@ -543,19 +525,6 @@ def model_file_signature(file_path: str, *, chunk_size: int = 4 * 1024 * 1024,
     if progress:
         progress(size, total)
     return {'sign': sign, 'md5_b64': md5_b64, 'size': size}
-
-
-def upload_model_file_oss(file_path: str, token_inner: dict[str, Any], *, chunk_size: int = 8 * 1024 * 1024,
-                          token_refresh: Any = None, concurrency: int = 6, progress: Any = None,
-                          restart: bool = False, checkpoint_name: str | None = None) -> dict[str, Any]:
-    return oss_multipart.upload_model_file(
-        file_path, token_inner,
-        token_refresh=token_refresh,
-        concurrency=concurrency,
-        progress=progress,
-        restart=restart,
-        checkpoint_name=checkpoint_name,
-    )
 
 
 def clear_model_upload_checkpoint(checkpoint_path: str) -> None:
@@ -801,24 +770,12 @@ def create_remote_task_attempt(api_key: str, bizy_model_id: str, preflight: dict
     result = safe_request_json('POST', CREATE_URL, api_key, payload=payload, headers=headers, timeout=120)
     return {'payload': payload, 'result': result, 'auth_mode': 'api_key', 'submit_route': 'openapi_create_api_key'}
 
-def _resolve_task_query_url(template: str, request_id: str) -> str | None:
-    if '{request_id}' in str(template or ''):
-        return str(template).replace('{request_id}', request_id)
-    return None
-
-
 def query_detail(api_key: str, request_id: str) -> dict[str, Any]:
-    url = _resolve_task_query_url(DETAIL_URL, request_id)
-    if url:
-        return request_json('GET', url, api_key)
-    return request_json('GET', DETAIL_URL, api_key, params={'requestId': request_id})
+    return request_json('GET', DETAIL_URL.format(request_id=request_id), api_key)
 
 
 def query_outputs(api_key: str, request_id: str) -> dict[str, Any]:
-    url = _resolve_task_query_url(OUTPUTS_URL, request_id)
-    if url:
-        return request_json('GET', url, api_key)
-    return request_json('GET', OUTPUTS_URL, api_key, params={'requestId': request_id})
+    return request_json('GET', OUTPUTS_URL.format(request_id=request_id), api_key)
 
 def normalize_output_extension(ext: str | None) -> str | None:
     if not ext:
@@ -866,7 +823,7 @@ def download_file(url: str, output_path: str, *, preferred_ext: str | None=None)
     last_exc: Exception | None = None
     for attempt in range(attempts):
         try:
-            req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
+            req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT})
             with urllib.request.urlopen(req, timeout=300) as resp:
                 final_url = resp.geturl() or url
                 content_type = resp.headers.get('Content-Type')

@@ -32,29 +32,23 @@ TASK_DEFAULTS = {'text-to-image': 'bpro-t2i', 'illustration-anime': 'bpro-t2i', 
 
 def _load_routes_config():
     config_dir = SCRIPT_DIR.parent / 'config'
-    routes_file = config_dir / 'routes.json'
-    if routes_file.exists():
-        data = json.loads(routes_file.read_text(encoding='utf-8'))
-        table = {}
-        names = {}
-        for slug, info in (data.get('image') or {}).items():
-            table[slug] = {'endpoint': info['endpoint'], 'modality': 'image'}
-            if info.get('name'):
-                names[slug] = info['name']
-        for slug, info in (data.get('video') or {}).items():
-            table[slug] = {'endpoint': info['endpoint'], 'modality': 'video'}
-            if info.get('name'):
-                names[slug] = info['name']
-        return table, data.get('scene_number_map') or {}, names
-    return {}, {}, {}
+    data = json.loads((config_dir / 'routes.json').read_text(encoding='utf-8'))
+    table = {}
+    names = {}
+    for slug, info in (data.get('image') or {}).items():
+        table[slug] = {'endpoint': info['endpoint'], 'modality': 'image'}
+        if info.get('name'):
+            names[slug] = info['name']
+    for slug, info in (data.get('video') or {}).items():
+        table[slug] = {'endpoint': info['endpoint'], 'modality': 'video'}
+        if info.get('name'):
+            names[slug] = info['name']
+    return table, data.get('scene_number_map') or {}, names
 
 def _load_menus_config():
     config_dir = SCRIPT_DIR.parent / 'config'
-    menus_file = config_dir / 'menus.json'
-    if menus_file.exists():
-        data = json.loads(menus_file.read_text(encoding='utf-8'))
-        return data.get('image_menu', ''), data.get('video_menu', '')
-    return '', ''
+    data = json.loads((config_dir / 'menus.json').read_text(encoding='utf-8'))
+    return data.get('image_menu', ''), data.get('video_menu', '')
 
 _rt, _snm, _cfg_names = _load_routes_config()
 _im, _vm = _load_menus_config()
@@ -63,8 +57,6 @@ IMAGE_SCENE_MENU = _im
 VIDEO_SCENE_MENU = _vm
 SCENE_NUMBER_MAP = _snm
 MODEL_DISPLAY_NAMES = _cfg_names
-
-COMPILER_RULES = {slug: {'defaults': {}} for slug in ROUTE_TABLE}
 
 CONFIGURED_MAX_BATCH_CONCURRENCY_FALLBACK = 3
 
@@ -443,7 +435,6 @@ def friendly_error_message(payload: dict) -> str | None:
         return 'The legacy local catalog channel has been shut down. The fixed image and video entries still work directly; for everything else use online search or open the detail page.'
     if bucket == 'remote_app_run_not_supported':
         reason = str(payload.get('reason') or '')
-        feedback_channel = str(payload.get('feedback_channel') or '')
         if reason == 'workflow_without_ref_app':
             return 'This is a pure ComfyUI workflow with no matching AI app version, so running it directly is not supported yet. You can open it on the BizyAir website and load it into the ComfyUI editor to run it manually.'
         return 'The information and parameters are ready. However, the backend has not fully opened this path yet, so we will not run it directly this round.'

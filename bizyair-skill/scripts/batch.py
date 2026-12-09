@@ -19,7 +19,7 @@ import dispatch_common
 import remote
 import run_report
 from dispatch_common import (
-    COMPILER_RULES, CONFIGURED_MAX_BATCH_CONCURRENCY_FALLBACK,
+    CONFIGURED_MAX_BATCH_CONCURRENCY_FALLBACK,
     CONFIGURED_MAX_BATCH_TASKS_FALLBACK, ROUTE_TABLE,
     RUNTIME_STATE_DISABLED_ENV, SCENE_NUMBER_MAP,
     SYSTEM_MAX_BATCH_CONCURRENCY, SYSTEM_MAX_BATCH_TASKS,
@@ -145,7 +145,7 @@ def build_task_args(base_args: argparse.Namespace, task: dict) -> argparse.Names
 def should_batch_use_defaults(task_args: argparse.Namespace, model: str | None) -> bool:
     if task_args.run_with_defaults or card.allows_explicit_defaults(task_args):
         return True
-    if model in COMPILER_RULES and (not card.has_explicit_tuning(task_args)):
+    if model in ROUTE_TABLE and (not card.has_explicit_tuning(task_args)):
         return True
     return False
 
@@ -426,7 +426,6 @@ def create_unique_batch_dirs() -> tuple[str, Path, Path]:
 
 
 def launch_batch_watchdog(status_path: Path, worker_pid: int, watchdog_log: Path) -> subprocess.Popen:
-    dispatch_script = Path(__file__).resolve().with_name('dispatch.py')
     watchdog_env = dict(os.environ)
     watchdog_env.pop('BIZYAIR_API_KEY', None)
     watchdog_env[RUNTIME_STATE_DISABLED_ENV] = '1'
@@ -436,7 +435,7 @@ def launch_batch_watchdog(status_path: Path, worker_pid: int, watchdog_log: Path
         return subprocess.Popen(
             [
                 sys.executable,
-                str(dispatch_script),
+                str(dispatch_common.DISPATCH_SCRIPT),
                 '--batch-watchdog-file', str(status_path.resolve()),
                 '--batch-worker-pid', str(worker_pid),
             ],

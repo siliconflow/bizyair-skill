@@ -269,9 +269,9 @@ def resolve_app_version(api_key: str, target: str | int) -> dict[str, Any]:
             'bizy_model_version_id': str(data['id']), 'name': data.get('name'),
             'ref_bizy_model_id': data.get('ref_bizy_model_id'), 'resolved_from': 'webapp-detail',
         }
-    model = api.find_remote_model_by_id(api_key, target_id, remote_source='community')
+    model = api.find_remote_model_by_id(target_id, remote_source='community')
     if model is None:
-        model = api.find_remote_model_by_id(api_key, target_id, remote_source='official')
+        model = api.find_remote_model_by_id(target_id, remote_source='official')
     versions = (model or {}).get('versions') or []
     version_id = versions[0].get('id') if versions and isinstance(versions[0], dict) else None
     if version_id is not None:

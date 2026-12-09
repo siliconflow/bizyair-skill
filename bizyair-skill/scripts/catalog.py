@@ -70,7 +70,7 @@ def fetch_all_apps(api_key: str) -> tuple[list[dict[str, Any]], Any, bool]:
     items: list[dict[str, Any]] = []
     total = None
     for page in range(1, MAX_PAGES + 1):
-        resp = api.fetch_remote_models(api_key, remote_source='community', page=page,
+        resp = api.fetch_remote_models(remote_source='community', page=page,
                                        page_size=100, keyword='', sort='Most Used', model_types=['Application'])
         api.require_ok(resp, 'app catalog')
         data = api.extract_result_data(resp) or {}

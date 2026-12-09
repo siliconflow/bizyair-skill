@@ -229,7 +229,6 @@ def grid_sort(value: str | None) -> str:
 def build_list_markdown(payload: dict[str, Any]) -> str:
     title = 'My published content' if payload.get('scope') == 'my-published' else 'My forked content'
     sources = payload.get('sources') or {}
-    counts = payload.get('counts') or {}
     bits = []
     if sources.get('creations', {}).get('requested'):
         total = sources['creations'].get('total')

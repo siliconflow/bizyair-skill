@@ -17,8 +17,6 @@ def configure_stdio() -> None:
 
 configure_stdio()
 
-SITE = 'ai'
-
 API_BASE = 'https://api.bizyair.ai'
 
 CREATE_URL = 'https://api.bizyair.ai/v1/webapp/task/openapi/create'
@@ -59,8 +57,6 @@ GPU_PRICING_URL = 'https://pricing.bizyair.ai/v1/modelzoo/gpu_pricing'
 
 MODELZOO_TASK_URL = 'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/{key}'
 
-
-CATALOG_SEARCH_SUPPORTED = True
 
 def client_config() -> dict[str, Any]:
     try:
@@ -122,8 +118,6 @@ def poll_delay(elapsed_seconds: float) -> int:
     return 1 if elapsed_seconds < 15 else 2 if elapsed_seconds < 60 else POLL_INTERVAL
 
 MAX_POLL_SECONDS = 900
-
-WEBAPP_RETRY_LIMIT = 0
 
 SEARCH_MIN_ROUNDS = 3
 

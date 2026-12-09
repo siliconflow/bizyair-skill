@@ -8,16 +8,15 @@ from typing import Any
 
 import api
 import common
+from common import (
+    COMMUNITY_APP_URL as APP_PAGE_URL, COMMUNITY_URL,
+    COMMUNITY_WORKFLOW_URL as MODEL_PAGE_URL, MY_MODEL_PAGE_URL, OFFICIAL_URL,
+)
 
 META_BASE = 'https://meta.bizyair.ai'
 MODELS_URL = META_BASE + '/v1/bizy_models'
-COMMUNITY_URL = MODELS_URL + '/community'
-OFFICIAL_URL = MODELS_URL + '/official'
 DETAIL_URL = MODELS_URL + '/{model_id}/detail'
 USER_MODELS_URL = META_BASE + '/v1/userspace/{user_id}/bizy_models'
-MODEL_PAGE_URL = 'https://www.bizyair.ai/community/models/publicity/{id}'
-MY_MODEL_PAGE_URL = 'https://www.bizyair.ai/community/models/my/{id}'
-APP_PAGE_URL = 'https://www.bizyair.ai/community/app/{id}'
 
 SUPPORTED_SORTS = {'Most Used', 'Recently', 'Auto'}
 DEFAULT_SORT = 'Most Used'

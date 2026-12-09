@@ -12,6 +12,8 @@ from common import (
     add_unique_key,
 )
 
+GENERIC_FIELD_LABEL = 'Other controllable parameters'
+
 def is_negative_prompt_key(field_name: str | None, field_label: str | None=None) -> bool:
     raw = ' '.join([str(field_name or '').strip(), str(field_label or '').strip()])
     lowered = raw.lower()
@@ -531,8 +533,6 @@ def collect_required_input_hints(workflow_data: dict[str, Any]) -> dict[str, Any
     nodes = graph.get('nodes', []) if isinstance(graph, dict) else []
     candidate_fields: list[str] = []
     for node in nodes:
-        node_type = str(node.get('type') or '')
-        lowered = node_type.lower()
         node_id = node.get('id')
         for inp in node.get('inputs') or []:
             name = str((inp or {}).get('name') or (inp or {}).get('label') or '').strip()
@@ -671,9 +671,9 @@ def humanize_remote_prefill_label(node: dict[str, Any]) -> str:
         if label and label not in translated_tokens:
             translated_tokens.append(label)
     if translated_tokens:
-        return f"Other controllable parameters ({' / '.join(translated_tokens[:3])})"
+        return f"{GENERIC_FIELD_LABEL} ({' / '.join(translated_tokens[:3])})"
     type_labels = {'number': 'number', 'slider': 'number', 'select': 'choice', 'dropdown': 'choice', 'radio': 'choice', 'checkbox': 'toggle', 'switch': 'toggle', 'boolean': 'toggle', 'text': 'text', 'textarea': 'text', 'customtext': 'text'}
     type_label = type_labels.get(field_type)
     if type_label:
-        return f'Other controllable parameters ({type_label})'
-    return 'Other controllable parameters (needs confirmation)'
+        return f'{GENERIC_FIELD_LABEL} ({type_label})'
+    return f'{GENERIC_FIELD_LABEL} (needs confirmation)'

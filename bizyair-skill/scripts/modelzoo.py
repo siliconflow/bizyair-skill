@@ -308,8 +308,6 @@ def _strip_default_media(value: Any, default_urls: set[str]) -> Any:
     if isinstance(value, list):
         filtered = [u for u in value if str(u) not in default_urls]
         return filtered if filtered else value
-    if isinstance(value, str) and value in default_urls:
-        return value
     return value
 
 
@@ -490,7 +488,6 @@ def save_task_outputs(
     prompt: str | None = None,
     params: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    from paths import resolve_output_root
 
     raw_output = str(output_path).strip() if output_path else ""
     if raw_output:
