@@ -97,7 +97,7 @@ def _dump_json(data, *, value_limit: int | None=DEFAULT_VALUE_LIMIT):
     print(json.dumps(_truncate_long_values(data, value_limit), ensure_ascii=False, indent=2))
 
 
-def _format_price_tables(tables: list) -> str:
+def _format_price_tables(tables: list, min_credits=None) -> str:
     parts: list[str] = []
     for table in tables or []:
         if not isinstance(table, dict):
@@ -117,6 +117,8 @@ def _format_price_tables(tables: list) -> str:
                     label = ' / '.join(str(cell) for cell in row)
                 elif row not in (None, ''):
                     label = str(row)
+            if min_credits is not None and common.credits_to_usd(value) is not None and common.credits_to_usd(value) < common.credits_to_usd(min_credits):
+                value = min_credits
             usd_text = common.format_usd(value)
             price_text = usd_text or str(value)
             segment = f'{label}={price_text}/{unit}' if label else f'{price_text}/{unit}'
@@ -126,9 +128,9 @@ def _format_price_tables(tables: list) -> str:
     return ' | '.join(parts)
 
 
-def _price_text(data: dict) -> str | None:
+def _price_text(data: dict, min_credits=None) -> str | None:
     tables = data.get("price_tables") or []
-    return (data.get("price_table") or {}).get("simple_price_text") or (_format_price_tables(tables) if tables else None)
+    return (data.get("price_table") or {}).get("simple_price_text") or (_format_price_tables(tables, min_credits) if tables else None)
 
 
 def _run_script_command(module_name: str, flags: list[str], rest: list[str]) -> None:
@@ -406,7 +408,9 @@ def _modelzoo_price(rest: list[str]):
     key = _get_key(rest)
     result = _api.require_ok(modelzoo.get_price(key, endpoint), 'modelzoo-price')
     data = (result.get("data") or {}).get("data") or result.get("data") or {}
-    simple = _price_text(data)
+    detail = modelzoo.get_detail(key, endpoint)
+    detail_data = (detail.get("data") or {}).get("data") or detail.get("data") or {}
+    simple = _price_text(data, detail_data.get("min_credits"))
     if simple:
         print(f"Price: {simple}")
     if "--full" in rest or not simple:
