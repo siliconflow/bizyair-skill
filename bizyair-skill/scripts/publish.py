@@ -111,6 +111,9 @@ def _parse_args(rest: list[str]) -> dict[str, Any]:
             options['public'] = True
         elif flag == '--private':
             options['public'] = False
+        elif flag.startswith('-') and flag not in {'--confirm-publish', '--dry-run', '--restart-upload'}:
+            print(f'Unknown option: {flag}', file=sys.stderr)
+            raise SystemExit(2)
         index += 1
     return options
 
@@ -429,10 +432,12 @@ def cmd_model_publish(rest: list[str]) -> None:
         try:
             exists = api.model_exists(api_key, str(options['name']).strip(), str(options['type']).strip())
         except Exception:
-            exists = False
+            exists = None
         card = _plan_card(options, versions, note='--dry-run: local validation, signature computation and two read-only platform checks (base-model dictionary + duplicate name); no files are uploaded and no model is created.')
         card['dry_run'] = True
         card['name_exists'] = exists
+        if exists is None:
+            card['name_check'] = 'could not run: the name lookup failed, so name_exists is unknown'
         if warning:
             card['base_model_warning'] = warning
         print(json.dumps(card, ensure_ascii=False, indent=2))

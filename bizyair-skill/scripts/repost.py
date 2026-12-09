@@ -11,6 +11,7 @@ from typing import Any
 
 import api
 import common
+import publish
 import run_report
 
 INSTALL_COMMAND = 'curl -fsSL https://storage.bizyair.ai/cli-community/install.sh | sh'
@@ -127,6 +128,9 @@ def _parse_args(rest: list[str]) -> dict[str, Any]:
 
 
 def validate(options: dict[str, Any]) -> str:
+    if options['type'] and options['type'] not in publish.MODEL_TYPES:
+        print(f'--type must be one of: {publish.MODEL_TYPE_HELP} (got {options["type"]})', file=sys.stderr)
+        raise SystemExit(2)
     url = str(options['source_url'] or '').strip()
     if not url:
         print('Missing --source-url (a Civitai / HuggingFace / ModelScope link)', file=sys.stderr)
