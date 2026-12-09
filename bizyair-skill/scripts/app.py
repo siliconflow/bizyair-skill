@@ -126,6 +126,10 @@ def _validated_remote_query(*, modality: str | None, sort: str | None, remote_so
         )
     return (model_types, resolved_sort, _positive_int(page, '--page', default=1), _positive_int(page_size, '--page-size', default=10))
 
+
+def _env_override_note(source: str | None) -> str:
+    return '; this key comes from the BIZYAIR_API_KEY environment variable, which overrides config.json: update or unset the variable' if source == 'env' else ''
+
 def cmd_check(api_key_arg: str | None):
     key = api.resolve_api_key(api_key_arg)
     if not key:
@@ -135,19 +139,22 @@ def cmd_check(api_key_arg: str | None):
     http_status = (resp or {}).get('status')
     if not api.result_is_ok(resp):
         if http_status in (401, 403):
-            print(json.dumps({'status': 'invalid_key', 'key_prefix': key[:4] + '****', 'source': api.get_key_source(api_key_arg), 'message': 'The API key is invalid or expired; check it and configure it again', 'http_status': http_status}, ensure_ascii=False))
+            print(json.dumps({'status': 'invalid_key', 'key_prefix': key[:4] + '****', 'source': api.get_key_source(api_key_arg), 'message': 'The API key is invalid or expired; check it and configure it again' + _env_override_note(api.get_key_source(api_key_arg)), 'http_status': http_status}, ensure_ascii=False))
             sys.exit(1)
         print(json.dumps({'status': 'request_failed', 'error': 'REMOTE_REQUEST_FAILED', 'key_prefix': key[:4] + '****', 'source': api.get_key_source(api_key_arg), 'http_status': http_status, 'message': api.request_error_message(resp)}, ensure_ascii=False), file=sys.stderr)
         sys.exit(1)
     inner = resp.get('data') if isinstance(resp, dict) else {}
     biz_code = inner.get('code') if isinstance(inner, dict) else None
     if biz_code != 20000:
-        print(json.dumps({'status': 'invalid_key', 'key_prefix': key[:4] + '****', 'source': api.get_key_source(api_key_arg), 'message': 'The API key is invalid or expired; check it and configure it again', 'http_status': http_status, 'server_code': biz_code}, ensure_ascii=False))
+        print(json.dumps({'status': 'invalid_key', 'key_prefix': key[:4] + '****', 'source': api.get_key_source(api_key_arg), 'message': 'The API key is invalid or expired; check it and configure it again' + _env_override_note(api.get_key_source(api_key_arg)), 'http_status': http_status, 'server_code': biz_code}, ensure_ascii=False))
         sys.exit(1)
     data = api.extract_result_data(resp)
     total_amount = _wallet_total(data)
     if isinstance(total_amount, (int, float)) and total_amount <= 0:
         print(json.dumps({'status': 'no_balance', 'key_prefix': key[:4] + '****', 'source': api.get_key_source(api_key_arg), 'balance_usd': common.format_usd(total_amount), 'message': f'The API key is valid but the balance is {common.format_usd(total_amount)}; top up before use'}, ensure_ascii=False))
+        sys.exit(1)
+    if not isinstance(total_amount, (int, float)):
+        print(json.dumps({'status': 'balance_unreadable', 'key_prefix': key[:4] + '****', 'source': api.get_key_source(api_key_arg), 'message': 'The API key is accepted but the balance fields could not be read as numbers; run wallet to inspect the raw response'}, ensure_ascii=False))
         sys.exit(1)
     print(json.dumps({'status': 'ok', 'key_prefix': key[:4] + '****', 'source': api.get_key_source(api_key_arg)}, ensure_ascii=False))
 
@@ -166,17 +173,12 @@ def cmd_wallet(api_key_arg: str | None):
     source = api.get_key_source(api_key_arg)
     data = api.extract_result_data(resp)
     total_amount = _wallet_total(data)
-    if isinstance(total_amount, (int, float)):
-        if total_amount >= 50000:
-            verdict = 'Very healthy — go ahead, that is serious firepower~'
-        elif total_amount >= 10000:
-            verdict = 'Still comfortable; a normal run for a while should be fine~'
-        elif total_amount >= 3000:
-            verdict = 'It can hold for a bit, but do not go wild — keep an eye on the balance.'
-        else:
-            verdict = 'Getting tight; top up soon so a run does not stall halfway through.'
-    else:
+    if not isinstance(total_amount, (int, float)):
         verdict = 'Balance fields are incomplete; hold off on running tasks for now and retry later or check the endpoint response.'
+    elif total_amount < 0:
+        verdict = 'Account is overdrawn (negative balance); top up before running anything.'
+    else:
+        verdict = None
     charge_display = _wallet_amount(data, 'recharge_balance', 'recharge_balance_amount', 'charge_balance', 'charge_balance_amount')
     gift_display = _wallet_amount(data, 'gift_balance', 'gift_balance_amount')
     total_display = total_amount if isinstance(total_amount, (int, float)) else None
@@ -211,7 +213,7 @@ def cmd_wallet(api_key_arg: str | None):
             'credits_per_usd': int(common.CREDITS_PER_USD),
         },
         'summary': summary,
-        'verdict': verdict,
+        **({'verdict': verdict} if verdict else {}),
         'raw': resp,
     }, ensure_ascii=False, indent=2))
 

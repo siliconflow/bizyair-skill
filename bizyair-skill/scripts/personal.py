@@ -70,12 +70,15 @@ def _parse_list_args(rest: list[str]) -> dict[str, Any]:
         'reply_format': 'markdown', 'api_key': None,
     }
     index = 0
+    kinds_seen = None
     while index < len(rest):
         flag = rest[index]
         if flag in {'--kind', '--type', '--limit', '--page', '--keyword', '--sort', '--reply-format', '--api-key'}:
             value = _take_value(rest, index, flag)
             if flag in {'--kind', '--type'}:
-                options['kinds'] = _parse_kinds(value)
+                parsed = _parse_kinds(value)
+                options['kinds'] = parsed if kinds_seen is None or 'all' in parsed else (kinds_seen | parsed) - {'all'}
+                kinds_seen = options['kinds']
             elif flag == '--limit':
                 options['limit'] = min(100, max(1, int(value))) if value.isdigit() else 10
             elif flag == '--page':
@@ -95,6 +98,18 @@ def _parse_list_args(rest: list[str]) -> dict[str, Any]:
     if options['reply_format'] not in {'json', 'markdown'}:
         print('--reply-format only supports json or markdown', file=sys.stderr)
         raise SystemExit(2)
+    if options['sort']:
+        kinds = options['kinds']
+        sources = []
+        if 'all' in kinds or 'creation' in kinds:
+            sources.append(('creations', gallery.resolve_sort(options['sort']), gallery.SUPPORTED_SORTS))
+        if 'all' in kinds or kinds & {'app', 'workflow', 'model'}:
+            sources.append(('assets', hub.resolve_sort(options['sort']), hub.SUPPORTED_SORTS))
+        bad = [name for name, resolved, allowed in sources if resolved not in allowed]
+        if bad:
+            print(json.dumps({'error': 'SORT_NOT_SUPPORTED', 'message': f"--sort {options['sort']!r} is not valid for: {', '.join(bad)}; narrow --kind or pick a sort every requested source supports.",
+                              'given': options['sort'], 'supported': {name: sorted(allowed) for name, _, allowed in sources}}, ensure_ascii=False, indent=2), file=sys.stderr)
+            raise SystemExit(2)
     return options
 
 

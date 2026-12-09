@@ -466,8 +466,8 @@ def friendly_error_message(payload: dict) -> str | None:
     return None
 
 def format_success_payload(payload: dict) -> str | None:
-    if payload.get('status') == 'ok' and payload.get('summary') and payload.get('verdict'):
-        return f"{payload['summary']}\n{payload['verdict']}"
+    if payload.get('status') == 'ok' and payload.get('summary'):
+        return '\n'.join(part for part in (payload['summary'], payload.get('verdict')) if part)
     return None
 
 def ensure_api_key_ready(api_key_arg: str | None) -> None:

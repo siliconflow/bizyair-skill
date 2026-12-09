@@ -195,6 +195,8 @@ def build_plan_markdown(payload: dict[str, Any]) -> str:
     wallet_bits = []
     if plan.get('wallet_total_credits') is not None:
         wallet_bits.append(f"{plan.get('wallet_total_usd')} ({int(plan['wallet_total_credits']):,} credits)")
+    if plan.get('credits_expire_days'):
+        wallet_bits.append(f"recharged balance expires in {_fmt_days(plan['credits_expire_days'])}")
     if plan.get('gift_expire_days'):
         wallet_bits.append(f"gift balance expires in {_fmt_days(plan['gift_expire_days'])}")
     if wallet_bits:
@@ -273,6 +275,7 @@ def _take_value(rest: list[str], index: int, flag: str) -> str:
 def _parse_args(rest: list[str]) -> dict[str, Any]:
     options: dict[str, Any] = {'page': 1, 'page_size': 20, 'limit': 20, 'reply_format': 'markdown', 'api_key': None, 'with_tiers': False}
     index = 0
+    page_size_given = False
     while index < len(rest):
         flag = rest[index]
         if flag in {'--page', '--page-size', '--limit', '--reply-format', '--api-key'}:
@@ -281,6 +284,7 @@ def _parse_args(rest: list[str]) -> dict[str, Any]:
                 options['page'] = max(1, int(value)) if value.isdigit() else 1
             elif flag == '--page-size':
                 options['page_size'] = min(100, max(1, int(value))) if value.isdigit() else 20
+                page_size_given = True
             elif flag == '--limit':
                 options['limit'] = min(100, max(1, int(value))) if value.isdigit() else 20
             elif flag == '--reply-format':
@@ -292,6 +296,8 @@ def _parse_args(rest: list[str]) -> dict[str, Any]:
         if flag == '--with-tiers':
             options['with_tiers'] = True
         index += 1
+    if not page_size_given:
+        options['page_size'] = max(options['page_size'], options['limit'])
     if options['reply_format'] not in {'json', 'markdown'}:
         print('--reply-format only supports json or markdown', file=sys.stderr)
         raise SystemExit(2)
