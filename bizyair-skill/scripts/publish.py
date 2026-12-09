@@ -444,8 +444,12 @@ def cmd_model_publish(rest: list[str]) -> None:
 
     name = str(options['name']).strip()
     model_type = str(options['type']).strip()
-    if api.model_exists(api_key, name, model_type):
-        print(f'A model with the same name already exists: {name} ({model_type}). Choose a different --name, or add a version under "my models".', file=sys.stderr)
+    exists = api.model_exists(api_key, name, model_type)
+    if exists is None:
+        print(f'Could not check whether a model named {name} ({model_type}) already exists, so nothing was uploaded. Rerun the same command; if it keeps failing, check the network and the API key.', file=sys.stderr)
+        raise SystemExit(1)
+    if exists:
+        print(f'A model with the same name already exists: {name} ({model_type}). Pick another --name, or have the user delete the old model on bizyair.ai first.', file=sys.stderr)
         raise SystemExit(1)
 
     uploaded: list[dict[str, Any]] = []
@@ -455,11 +459,9 @@ def cmd_model_publish(rest: list[str]) -> None:
                         concurrency=int(options['upload_concurrency']), restart=bool(options['restart_upload']))
             item['cover_url'] = _resolve_cover(api_key, item, index, len(versions), name=name, model_type=model_type)
             uploaded.append(item)
-    except PublishError as exc:
-        print(json.dumps({'ok': False, 'error': 'PUBLISH_FAILED', 'message': str(exc)}, ensure_ascii=False, indent=2))
-        raise SystemExit(1)
     except Exception as exc:
         print(json.dumps({'ok': False, 'error': 'PUBLISH_FAILED', 'message': str(exc)}, ensure_ascii=False, indent=2))
+        print('Upload did not finish. Rerun the same command with --confirm-publish to resume; add --restart-upload if resuming keeps failing; lower --upload-concurrency on a slow connection.', file=sys.stderr)
         raise SystemExit(1)
 
     payload_versions = [
