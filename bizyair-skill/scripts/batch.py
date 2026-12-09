@@ -201,7 +201,10 @@ def resolve_task_run_manifest_path(output_path: str | None) -> Path | None:
     candidate = Path(output_path)
     if candidate.is_dir() or not candidate.suffix:
         manifest_path = candidate / 'run.json'
-        return manifest_path if manifest_path.exists() else None
+        if manifest_path.exists():
+            return manifest_path
+        nested = sorted(candidate.glob('*/run.json'), key=lambda p: p.stat().st_mtime)
+        return nested[-1] if nested else None
     sidecar = candidate.with_name(candidate.name + '.run.json')
     return sidecar if sidecar.exists() else None
 

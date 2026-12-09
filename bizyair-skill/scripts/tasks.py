@@ -132,7 +132,7 @@ def cmd_outputs(rest: list[str]) -> None:
                 payload['expired_at'] = ((api.extract_result_data(detail) or {}).get('expired_at'))
         if output_dir:
             try:
-                payload['saved_files'] = api.download_outputs(outputs, output_dir)
+                payload['saved_files'] = api.download_outputs(outputs, api.task_output_dir(output_dir, request_id))
             except Exception as exc:
                 payload['download_error'] = str(exc)
                 payload['hint'] = 'The task itself succeeded and the output URLs still work. Fix the directory and rerun outputs; never rerun the task.'

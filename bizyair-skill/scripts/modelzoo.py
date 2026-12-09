@@ -521,6 +521,7 @@ def save_task_outputs(
     params: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
 
+    output_path = api.task_output_dir(output_path, request_id)
     raw_output = str(output_path).strip() if output_path else ""
     if raw_output:
         candidate = Path(raw_output).expanduser().resolve()

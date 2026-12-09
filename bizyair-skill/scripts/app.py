@@ -372,8 +372,7 @@ def cmd_run(args: argparse.Namespace):
                     before=balance_before, after=run_report.balance(api_key) if track_cost else None, batch_child=not track_cost)))
                 print(json.dumps({'error': 'NO_OUTPUTS', 'detail': outputs_resp}, ensure_ascii=False), file=sys.stderr)
                 sys.exit(1)
-            if not args.output:
-                args.output = str(api.new_run_dir(raw_app, request_id))
+            args.output = api.task_output_dir(args.output, request_id) or str(api.new_run_dir(raw_app, request_id))
             saved_outputs, saved_paths, download_errors = api.download_outputs_safe(outputs, args.output)
             try:
                 api.write_run_manifest(

@@ -726,7 +726,7 @@ def resolve_indexed_output_path(output_path: str | None, *, index: int, total: i
     if total <= 1:
         if output_path:
             candidate = Path(output_path)
-            if candidate.exists() and candidate.is_dir():
+            if candidate.is_dir() or not candidate.suffix:
                 inferred_ext = normalize_output_extension(preferred_ext) or '.bin'
                 return str((candidate / f'result{inferred_ext}').resolve())
             return output_path
@@ -734,7 +734,7 @@ def resolve_indexed_output_path(output_path: str | None, *, index: int, total: i
         return str((default_output_root / f'result{inferred_ext}').resolve())
     if output_path:
         base_path = Path(output_path)
-        if base_path.exists() and base_path.is_dir():
+        if base_path.is_dir() or not base_path.suffix:
             base_path = base_path / 'result'
     else:
         base_path = default_output_root / 'result'
@@ -744,6 +744,16 @@ def resolve_indexed_output_path(output_path: str | None, *, index: int, total: i
         base_name = base_path.stem
         return str(base_path.with_name(f'{base_name}-{index:02d}{suffix or base_path.suffix}').resolve())
     return str(base_path.with_name(f"{base_path.name}-{index:02d}{suffix or ''}").resolve())
+
+def task_output_dir(output_path: str | None, request_id: str | None) -> str | None:
+    raw = str(output_path).strip() if output_path else ''
+    if not raw:
+        return None
+    candidate = Path(raw).expanduser()
+    token = re.sub(r'[^0-9A-Za-z._-]+', '-', str(request_id or '')).strip('-')
+    if (candidate.suffix and not candidate.is_dir()) or not token:
+        return str(candidate)
+    return str((candidate / token).resolve())
 
 def new_run_dir(slug: str | None, request_id: str | None=None) -> Path:
     from paths import resolve_output_root
@@ -786,10 +796,9 @@ def run_manifest_file(output_path: str | None, run_dir: str | Path) -> Path:
     raw = str(output_path).strip() if output_path else ''
     if raw:
         candidate = Path(raw).expanduser().resolve()
-        if candidate.is_dir():
-            return (candidate / 'run.json').resolve()
-        if candidate.suffix:
+        if candidate.suffix and not candidate.is_dir():
             return candidate.with_name(candidate.name + '.run.json')
+        return (candidate / 'run.json').resolve()
     return (Path(run_dir) / 'run.json').resolve()
 
 def write_run_manifest(output_path: str | None, *, request_id: str | None, outputs: list[dict[str, Any]], saved_files: list[str], download_errors: list[dict[str, Any]] | None=None, slug: str | None=None, prompt: str | None=None, params: dict[str, Any] | None=None) -> dict[str, Any]:
