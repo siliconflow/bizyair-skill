@@ -38,13 +38,12 @@ The key is taken from `--api-key` first, then `BIZYAIR_API_KEY`, then `config.js
 | `my-profile forked` | Works the user favorited, and AI apps, workflows and models the user forked. | same as `published` |
 | `my-profile generated` | The user's task outputs, each marked `published`, `unpublished`, `unknown` or `not_publishable`. | `--status` (`all` default, `published`, `unpublished`), `--type` (comma-separated `WEBAPP`, `API`, `PLAYGROUND`; default `WEBAPP,API`), `--page`, `--page-size` (1-50, default 20), `--limit` (1-100, default 20), `--reply-format` |
 | `my-profile share` | The public profile page link. | `--reply-format` |
-| `my-profile edit` | Changes nickname, description, avatar or homepage links. | `--nickname` (1-40 characters), `--description` (up to 2000 characters; `""` clears it), `--avatar` (http(s) image URL, or local jpg/png/webp up to 10 MB), `--homepage platform=url` (repeatable; platform `discord`, `github`, `x`, `youtube`, `tiktok` or `other`; https link on that platform's domain; each platform once), `--clear-homepages`, `--confirm` |
+| `my-profile edit` | Changes nickname, description, avatar or homepage links. | `--nickname` (1-40 characters), `--description` (up to 2000 characters; `""` clears it), `--avatar` (http(s) image URL, or local jpg/png/webp up to 10 MB), `--homepage platform=url` (repeatable; sets that platform's link and keeps the others; `platform=` with no URL removes it; platform `discord`, `github`, `x`, `youtube`, `tiktok` or `other`; https link on that platform's domain; each platform once), `--clear-homepages` (removes every link first), `--confirm` |
 
 To edit the profile:
 
-1. If the change touches homepage links, run `cli.py my-profile show` first: any `--homepage` replaces the whole list, so pass the links to keep as well.
-2. Run `cli.py my-profile edit` with only the fields to change. Without `--confirm` it prints a from/to preview and changes nothing. Fields not passed keep their current values.
-3. Run the same command with `--confirm` added. The change is public at once. A local avatar file is uploaded only at this step.
+1. Run `cli.py my-profile edit` with only the fields to change. Without `--confirm` it prints a from/to preview and changes nothing. Fields not passed keep their current values.
+2. Run the same command with `--confirm` added. The change is public at once. A local avatar file is uploaded only at this step.
 
 ## Good to know
 

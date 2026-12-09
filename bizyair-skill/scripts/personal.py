@@ -416,6 +416,9 @@ def parse_homepages(pairs: list[str]) -> list[dict[str, str]]:
         if platform in seen:
             raise ValueError(f'--homepage {platform} is duplicated')
         seen.add(platform)
+        if not url:
+            result.append({'social_icon': platform, 'social_url': ''})
+            continue
         parsed = urlparse(url)
         if parsed.scheme != 'https' or not parsed.hostname:
             raise ValueError(f'The {platform} homepage link must start with https://')
@@ -426,6 +429,13 @@ def parse_homepages(pairs: list[str]) -> list[dict[str, str]]:
                 raise ValueError(f'{platform} link domain does not match: {host}')
         result.append({'social_icon': platform, 'social_url': url})
     return result
+
+
+def merge_homepages(current: list[dict[str, Any]], edits: list[dict[str, str]], *, clear: bool) -> list[dict[str, str]]:
+    links = {} if clear else {item.get('platform'): item.get('url') for item in current}
+    for item in edits:
+        links[item['social_icon']] = item['social_url']
+    return [{'social_icon': platform, 'social_url': url} for platform, url in links.items() if url]
 
 
 def _parse_edit_args(rest: list[str]) -> dict[str, Any]:
@@ -511,19 +521,18 @@ def cmd_edit(rest: list[str]) -> None:
 
     key = api.require_api_key(options['api_key'])
     current = _profile_or_fail(key, options['reply_format'])
+    current_homepages = current.get('homepages') or []
     request_body = {
         'nick_name': nickname if nickname is not None else (current.get('nick_name') or ''),
         'description': options['description'] if options['description'] is not None else (current.get('description') or ''),
         'avatar': avatar_url if avatar_url is not None else (current.get('avatar') or ''),
-        'homepages': homepages if homepages is not None else [
-            {'social_icon': item.get('platform'), 'social_url': item.get('url')} for item in (current.get('homepages') or [])
-        ],
+        'homepages': merge_homepages(current_homepages, homepages or [], clear=options['clear_homepages']),
     }
     changes = {
         'nick_name': {'from': current.get('nick_name'), 'to': request_body['nick_name']},
         'description': {'from': current.get('description'), 'to': request_body['description']},
         'avatar': {'from': current.get('avatar'), 'to': avatar_url if avatar_url else (str(avatar_path) if avatar_path else current.get('avatar'))},
-        'homepages': {'from': current.get('homepages') or [], 'to': homepages if homepages is not None else (current.get('homepages') or [])},
+        'homepages': {'from': current_homepages, 'to': request_body['homepages']},
     }
     payload: dict[str, Any] = {
         'scope': 'profile-edit',
@@ -581,8 +590,9 @@ def build_edit_markdown(payload: dict[str, Any]) -> str:
     for key, label in [('nick_name', 'Nickname'), ('description', 'Description'), ('avatar', 'Avatar')]:
         change = changes.get(key) or {}
         lines.append(f"{label}: {change.get('from') or '(empty)'} -> {change.get('to') or '(empty)'}")
-    homepages = (changes.get('homepages') or {}).get('to') or []
-    lines.append('Homepages: ' + (', '.join(_homepage_label(item) for item in homepages) if homepages else '(cleared / not set)'))
+    homepages = changes.get('homepages') or {}
+    lists = [', '.join(_homepage_label(item) for item in homepages.get(side) or []) or '(empty)' for side in ('from', 'to')]
+    lines.append(f'Homepages: {lists[0]} -> {lists[1]}')
     if payload.get('share_url'):
         lines.extend(['', f"Profile page: {payload['share_url']}"])
     lines.extend(['', 'If everything looks right, append `--confirm` to the end of the same command; without it nothing is changed.'])
