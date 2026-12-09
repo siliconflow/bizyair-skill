@@ -324,7 +324,6 @@ def _resource_cache_candidates() -> list[Path]:
     env_dir = os.environ.get('BIZYAIR_CACHE_DIR', '').strip()
     if env_dir:
         candidates.append(Path(env_dir).expanduser() / 'creation_resources.json')
-    candidates.append(Path.cwd() / '.bizyair-cache' / 'creation_resources.json')
     candidates.append(paths.resolve_runtime_root() / 'creation_resources_cache.json')
     return candidates
 
