@@ -92,7 +92,7 @@ def resolve_batch_json_input(batch_json: str | None, batch_json_file: str | None
     path = Path(str(source_path)).expanduser()
     try:
         text = path.read_text(encoding='utf-8-sig')
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         _batch_input_error('BATCH_JSON_FILE_UNREADABLE', f'Cannot read batch JSON file {path}: {exc}')
     if not text.strip():
         _batch_input_error('EMPTY_BATCH_JSON', f'Batch JSON file {path} is empty.')

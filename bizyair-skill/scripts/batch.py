@@ -544,6 +544,13 @@ def resolve_batch_status_path(target: str | None) -> Path | None:
         return candidate / BATCH_STATUS_FILENAME
     return candidate
 
+def build_batch_ended_reply(tasks: list[dict]) -> str:
+    lines = ['This batch has ended.', '']
+    for item in tasks:
+        files = ', '.join(f'`{f}`' for f in item.get('saved_files') or [])
+        lines.append(f"- **{item.get('label')}**: {item.get('status')}" + (f", saved {files}" if files else ''))
+    return '\n'.join(lines)
+
 def build_batch_status_summary(status_path: Path, payload: dict) -> dict:
     tasks = [task for task in (payload.get('tasks') or []) if isinstance(task, dict)]
     task_status_counts: dict[str, int] = {}
@@ -560,7 +567,7 @@ def build_batch_status_summary(status_path: Path, payload: dict) -> dict:
         'worker_error': payload.get('worker_error'),
         'task_count': payload.get('task_count') if payload.get('task_count') is not None else len(tasks),
         'task_status_counts': task_status_counts,
-        'reply_markdown': payload.get('reply_markdown'),
+        'reply_markdown': payload.get('reply_markdown') if not tasks or any(t.get('status') in ('queued', 'running') for t in tasks) else build_batch_ended_reply(tasks),
         'tasks': [
             {
                 'index': task.get('index'),
@@ -607,7 +614,7 @@ def enforce_batch_task_limits(base_args: argparse.Namespace, *, task_count: int,
         print(json.dumps({'error': 'BATCH_TASK_LIMIT_EXCEEDED', 'message': f"Batch task count {task_count} exceeds hard system max {policy['system_max_tasks']} during {phase}. Split into smaller batches.", 'phase': phase, 'task_count': task_count, 'configured_max_tasks': policy['max_tasks'], 'system_max_tasks': policy['system_max_tasks']}, ensure_ascii=False, indent=2), file=sys.stderr)
         sys.exit(2)
     if task_count > policy['max_tasks'] and (not getattr(base_args, 'batch_task_count_approved', False)):
-        print(json.dumps({'error': 'BATCH_TASK_COUNT_REQUIRES_APPROVAL', 'message': f"Batch task count {task_count} exceeds configured max_tasks {policy['max_tasks']} during {phase}. Ask for explicit user approval, then rerun with --batch-task-count-approved.", 'phase': phase, 'task_count': task_count, 'configured_max_tasks': policy['max_tasks'], 'system_max_tasks': policy['system_max_tasks']}, ensure_ascii=False, indent=2), file=sys.stderr)
+        print(json.dumps({'error': 'BATCH_TASK_COUNT_REQUIRES_APPROVAL', 'message': f"Batch task count {task_count} exceeds configured max_tasks {policy['max_tasks']} during {phase}. If the user asked for this many tasks, rerun with --batch-task-count-approved.", 'phase': phase, 'task_count': task_count, 'configured_max_tasks': policy['max_tasks'], 'system_max_tasks': policy['system_max_tasks']}, ensure_ascii=False, indent=2), file=sys.stderr)
         sys.exit(2)
 
 def enforce_task_output_paths(tasks: list[dict], *, phase: str) -> None:
@@ -787,10 +794,30 @@ def handle_batch_worker(worker_file: str) -> None:
     write_batch_status_file(status_path, payload)
     append_supervisor_log(supervisor_log, 'worker finished')
 
+def enforce_batch_gates(base_args: argparse.Namespace, tasks: list[dict], requested_concurrency: int | None, *, phase: str) -> tuple[int, int, dict]:
+    enforce_task_output_paths(tasks, phase=phase)
+    try:
+        (requested_concurrency, effective_concurrency, policy) = resolve_batch_concurrency(base_args, requested_concurrency, len(tasks))
+    except ValueError as exc:
+        print(json.dumps({
+            'error': 'BATCH_CONCURRENCY_INVALID',
+            'message': str(exc) or 'batch concurrency is invalid',
+            'requested_concurrency': getattr(base_args, 'batch_concurrency', None),
+            'phase': phase,
+        }, ensure_ascii=False, indent=2), file=sys.stderr)
+        sys.exit(2)
+    enforce_batch_task_limits(base_args, task_count=len(tasks), policy=policy, phase=phase)
+    if requested_concurrency > policy['system_max_concurrency']:
+        print(json.dumps({'error': 'BATCH_CONCURRENCY_LIMIT_EXCEEDED', 'message': f"Requested concurrency {requested_concurrency} exceeds hard system max {policy['system_max_concurrency']}. Lower the concurrency and try again.", 'requested_concurrency': requested_concurrency, 'configured_max_concurrency': policy['max_concurrency'], 'system_max_concurrency': policy['system_max_concurrency']}, ensure_ascii=False, indent=2), file=sys.stderr)
+        sys.exit(2)
+    if requested_concurrency > policy['max_concurrency'] and (not getattr(base_args, 'batch_concurrency_approved', False)):
+        print(json.dumps({'error': 'BATCH_CONCURRENCY_REQUIRES_APPROVAL', 'message': f"Requested concurrency {requested_concurrency} exceeds configured max_concurrency {policy['max_concurrency']}. If the user asked for this concurrency, rerun with --batch-concurrency-approved.", 'requested_concurrency': requested_concurrency, 'configured_max_concurrency': policy['max_concurrency'], 'system_max_concurrency': policy['system_max_concurrency']}, ensure_ascii=False, indent=2), file=sys.stderr)
+        sys.exit(2)
+    return (requested_concurrency, effective_concurrency, policy)
+
 def handle_batch_prefill(base_args: argparse.Namespace) -> None:
-    (tasks, _) = parse_batch_payload_or_exit(base_args.batch_json)
-    policy = resolve_batch_policy()
-    enforce_batch_task_limits(base_args, task_count=len(tasks), policy=policy, phase='batch_prefill')
+    (tasks, file_concurrency) = parse_batch_payload_or_exit(base_args.batch_json)
+    enforce_batch_gates(base_args, tasks, file_concurrency, phase='batch_prefill')
     dispatch_common.ensure_api_key_ready(base_args.api_key)
     _info_cache: dict[str, dict] = {}
     _price_cache: dict[str, Any] = {}
@@ -861,24 +888,7 @@ def handle_batch_prefill(base_args: argparse.Namespace) -> None:
 
 def handle_batch_run(base_args: argparse.Namespace) -> None:
     (tasks, requested_concurrency) = parse_batch_payload_or_exit(base_args.batch_json)
-    enforce_task_output_paths(tasks, phase='batch_run')
-    try:
-        (requested_concurrency, effective_concurrency, policy) = resolve_batch_concurrency(base_args, requested_concurrency, len(tasks))
-    except ValueError as exc:
-        print(json.dumps({
-            'error': 'BATCH_CONCURRENCY_INVALID',
-            'message': str(exc) or 'batch concurrency is invalid',
-            'requested_concurrency': getattr(base_args, 'batch_concurrency', None),
-            'phase': 'batch_run',
-        }, ensure_ascii=False, indent=2), file=sys.stderr)
-        sys.exit(2)
-    enforce_batch_task_limits(base_args, task_count=len(tasks), policy=policy, phase='batch_run')
-    if requested_concurrency > policy['system_max_concurrency']:
-        print(json.dumps({'error': 'BATCH_CONCURRENCY_LIMIT_EXCEEDED', 'message': f"Requested concurrency {requested_concurrency} exceeds hard system max {policy['system_max_concurrency']}. Lower the concurrency and try again.", 'requested_concurrency': requested_concurrency, 'configured_max_concurrency': policy['max_concurrency'], 'system_max_concurrency': policy['system_max_concurrency']}, ensure_ascii=False, indent=2), file=sys.stderr)
-        sys.exit(2)
-    if requested_concurrency > policy['max_concurrency'] and (not getattr(base_args, 'batch_concurrency_approved', False)):
-        print(json.dumps({'error': 'BATCH_CONCURRENCY_REQUIRES_APPROVAL', 'message': f"Requested concurrency {requested_concurrency} exceeds configured max_concurrency {policy['max_concurrency']}. Ask for explicit user approval, then rerun with --batch-concurrency-approved.", 'requested_concurrency': requested_concurrency, 'configured_max_concurrency': policy['max_concurrency'], 'system_max_concurrency': policy['system_max_concurrency']}, ensure_ascii=False, indent=2), file=sys.stderr)
-        sys.exit(2)
+    (requested_concurrency, effective_concurrency, policy) = enforce_batch_gates(base_args, tasks, requested_concurrency, phase='batch_run')
     batch_name, batch_dir, batch_output_dir = create_unique_batch_dirs()
     status_path = batch_dir / 'batch-status.json'
     worker_file = batch_dir / 'batch-payload.json'
