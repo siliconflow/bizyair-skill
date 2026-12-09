@@ -30,6 +30,8 @@ Running several generation tasks in one go, usually on one ModelZoo model or end
    - `aspect_ratio`, `resolution`, `duration`, `seed`, `width`, `height`, `steps`: set the target's field of the same name.
    - `param`: a list of `"key=value"` strings for any other field. Take field names from `modelzoo-detail <endpoint>` or the AI app's `prefill` card.
    - `output`: a workspace directory, or a file path with an extension. Each task needs its own, and it must not be inside the skill directory.
+
+   Any other field is rejected (exit 2) and nothing is submitted.
 3. More than `batch.max_tasks` tasks (default 5) or concurrency above `batch.max_concurrency` (default 3) needs the user's OK; asking for that many tasks, or that concurrency, is the OK. Then add `--batch-task-count-approved` to both commands, or `--batch-concurrency-approved` to `batch-run`. The limits are in the skill's `config.json`. The hard caps are 10 tasks and concurrency 5; split bigger jobs into batches and start each one after the previous one has ended.
 4. Show the cards: `python3 scripts/cli.py batch-prefill --model <target> --batch-json-file batch.json`. Each entry of `tasks[]` has a `card_markdown` with the actual values. Give the user each task's price and the total. Do not paste `reply_markdown` as is: it contains the `PRICE:` lines.
 5. Run it: `python3 scripts/cli.py batch-run --model <target> --batch-json-file batch.json --confirm-run`. It checks every ModelZoo task again, this time requiring all required fields, and checks the `output` paths. Any error stops it before anything is submitted and names the `task_index`; fix that task and run it again. On success it prints `batch_dir`, `batch_output_dir`, and each task's `log_path` and `output_path`.

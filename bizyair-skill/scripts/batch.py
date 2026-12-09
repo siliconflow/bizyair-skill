@@ -101,6 +101,8 @@ def task_label(task: dict, index: int) -> str:
     label = str(task.get('label') or task.get('title') or '').strip()
     return label if label else f'Task {index}'
 
+TASK_FIELDS = frozenset({'label', 'model', 'prompt', 'image', 'audio', 'video', 'image_urls', 'aspect_ratio', 'resolution', 'duration', 'seed', 'width', 'height', 'steps', 'param', 'output', 'card_input', 'confirm_run', 'model_name', 'param_help', 'random_seed', 'run_with_defaults', 'scene', 'sync', 'task'})
+
 def parse_batch_payload(raw: str) -> tuple[list[dict], int | None]:
     parsed = json.loads(raw)
     concurrency = None
@@ -116,6 +118,9 @@ def parse_batch_payload(raw: str) -> tuple[list[dict], int | None]:
             normalized.append({'prompt': item})
             continue
         if isinstance(item, dict):
+            unknown = sorted(set(item) - TASK_FIELDS)
+            if unknown:
+                raise ValueError(f'batch task #{index} has unknown field(s): {", ".join(unknown)}. Set other target fields with "param": ["key=value"].')
             normalized.append(dict(item))
             continue
         raise ValueError(f'batch task #{index} must be an object or string')

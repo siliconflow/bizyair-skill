@@ -1,5 +1,5 @@
 from __future__ import annotations
-import argparse, base64, hashlib, hmac, json, mimetypes, os, random, re, sys, time, urllib.parse, urllib.request
+import argparse, base64, functools, hashlib, hmac, json, mimetypes, os, random, re, sys, time, urllib.parse, urllib.request
 from email.utils import formatdate
 from pathlib import Path
 from paths import load_config_json, resolve_output_root
@@ -68,20 +68,20 @@ def fetch_remote_models(*, remote_source: str='community', page: int=1, page_siz
         params.append(('mode', 'official'))
     return safe_request_json_public('GET', remote.remote_list_endpoint(remote_source), params=params)
 
+@functools.lru_cache(maxsize=64)
 def find_remote_model_by_id(bizy_model_id: str | int, *, remote_source: str='community') -> dict[str, Any] | None:
     target = str(bizy_model_id)
     sort = 'Auto' if common.normalized_text(remote_source) == 'official' else 'Most Used'
-    resp = fetch_remote_models(remote_source=remote_source, page=1, page_size=100, keyword='', sort=sort, model_types=None)
-    items = extract_result_data(resp).get('list', [])
-    for item in items:
-        if str(item.get('id')) == target:
-            return item
-    for model_type in ['Application', 'Workflow']:
-        resp = fetch_remote_models(remote_source=remote_source, page=1, page_size=100, keyword='', sort=sort, model_types=model_type)
-        items = extract_result_data(resp).get('list', [])
-        for item in items:
-            if str(item.get('id')) == target:
-                return item
+    for model_types in (None, 'Application', 'Workflow'):
+        page = 1
+        while True:
+            data = extract_result_data(fetch_remote_models(remote_source=remote_source, page=page, page_size=100, keyword='', sort=sort, model_types=model_types))
+            match = next((item for item in data.get('list') or [] if str(item.get('id')) == target), None)
+            if match:
+                return match
+            if model_types is None or page * 100 >= int(data.get('total') or 0):
+                break
+            page += 1
     return None
 
 def fetch_remote_detail(api_key: str, bizy_model_id: str | int) -> dict[str, Any]:

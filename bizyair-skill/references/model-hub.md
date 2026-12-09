@@ -6,7 +6,7 @@ The model hub holds model assets with versions (Checkpoint, LoRA, VAE, UNet, Con
 
 | Command | What it does | Key options | Effect |
 |---|---|---|---|
-| `cli.py models ["keyword"]` | Lists or searches hub models. | `--type` (comma-separated, e.g. `LoRA,VAE`), `--base-model` (comma-separated, e.g. `Qwen-Image`), `--source` (`community` default, `official`), `--sort` (`Most Used`, `Recently`, `Auto`; default `Most Used`, `Auto` with `--source official`), `--page`, `--page-size` (1-100, default 20), `--limit` (1-100, default 20), `--keyword` (same as the positional), `--reply-format` (`markdown` default, `json`) | read |
+| `cli.py models ["keyword"]` | Lists or searches hub models. | `--type` (comma-separated, e.g. `LoRA,VAE`), `--base-model` (comma-separated, e.g. `Qwen-Image`), `--source` (`community` default, `official`), `--sort` (`Most Used`, `Recently`, `Most Liked`, `Auto`; default `Most Used`, `Auto` with `--source official`), `--page`, `--page-size` (1-100, default 20), `--limit` (1-100, default 20), `--keyword` (same as the positional), `--reply-format` (`markdown` default, `json`) | read |
 | `cli.py model-detail <model ID or link>` | Shows one model and all its versions: base model, file size, availability, cover, description. | `--reply-format` (`markdown`, `json`) | read |
 | `cli.py model-types` | Counts the types found in the first 100 models, to pick a `--type` value. | `--source` (`community`, `official`), `--reply-format` | read |
 

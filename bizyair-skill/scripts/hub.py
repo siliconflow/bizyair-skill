@@ -8,6 +8,7 @@ from typing import Any
 
 import api
 import common
+from remote import SUPPORTED_SORTS, resolve_list_sort as resolve_sort
 from common import (
     COMMUNITY_APP_URL as APP_PAGE_URL, COMMUNITY_URL,
     COMMUNITY_WORKFLOW_URL as MODEL_PAGE_URL, MY_MODEL_PAGE_URL, OFFICIAL_URL,
@@ -18,8 +19,6 @@ MODELS_URL = META_BASE + '/v1/bizy_models'
 DETAIL_URL = MODELS_URL + '/{model_id}/detail'
 USER_MODELS_URL = META_BASE + '/v1/userspace/{user_id}/bizy_models'
 
-SUPPORTED_SORTS = {'Most Used', 'Recently', 'Auto'}
-DEFAULT_SORT = 'Most Used'
 
 KNOWN_TYPES = [
     'Checkpoint', 'LoRA', 'VAE', 'UNet', 'CLIP', 'CLIP Vision', 'ControlNet',
@@ -27,16 +26,6 @@ KNOWN_TYPES = [
 ]
 
 MAX_MARKDOWN_IMAGES = 6
-
-
-def resolve_sort(value: str | None, *, source: str='community') -> str:
-    raw = str(value or '').strip()
-    if not raw:
-        return 'Auto' if common.normalized_text(source) == 'official' else DEFAULT_SORT
-    lowered = raw.lower()
-    aliases = {'recent': 'Recently', 'recently': 'Recently', 'new': 'Recently',
-               'most used': 'Most Used', 'popular': 'Most Used', 'auto': 'Auto'}
-    return aliases.get(lowered, raw)
 
 
 def normalize_split(value: Any) -> list[str]:
@@ -52,7 +41,7 @@ def list_models(keyword: str | None=None, *, source: str='community', model_type
     params: list[tuple[str, Any]] = [
         ('current', max(1, int(page))),
         ('page_size', max(1, min(100, int(page_size)))),
-        ('sort', resolve_sort(sort, source=source)),
+        ('sort', resolve_sort(sort, remote_source=source)),
     ]
     keyword = str(keyword or '').strip()
     if keyword:
@@ -302,9 +291,9 @@ def _parse_list_args(rest: list[str]) -> dict[str, Any]:
 
 def cmd_models(rest: list[str]) -> None:
     options = _parse_list_args(rest)
-    sort = resolve_sort(options['sort'], source=options['source'])
+    sort = resolve_sort(options['sort'], remote_source=options['source'])
     if sort not in SUPPORTED_SORTS:
-        print(json.dumps({'error': 'SORT_NOT_SUPPORTED', 'message': 'The model hub only supports --sort "Most Used" / Recently / Auto.',
+        print(json.dumps({'error': 'SORT_NOT_SUPPORTED', 'message': f'The model hub only supports --sort {" / ".join(sorted(SUPPORTED_SORTS))}.',
                           'given': options['sort'], 'supported': sorted(SUPPORTED_SORTS)}, ensure_ascii=False, indent=2), file=sys.stderr)
         raise SystemExit(2)
 
