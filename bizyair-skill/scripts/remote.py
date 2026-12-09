@@ -540,6 +540,9 @@ def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespac
         lines.append(f'- **Input ID**: `{resolved_object_id}` (model hub asset ID; execution/page use the version ID above)')
     if input_kind == 'workflow_link' and draft_resolution and draft_resolution.get('matched') and original_object_id and resolved_object_id and (original_object_id != resolved_object_id):
         lines.append(f'- **Page restore**: workflow page ID `{original_object_id}` resolved to public object `{resolved_object_id}`')
+    collision = summary.get('id_collision')
+    if collision:
+        lines.append(f"- **ID collision**: `{collision.get('requested_id')}` is both this app version and a model hub asset (`{(collision.get('model') or {}).get('name')}`); this card is the app. To see the asset, run `model-detail {collision.get('requested_id')}`.")
     status_text = '✅ ready to run' if supported else '⚠️ currently stops at the info/parameter layer; not executed directly'
     lines.append(f'- **Current status**: {status_text}')
     lines.append('- **Billing confirmation**: credits are charged only on submit; one confirmation submits once. If you are not happy with the result, check the outputs first and do not rerun automatically; a rerun needs a new confirmation.')
@@ -774,6 +777,7 @@ def build_remote_info_output(app_id: str, *, api_key_arg: str | None=None, inclu
     effective_webapp_detail = execution_target.get('webapp_detail') or webapp_detail_attempt
     resolved_contract = contract.resolve_remote_input_contract(execution_target=execution_target, webapp_detail=effective_webapp_detail, workflow=workflow)
     summary = build_remote_info_summary(bizy_model_id=str(app_id), detail_result=effective_detail, webapp_detail=effective_webapp_detail, fallback_model=fallback_model, version_detail=version_detail, workflow=workflow, execution_target=execution_target, resolved_contract=resolved_contract)
+    summary['id_collision'] = id_collision
     summary['workflow_summary_included'] = bool(include_workflow)
     if not include_workflow:
         summary['workflow_summary_status'] = 'not_requested'

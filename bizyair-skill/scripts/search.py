@@ -546,7 +546,6 @@ def summarize_workflow_candidate(item: dict[str, Any]) -> dict[str, Any]:
     version = versions[0] if versions and isinstance(versions[0], dict) else {}
     cover_urls = [str(url) for url in (version.get('cover_urls') or []) if str(url or '').strip()]
     workflow_id = item.get('id')
-    linked_app_id = version.get('ref_bizy_model_id')
     source_url = common.COMMUNITY_WORKFLOW_URL.format(id=workflow_id) if workflow_id is not None else None
     return {
         'id': workflow_id,
@@ -563,8 +562,6 @@ def summarize_workflow_candidate(item: dict[str, Any]) -> dict[str, Any]:
         'source_url': source_url,
         'page_url': source_url,
         'download_command': f'python3 scripts/cli.py download-workflow {workflow_id}' if workflow_id is not None else None,
-        'has_linked_app': bool(linked_app_id),
-        'linked_app_id': linked_app_id,
     }
 
 
@@ -602,8 +599,8 @@ def build_workflow_reply_markdown(payload: dict[str, Any]) -> str:
             lines.append(f"   - Source: {item.get('source_url')}")
         if item.get('download_command'):
             lines.append(f"   - Read-only export: `{item.get('download_command')}`")
-        linked = 'yes (metadata only; whether it can run directly still needs confirmation)' if item.get('has_linked_app') else 'no (workflow only; view / export only)'
-        lines.append(f"   - Linked app: {linked}")
+        if item.get('id') is not None:
+            lines.append(f"   - Can it run: the search list does not say; `python3 scripts/cli.py run {item.get('id')}` shows the card, which decides")
         lines.append('')
     lines.append('Send the ID or link when you want to export; `download-workflow` is read-only, creates no task and charges nothing.')
     return '\n'.join(lines).strip()
