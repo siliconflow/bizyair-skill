@@ -33,9 +33,8 @@ Generates images, video, audio and text with ModelZoo endpoints: per-run model A
    - Flux, Nano Banana and GPT Image follow English best: write a natural English description, not a literal translation. Qwen and Seedream understand Chinese well. Video models take either.
 3. Make the card: `python3 scripts/cli.py modelzoo-run <endpoint> --param prompt="<prompt>" --image ./input.png --param <field>=<value>`. It prints the card, exits 3 and submits nothing. On `INVALID_PARAM` (exit 2), fix what `issues` lists and make the card again.
 4. Read the card before showing it. Every field you did not set holds the endpoint's example value, including sample image URLs and sample optional prompts. Override what does not belong to this request. If an image field still holds a sample and the user gave no image, ask for one.
-5. Show the user the model, the price and the parameters that matter, and ask. For changes, make the card again.
-6. After a clear yes, run the same command with `--confirm-run` appended. Give the user the `[saved]` local paths. Show images as `![result](url)` and a video as a bare URL on its own line.
-7. If the run timed out, or its outcome is unclear but you have the `request_id`, check with `python3 scripts/cli.py modelzoo-status <request_id> -o <dir>`: once it is `Success`, the outputs are saved there. Never run again to find out.
+5. Tell the user the model and the price, then run the same command with `--confirm-run` appended. Give the user the `[saved]` local paths. Show images as `![result](url)` and a video as a bare URL on its own line.
+6. If the run timed out, or its outcome is unclear but you have the `request_id`, check with `python3 scripts/cli.py modelzoo-status <request_id> -o <dir>`: once it is `Success`, the outputs are saved there. Never run again to find out.
 
 ## Good to know
 

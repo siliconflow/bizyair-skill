@@ -36,24 +36,25 @@ Generate images, video and audio on BizyAir (bizyair.ai), run its community AI a
 ## Reading command output
 
 - Show `reply_markdown` as it is. A block marked as instructions for the agent is for you: follow it, do not show it.
-- Exit codes: `0` done; `1` network, server or dependency failure; `2` bad input, nothing was sent; `3` a card is waiting for the user's decision, nothing was submitted.
+- Exit codes: `0` done; `1` network, server or dependency failure; `2` bad input, nothing was sent; `3` a card was printed, nothing was submitted.
 
 ## Spending the user's money
 
-- After exit 3, add the flag that proceeds (`--confirm-run`, `--confirm-publish`, `--confirm`) only when the user says yes to that card. "Default", "you decide" or "go with your pick" fills the card; it is not a yes.
-- One yes is one submission. Do not resubmit because you dislike the result: show it and ask.
+- A request to generate, run, publish or change something is the user's yes. Print the card (exit 3), check it, then run the same command with the flag that proceeds (`--confirm-run`, `--confirm-publish`, `--confirm`). Do not ask again.
+- Ask before that flag only when the user has not asked for the action (they asked what it would cost or which option to take), or when the card differs from what they asked for: another model or app than the one they named, or more runs.
+- Do not resubmit because you dislike the result: show it and ask.
 - If a run timed out or its outcome is unclear, check it with `modelzoo-status`, `status` or `batch-status` instead of running it again. A timed-out task may still finish and charge.
 
 ## Cost and results
 
 Every generation command prints a `PRICE:` line on its confirmation card and a `RESULT:` line after the run. They are facts for you, not text for the user. Tell the user in plain words, using only those numbers.
 
-- Before the run: which model, what it will cost, then ask whether to run it. When there is no single number (`price_table`, `runtime` for AI apps, `unknown`), say how it is charged and that the exact amount comes after the run.
-- After the run: whether it worked, what it cost and the balance left. Say so plainly when the balance is negative, when a timed-out run may still be charged, or when the cost could not be measured. A batch is costed once, from `batch-status`.
+- Before the run: which model and what it will cost. When there is no single number (`price_table`, `runtime` for AI apps, `unknown`), say how it is charged and that the exact amount comes after the run.
+- After the run: whether it worked, what it cost and the balance left. Say so plainly when the balance is negative, when a timed-out run may still be charged, when the cost could not be measured, or when the balance had not changed yet (the charge may post later; `wallet` shows it). A batch is costed once, from `batch-status`.
 
 Examples:
 
-- "This runs Seedream 5.5 image edit. BizyAir quotes $0.053 (one reference image and one 2048×2048 output). Run it?"
+- "This runs Seedream 5.5 image edit. BizyAir quotes $0.053 (one reference image and one 2048×2048 output)."
 - "This app is charged by running time, and BizyAir does not say which GPU it uses: from about $0.008 a minute (RTX 4090) to $0.042 a minute (H200). I'll tell you the exact amount afterwards."
 - "Done in 7 s with Seedream 5.5. It cost $0.003; your balance is $0.064."
 - "Done in about 2 minutes. It cost $0.079 and your balance is now -$0.016, so top up before the next run."

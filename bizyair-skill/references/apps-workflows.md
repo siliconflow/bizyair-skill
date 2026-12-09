@@ -32,9 +32,8 @@ Run options, the same for `prefill` and `run`:
 2. To learn what the app does or see all its fields, run `cli.py info <link or ID>` (fields are in `result.summary.resolved_contract.fields`).
 3. Write the prompt as described in [generate.md](generate.md), then run `cli.py run <link or ID> --prompt "..." [--image ./in.png] [--param "..."]`. Without `--confirm-run` it only prints the card.
 4. Read the card. "Current status" says whether it can run. `[to be filled in]` and `[to provide N image(s)]` mark missing inputs: get them from the user and print the card again.
-5. Show the card and ask whether to run.
-6. After the go-ahead, run the same command with `--confirm-run` added and nothing else changed.
-7. Report from the `RESULT:` line and give the user the `OUTPUT_FILE:` paths.
+5. Tell the user the app and the price, then run the same command with `--confirm-run` added and nothing else changed.
+6. Report from the `RESULT:` line and give the user the `OUTPUT_FILE:` paths.
 
 ## Finding and exporting workflows
 

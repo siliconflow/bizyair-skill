@@ -587,7 +587,7 @@ def _modelzoo_run(rest: list[str]):
                 line += f" — {tooltip}"
             print(line)
         print("")
-        print("Change a value with `--param name=value`. Show this card to the user; submit only after they say to run it, by appending `--confirm-run` to the same command.")
+        print("Change a value with `--param name=value`. To submit, append `--confirm-run` to the same command.")
         sys.exit(3)
 
     media_overrides: dict[str, list[str]] = {}

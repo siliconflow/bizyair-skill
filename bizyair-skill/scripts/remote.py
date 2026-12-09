@@ -701,7 +701,7 @@ def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespac
                 lines.append(f'- **{label}**: {value}{key_hint}')
     lines.append('')
     if supported:
-        lines.append('Nothing was submitted. Show this card to the user; submit only after they say to run it, with `run`, the same target and options, and `--confirm-run`.')
+        lines.append('Nothing was submitted. To submit, run `run` with the same target and options plus `--confirm-run`.')
     else:
         lines.append('For this kind of object I am stopping at the parameter layer; if you want to push further, I can help complete this card.')
     return '\n'.join(lines)

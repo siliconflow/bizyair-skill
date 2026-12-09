@@ -44,8 +44,7 @@ To edit the profile:
 
 1. If the change touches homepage links, run `cli.py my-profile show` first: any `--homepage` replaces the whole list, so pass the links to keep as well.
 2. Run `cli.py my-profile edit` with only the fields to change. Without `--confirm` it prints a from/to preview and changes nothing. Fields not passed keep their current values.
-3. Show the preview and ask the user to confirm.
-4. After a yes, run the same command with `--confirm` added. The change is public at once. A local avatar file is uploaded only at this step.
+3. Run the same command with `--confirm` added. The change is public at once. A local avatar file is uploaded only at this step.
 
 ## Good to know
 

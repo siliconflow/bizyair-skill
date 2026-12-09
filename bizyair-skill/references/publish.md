@@ -12,9 +12,9 @@ Puts a new model on the user's own BizyAir account: uploading local model files,
 ## Publishing local model files
 
 1. Get from the user: the file path(s), model name, type, and base model for each file. Optional: version names, cover, intro, public. If the type or base model is not stated, ask; do not guess from the file name.
-2. Print the card: run the command without `--confirm-publish`. It exits 3 with `status: pending_confirmation` and lists name, type, and per version the file, size, base model, cover, intro length and visibility. Show it to the user.
+2. Print the card: run the command without `--confirm-publish`. It exits 3 with `status: pending_confirmation` and lists name, type, and per version the file, size, base model, cover, intro length and visibility.
 3. If the base model value or name availability is uncertain, run the same command with `--dry-run`. It uploads nothing and adds `name_exists` and, if the base model is unknown, `base_model_warning` with the allowed values. It reads each whole file first, so it is slow on large files.
-4. After the user confirms, run the same command with `--confirm-publish`.
+4. Run the same command with `--confirm-publish`.
 5. Relay the model name, versions and `page_url` from the output, and say the model is under review.
 
 Several versions in one model: repeat `-p`. `-b`, `-v`, `-cover` and `-i` then take one value shared by all versions, or exactly one value per `-p` in the same order.
@@ -28,8 +28,8 @@ python3 scripts/cli.py model-publish -n mymodel -t Checkpoint \
 ## Reposting from Civitai, Hugging Face or ModelScope
 
 1. Use the page link the user gave. A Civitai link may carry `?modelVersionId=<id>` to take one version. A Hugging Face repo link takes each top-level weight file as a version; a `/tree/<rev>/<folder>` link takes a folder; a `/blob/<rev>/<file>` link takes one file.
-2. Print the card: run without `--confirm-publish` (exit 3). Show it to the user. Pass `-t` and `-b` when the user knows them.
-3. After the user confirms, run the same command with `--confirm-publish`. It takes minutes for large files.
+2. Print the card: run without `--confirm-publish` (exit 3). Pass `-t` and `-b` when the user knows them.
+3. Run the same command with `--confirm-publish`. It takes minutes for large files.
 4. If the output has `error: BINARY_NOT_FOUND`, `bizyair-community` is not installed. Give the user the install command and wait for them to run it; never run it yourself. It works on macOS and Linux:
    `curl -fsSL https://storage.bizyair.ai/cli-community/install.sh | sh`
    An installed copy is updated with `bizyair-community upgrade`.

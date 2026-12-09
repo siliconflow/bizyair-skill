@@ -115,6 +115,8 @@ def result_facts(*, status, model: str, id: str, request_id, millis=None, messag
             notes.append("timeout_may_still_charge")
         elif before is None or after is None:
             notes.append("balance_unreadable")
+        elif before == after and status == "Success":
+            notes.append("balance_unchanged")
         elif before - after >= 0:
             facts["charged_usd"] = _usd(before - after)
         else:
@@ -135,6 +137,8 @@ def batch_facts(*, tasks: int, succeeded: int, before=None, after=None) -> dict:
     notes: list[str] = []
     if before is None or after is None:
         notes.append("balance_unreadable")
+    elif before == after and succeeded:
+        notes.append("balance_unchanged")
     elif before >= after:
         facts["charged_usd"] = _usd(before - after)
     else:
