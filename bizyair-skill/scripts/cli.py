@@ -527,10 +527,19 @@ def _modelzoo_run(rest: list[str]):
         detail_data,
         params,
         supplied_media_types=supplied_media,
+        image_count=len(images),
     )
     if issues:
         _emit_param_error(modelzoo.ParamError(issues))
     params = normalized_params
+    stale_media = modelzoo.example_media_fields(detail_data, params, supplied_media)
+    if stale_media and not card_mode:
+        print(json.dumps({
+            "error": "SAMPLE_MEDIA_URL",
+            "message": f"Required media field(s) {', '.join(stale_media)} still hold the endpoint's example media; the task was not submitted. Pass the user's file with --image / --audio / --video, or --param <field>=<url>",
+            "fields": stale_media,
+        }, ensure_ascii=False), file=sys.stderr)
+        sys.exit(2)
 
     if card_mode:
         display_overrides: dict[str, list[str]] = {}
@@ -558,6 +567,8 @@ def _modelzoo_run(rest: list[str]):
             line = f"  - `{name}` = {text[:500]}"
             if field.get("required"):
                 line += " (required)"
+            if name in stale_media:
+                line += " (STILL THE EXAMPLE MEDIA: pass the user's file with --image / --audio / --video, or --param)"
             options = (field.get("field_options") or {}).get("values")
             tooltip = field.get("field_tooltip")
             if options:
@@ -571,7 +582,7 @@ def _modelzoo_run(rest: list[str]):
 
     media_overrides: dict[str, list[str]] = {}
     if images:
-        media_overrides["images"] = [_api.media_input_value(key, p, mode=image_mode, kind='image') for p in images]
+        media_overrides["images"] = [_api.media_input_value(key, p, mode="oss" if image_mode == "auto" and len(images) > 1 else image_mode, kind='image') for p in images]
     if audios:
         media_overrides["audios"] = [_api.media_input_value(key, p, mode='oss', kind='audio') for p in audios]
     if videos:
@@ -621,7 +632,8 @@ def _modelzoo_run(rest: list[str]):
     print("\n" + run_report.result_line(run_report.result_facts(
         status=status, model=detail_data.get("display_name") or endpoint, id=endpoint, request_id=request_id,
         millis=(final.get("cost_times") or {}).get("total_cost_time"), message=final.get("message"),
-        error_code=final.get("error_code"), before=balance_before, after=balance_after)))
+        error_code=final.get("error_code"), before=balance_before, after=balance_after,
+        next=f"modelzoo-status {request_id} -o {output or '<dir>'}")))
     if ok:
         for media_type in ("texts", "images", "videos", "audios"):
             for url in outputs.get(media_type) or []:
@@ -643,6 +655,9 @@ def _modelzoo_status(rest: list[str]):
     request_id = rest[0] if rest and not rest[0].startswith("-") else ""
     if not request_id:
         print("Usage: cli.py modelzoo-status <request_id> [-o DIR] [--full]")
+        sys.exit(2)
+    if "/" in request_id:
+        print(json.dumps({"error": "INVALID_REQUEST_ID", "message": f"Pass the bare request ID, not a link: {request_id!r}; nothing was sent."}, ensure_ascii=False), file=sys.stderr)
         sys.exit(2)
 
     key = _get_key(rest)

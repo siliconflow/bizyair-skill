@@ -211,9 +211,15 @@ def _validate_param_value(
         return f"{width}x{height}", None
 
     if ft in ("images", "audios", "videos"):
-        if isinstance(value, list):
-            return value, None
-        return [str(value)], None
+        items = value if isinstance(value, list) else [str(value)]
+        example = param.get("field_value")
+        examples = {str(u) for u in (example if isinstance(example, list) else [example]) if u}
+        for item in items:
+            if str(item) in examples:
+                return value, issue("SAMPLE_MEDIA_URL", f"{field_label} was given the endpoint's example media {item!r}, which is not the user's file; pass the user's file with --image / --audio / --video or a real URL")
+            if not str(item).lower().startswith(("http://", "https://")):
+                return value, issue("LOCAL_PATH_IN_URL_FIELD", f"{field_label} needs an http(s) URL, got {item!r}; upload a local file first with `cli.py upload <file>`, or pass it with --image / --audio / --video")
+        return items, None
 
     return value, None
 
@@ -224,6 +230,7 @@ def validate_user_params(
     *,
     require_all: bool = True,
     supplied_media_types: set[str] | None = None,
+    image_count: int = 0,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     schema = _schema_available(detail_data)
     if not schema:
@@ -261,6 +268,15 @@ def validate_user_params(
                 "error": "UNSUPPORTED_MEDIA_TYPE",
                 "message": f"This endpoint has no {media_type} input field; available media fields: {', '.join(sorted(schema_media_types)) or 'none'}",
             })
+
+    first_image = next((p for p in (detail_data.get("input_params") or []) if str(p.get("field_type") or "").lower() == "images" and p.get("field_name")), None)
+    limit = ((first_image or {}).get("field_options") or {}).get("max_upload_num")
+    if first_image and isinstance(limit, int) and image_count > limit:
+        issues.append({
+            "param": str(first_image["field_name"]),
+            "error": "TOO_MANY_MEDIA",
+            "message": f"{image_count} images were given but {first_image['field_name']} accepts at most {limit}; --image fills only that first image field, pass other image fields with --param <field>=<url> (get a URL with `cli.py upload <file>`)",
+        })
 
     for key, value in provided.items():
         field_name, candidates = _resolve_schema_field(str(key), schema)
@@ -302,6 +318,22 @@ def validate_user_params(
                 })
 
     return normalized, issues
+
+
+def example_media_fields(detail_data: dict[str, Any], provided: dict[str, Any], supplied_media_types: set[str]) -> list[str]:
+    covered: set[str] = set()
+    stale: list[str] = []
+    for param in detail_data.get("input_params") or []:
+        name = param.get("field_name")
+        ft = str(param.get("field_type") or "").lower()
+        if not name or ft not in ("images", "audios", "videos"):
+            continue
+        if ft in supplied_media_types and ft not in covered:
+            covered.add(ft)
+            continue
+        if param.get("required") and name not in provided and param.get("field_value"):
+            stale.append(str(name))
+    return stale
 
 
 def _strip_default_media(value: Any, default_urls: set[str]) -> Any:

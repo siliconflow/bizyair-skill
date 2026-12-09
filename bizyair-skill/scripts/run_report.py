@@ -96,7 +96,7 @@ def price_facts(*, estimate_credits: str | None = None, price_data: dict | None 
 
 
 def result_facts(*, status, model: str, id: str, request_id, millis=None, message=None, error_code=None,
-                 before=None, after=None, batch_child: bool = False) -> dict:
+                 before=None, after=None, batch_child: bool = False, next=None) -> dict:
     facts: dict = {"status": status, "model": model, "id": id}
     if isinstance(millis, (int, float)):
         facts["seconds"] = round(millis / 1000, 1)
@@ -112,6 +112,8 @@ def result_facts(*, status, model: str, id: str, request_id, millis=None, messag
     else:
         if status == "Timeout":
             notes.append("timeout_may_still_charge")
+            if next:
+                facts["next"] = next
         elif before is None or after is None:
             notes.append("balance_unreadable")
         elif before == after and status == "Success":
