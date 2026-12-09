@@ -41,15 +41,27 @@ def _positionals(rest: list[str], *, value_flags: set[str]) -> list[str]:
     return positionals
 
 
+def _require_bare_id(request_id: str | None, usage: str) -> str:
+    if not request_id:
+        print(usage, file=sys.stderr)
+        raise SystemExit(2)
+    if '/' in request_id:
+        print(json.dumps({
+            'ok': False,
+            'error': 'INVALID_REQUEST_ID',
+            'message': f'Pass the bare request ID, not a link or path: {request_id}. The ID is the last path segment of the link.',
+        }, ensure_ascii=False), file=sys.stderr)
+        raise SystemExit(2)
+    return request_id
+
+
 def cmd_status(rest: list[str]) -> None:
     positionals = _positionals(rest, value_flags={'--reply-format', '--api-key'})
     request_id = positionals[0] if positionals else None
     reply_format = 'json'
     if '--reply-format' in rest:
         reply_format = rest[rest.index('--reply-format') + 1]
-    if not request_id:
-        print('Usage: cli.py status <request_id> [--reply-format json|markdown]', file=sys.stderr)
-        raise SystemExit(2)
+    request_id = _require_bare_id(request_id, 'Usage: cli.py status <request_id> [--reply-format json|markdown]')
 
     result = _request(_option(rest, '--api-key'), DETAIL_URL.format(request_id=request_id))
     data = api.extract_result_data(result) if api.result_is_ok(result) else {}
@@ -64,9 +76,13 @@ def cmd_status(rest: list[str]) -> None:
         payload['error'] = 'REMOTE_REQUEST_FAILED'
         payload['message'] = api.request_error_message(result)
         payload['http_status'] = result.get('status')
+        if result.get('status') == 404:
+            payload['hint'] = 'If this is a ModelZoo request ID, status cannot find it; use modelzoo-status <request_id>.'
     status = payload.get('status') or 'Unknown'
     payload['status_label'] = STATUS_LABELS.get(status, status)
     payload['reply_markdown'] = f"Task `{request_id}`: **{payload['status_label']}**" if payload['ok'] else f"Lookup failed: {payload.get('message')}"
+    if payload.get('hint'):
+        payload['reply_markdown'] += f"\n{payload['hint']}"
 
     if reply_format == 'markdown':
         print(payload['reply_markdown'])
@@ -93,9 +109,7 @@ def cmd_outputs(rest: list[str]) -> None:
             index += 2
             continue
         index += 1
-    if not request_id:
-        print('Usage: cli.py outputs <request_id> [-o dir] [--reply-format json|markdown]', file=sys.stderr)
-        raise SystemExit(2)
+    request_id = _require_bare_id(request_id, 'Usage: cli.py outputs <request_id> [-o dir] [--reply-format json|markdown]')
 
     result = _request(_option(rest, '--api-key'), OUTPUTS_URL.format(request_id=request_id))
     data = api.extract_result_data(result) if api.result_is_ok(result) else {}
@@ -111,11 +125,17 @@ def cmd_outputs(rest: list[str]) -> None:
         payload['error'] = 'REMOTE_REQUEST_FAILED'
         payload['message'] = api.request_error_message(result)
         payload['http_status'] = result.get('status')
-    elif output_dir:
-        try:
-            payload['saved_files'] = api.download_outputs(outputs, output_dir)
-        except Exception as exc:
-            payload['download_error'] = str(exc)
+    else:
+        if outputs:
+            detail = _request(_option(rest, '--api-key'), DETAIL_URL.format(request_id=request_id))
+            if api.result_is_ok(detail):
+                payload['expired_at'] = ((api.extract_result_data(detail) or {}).get('expired_at'))
+        if output_dir:
+            try:
+                payload['saved_files'] = api.download_outputs(outputs, output_dir)
+            except Exception as exc:
+                payload['download_error'] = str(exc)
+                payload['hint'] = 'The task itself succeeded and the output URLs still work. Fix the directory and rerun outputs; never rerun the task.'
 
     lines = [f"Task `{request_id}` outputs: {len(outputs)}"]
     for item in outputs:
@@ -124,10 +144,13 @@ def cmd_outputs(rest: list[str]) -> None:
             continue
         ext = (item.get('output_ext') or '').lower()
         lines.append(f"![output]({url})" if ext in ('.png', '.jpg', '.jpeg', '.webp') else url)
+    if payload.get('expired_at'):
+        lines.append(f"Links expire at {payload['expired_at']}; download them with -o if they are needed later.")
     if payload.get('saved_files'):
         lines.append('Downloaded: ' + ', '.join(payload['saved_files']))
     if payload.get('download_error'):
         lines.append(f"Download failed: {payload['download_error']}")
+        lines.append(payload['hint'])
     payload['reply_markdown'] = '\n'.join(lines)
 
     if reply_format == 'markdown':
