@@ -14,16 +14,19 @@ try:
 except ImportError:
     fcntl = None
 
-import card
+import api
+import app
+import common
 import dispatch_common
-import remote
+import modelzoo
 import run_report
 from dispatch_common import (
     CONFIGURED_MAX_BATCH_CONCURRENCY_FALLBACK,
     CONFIGURED_MAX_BATCH_TASKS_FALLBACK, ROUTE_TABLE,
-    RUNTIME_STATE_DISABLED_ENV, SCENE_NUMBER_MAP,
-    SYSTEM_MAX_BATCH_CONCURRENCY, SYSTEM_MAX_BATCH_TASKS,
+    SCENE_NUMBER_MAP, SYSTEM_MAX_BATCH_CONCURRENCY, SYSTEM_MAX_BATCH_TASKS,
 )
+
+CLI_SCRIPT = dispatch_common.SCRIPT_DIR / 'cli.py'
 
 SEARCH_FLOW_SLUGS = {
     'remote-search-flow', 'remote-video-search-flow',
@@ -83,12 +86,6 @@ def resolve_batch_policy() -> dict:
     configured_max_tasks = min(configured_max_tasks, SYSTEM_MAX_BATCH_TASKS)
     return {'max_concurrency': configured_max_concurrency, 'system_max_concurrency': SYSTEM_MAX_BATCH_CONCURRENCY, 'max_tasks': configured_max_tasks, 'system_max_tasks': SYSTEM_MAX_BATCH_TASKS}
 
-def build_cli_arg_list(flag: str, values: list[str] | None) -> list[str]:
-    output: list[str] = []
-    for value in values or []:
-        output += [flag, str(value)]
-    return output
-
 def listify_task_value(value) -> list[str]:
     if value is None:
         return []
@@ -101,7 +98,8 @@ def task_label(task: dict, index: int) -> str:
     label = str(task.get('label') or task.get('title') or '').strip()
     return label if label else f'Task {index}'
 
-TASK_FIELDS = frozenset({'label', 'model', 'prompt', 'image', 'audio', 'video', 'image_urls', 'aspect_ratio', 'resolution', 'duration', 'seed', 'width', 'height', 'steps', 'param', 'output', 'card_input', 'confirm_run', 'model_name', 'param_help', 'random_seed', 'run_with_defaults', 'scene', 'sync', 'task'})
+FIELD_PARAMS = ('aspect_ratio', 'resolution', 'duration', 'seed', 'width', 'height', 'steps', 'model_name')
+TASK_FIELDS = frozenset({'label', 'model', 'scene', 'prompt', 'image', 'audio', 'video', 'image_urls', 'random_seed', 'param', 'output', 'sync', *FIELD_PARAMS})
 
 def parse_batch_payload(raw: str) -> tuple[list[dict], int | None]:
     parsed = json.loads(raw)
@@ -141,35 +139,45 @@ def parse_batch_payload_or_exit(raw: str) -> tuple[list[dict], int | None]:
         abort_invalid_batch_payload('INVALID_BATCH_PAYLOAD', str(exc) or 'batch_json is invalid')
     raise AssertionError('unreachable')
 
-def build_task_args(base_args: argparse.Namespace, task: dict) -> argparse.Namespace:
+def task_target(base_args: argparse.Namespace, task: dict) -> str:
+    scene = task.get('scene') or base_args.scene
+    return dispatch_common.resolve_model(SCENE_NUMBER_MAP.get(scene, scene) if scene else task.get('model') or base_args.model)
+
+def task_command(target: str, task: dict, *, task_index: int, phase: str) -> list[str]:
     prompt = task.get('prompt')
-    card_input = task.get('card_input')
-    task_args = argparse.Namespace(api_key=base_args.api_key, check=False, wallet=False, browse=False, search=None, modality=None, info=None, task=task.get('task') or getattr(base_args, 'task', None), model=task.get('model') or base_args.model, scene=task.get('scene') or getattr(base_args, 'scene', None), image_menu=False, video_menu=False, prompt='' if prompt is None else str(prompt), param_help=bool(task.get('param_help', False)), prefill_card=False, card_input='' if card_input is None else str(card_input), run_with_defaults=bool(task.get('run_with_defaults', getattr(base_args, 'run_with_defaults', False))), confirm_run=bool(task.get('confirm_run', False)), image=listify_task_value(task.get('image')), image_url=listify_task_value(task.get('image_urls')), audio=listify_task_value(task.get('audio')), video=listify_task_value(task.get('video')), aspect_ratio=task.get('aspect_ratio'), resolution=task.get('resolution'), steps=task.get('steps'), duration=task.get('duration'), seed=task.get('seed'), random_seed=bool(task.get('random_seed', False)), model_name=task.get('model_name'), width=task.get('width'), height=task.get('height'), param=listify_task_value(task.get('param')), output=task.get('output'), sync=bool(task.get('sync', getattr(base_args, 'sync', False))), batch_json=None, batch_prefill=False, batch_run=False, batch_concurrency=None, batch_concurrency_approved=False, batch_task_count_approved=False, batch_worker_file=None)
-    return task_args
+    values = {name: task[name] for name in FIELD_PARAMS if task.get(name) not in (None, '')}
+    params = listify_task_value(task.get('param'))
+    image_urls = listify_task_value(task.get('image_urls'))
+    media = [arg for kind in ('image', 'audio', 'video') for path in listify_task_value(task.get(kind)) for arg in (f'--{kind}', path)]
+    if target in ROUTE_TABLE or dispatch_common.is_modelzoo_endpoint(target):
+        pairs = ([f'prompt={prompt}'] if prompt else []) + [f'{name}={value}' for name, value in values.items()] + (['seed=-1'] if task.get('random_seed') and 'seed' not in values else []) + params
+        endpoint = ROUTE_TABLE[target]['endpoint'] if target in ROUTE_TABLE else target
+        return ['modelzoo-run', endpoint, *(arg for pair in pairs for arg in ('--param', pair)), *media, *(arg for url in image_urls for arg in ('--image-url', url))]
+    if image_urls:
+        print(json.dumps({'error': 'BATCH_IMAGE_URLS_UNSUPPORTED_TARGET', 'message': f'batch task #{task_index} uses image_urls, but the target {target} is an AI app. Use local image files or --param for AI apps.', 'task_index': task_index, 'phase': phase}, ensure_ascii=False, indent=2), file=sys.stderr)
+        sys.exit(2)
+    flags = [arg for name, value in values.items() for arg in ('--' + name.replace('_', '-'), str(value))]
+    return ['run', target, *(['--prompt', str(prompt)] if prompt else []), *flags, *(['--random-seed'] if task.get('random_seed') else []),
+            *(arg for pair in params for arg in ('--param', pair)), *media, *(['--sync'] if task.get('sync') else [])]
 
-def should_batch_use_defaults(task_args: argparse.Namespace, model: str | None) -> bool:
-    if task_args.run_with_defaults or card.allows_explicit_defaults(task_args):
-        return True
-    if model in ROUTE_TABLE and (not card.has_explicit_tuning(task_args)):
-        return True
-    return False
-
-def _supplied_media_types(task_args: argparse.Namespace) -> set[str]:
-    supplied: set[str] = set()
-    if getattr(task_args, 'image', None):
-        supplied.add('images')
-    if getattr(task_args, 'audio', None):
-        supplied.add('audios')
-    if getattr(task_args, 'video', None):
-        supplied.add('videos')
-    return supplied
-
-def require_local_media_files(task_args: argparse.Namespace, *, task_index: int, label: str, phase: str) -> None:
-    for kind in ('image', 'audio', 'video'):
-        for path in getattr(task_args, kind, None) or []:
-            if not Path(str(path)).expanduser().is_file():
-                print(json.dumps({'error': 'BATCH_LOCAL_FILE_MISSING', 'message': f'batch task #{task_index} ({label}) {kind} file does not exist: {path}', 'task_index': task_index, 'label': label, 'file': str(path), 'phase': phase}, ensure_ascii=False, indent=2), file=sys.stderr)
-                sys.exit(2)
+def plan_task(base_args: argparse.Namespace, task: dict, index: int, phase: str):
+    target = task_target(base_args, task)
+    reject_search_flow_target(target, task_index=index, phase=phase)
+    command = task_command(target, task, task_index=index, phase=phase)
+    context = {'task_index': index, 'label': task_label(task, index), 'phase': phase}
+    entry = {'index': index, 'label': context['label'], 'model': target, 'display_name': dispatch_common.display_model_name(target), 'command': command}
+    if command[0] == 'modelzoo-run':
+        key = api.require_api_key(base_args.api_key)
+        plan = modelzoo.plan_modelzoo(key, modelzoo.parse_run_args(command[1:]))
+        common.exit_on_issues(plan['issues'], **context)
+        return entry, lambda: '\n'.join(modelzoo.card_lines(key, plan))
+    args = app.build_parser().parse_args(['--run', *command[1:]])
+    args.api_key = base_args.api_key
+    plan = app.plan_app(args.app, args)
+    common.exit_on_issues(plan['issues'], **context)
+    if phase == 'batch_run':
+        app.require_runnable(plan, **context)
+    return entry, lambda: app.app_card(plan, args)
 
 def request_id_from_log(log_path: str | None) -> str | None:
     try:
@@ -178,22 +186,6 @@ def request_id_from_log(log_path: str | None) -> str | None:
         return None
     ids = [line.split('REQUEST_ID:', 1)[1].strip() for line in lines if line.startswith('REQUEST_ID:')]
     return ids[-1] if ids else None
-
-def fail_invalid_params(exc, *, task_index: int | None = None, endpoint: str | None = None) -> None:
-    payload = {
-        'error': 'INVALID_PARAM',
-        'message': str(exc) or 'invalid parameter',
-        'issues': getattr(exc, 'issues', []),
-    }
-    available = getattr(exc, 'available_params', None)
-    if available:
-        payload['available_params'] = available
-    if task_index is not None:
-        payload['task_index'] = task_index
-    if endpoint:
-        payload['endpoint'] = endpoint
-    print(json.dumps(payload, ensure_ascii=False, indent=2), file=sys.stderr)
-    sys.exit(2)
 
 def resolve_task_run_manifest_path(output_path: str | None) -> Path | None:
     if not output_path:
@@ -227,7 +219,6 @@ def inspect_task_run_manifest(output_path: str | None) -> tuple[dict | None, str
     return data, None, str(manifest_path)
 
 def _batch_balance(api_key: str | None):
-    import api
     key = api.resolve_api_key(api_key)
     return run_report.balance(key) if key else None
 
@@ -250,14 +241,6 @@ def build_batch_run_reply(tasks: list[dict], batch_dir: str | None = None) -> st
         lines.append('')
         lines.append(f'Next: `batch-status {batch_dir}`. Do not rerun batch-run: it resubmits and recharges every task.')
     return '\n'.join(lines).strip()
-
-def redact_command_args(args: list[str]) -> list[str]:
-    redacted = list(args)
-    sensitive_flags = {'--api-key'}
-    for (idx, value) in enumerate(redacted[:-1]):
-        if value in sensitive_flags:
-            redacted[idx + 1] = '***'
-    return redacted
 
 def resolve_batch_concurrency(base_args: argparse.Namespace, requested: int | None, task_count: int) -> tuple[int, int, dict]:
     policy = resolve_batch_policy()
@@ -454,7 +437,6 @@ def create_unique_batch_dirs() -> tuple[str, Path, Path]:
 def launch_batch_watchdog(status_path: Path, worker_pid: int, watchdog_log: Path) -> subprocess.Popen:
     watchdog_env = dict(os.environ)
     watchdog_env.pop('BIZYAIR_API_KEY', None)
-    watchdog_env[RUNTIME_STATE_DISABLED_ENV] = '1'
     watchdog_env['PYTHONDONTWRITEBYTECODE'] = '1'
     log_handle = open(watchdog_log, 'a', encoding='utf-8')
     try:
@@ -607,7 +589,6 @@ def handle_batch_status(target: str | None) -> None:
     print(json.dumps(build_batch_status_summary(status_path, payload), ensure_ascii=False, indent=2))
     tasks = [t for t in payload.get('tasks') or [] if isinstance(t, dict)]
     if tasks and all(t.get('status') in ('completed', 'failed') for t in tasks):
-        import api
         key = api.resolve_api_key(None)
         facts = run_report.batch_facts(tasks=len(tasks), succeeded=sum(t['status'] == 'completed' for t in tasks), before=payload.get('balance_before_credits'), after=payload['balance_after_credits'] if 'balance_after_credits' in payload else (run_report.balance(key) if key else None))
         print(run_report.result_line(facts), file=sys.stderr)
@@ -651,42 +632,6 @@ def enforce_task_output_paths(tasks: list[dict], *, phase: str) -> None:
                 'phase': phase,
             }, ensure_ascii=False, indent=2), file=sys.stderr)
             sys.exit(2)
-
-def build_batch_child_command(task: dict) -> list[str]:
-    command = [sys.executable, str(dispatch_common.DISPATCH_SCRIPT), '--model', str(task['model'])]
-    if task.get('prompt'):
-        command += ['--prompt', str(task['prompt'])]
-    command += build_cli_arg_list('--image', task.get('image'))
-    command += build_cli_arg_list('--image-url', task.get('image_url'))
-    command += build_cli_arg_list('--audio', task.get('audio'))
-    command += build_cli_arg_list('--video', task.get('video'))
-    if task.get('aspect_ratio'):
-        command += ['--aspect-ratio', str(task['aspect_ratio'])]
-    if task.get('resolution'):
-        command += ['--resolution', str(task['resolution'])]
-    if task.get('steps') is not None:
-        command += ['--steps', str(task['steps'])]
-    if task.get('duration') is not None:
-        command += ['--duration', str(task['duration'])]
-    if task.get('seed') is not None:
-        command += ['--seed', str(task['seed'])]
-    if task.get('random_seed'):
-        command += ['--random-seed']
-    if task.get('model_name'):
-        command += ['--model-name', str(task['model_name'])]
-    if task.get('width') is not None:
-        command += ['--width', str(task['width'])]
-    if task.get('height') is not None:
-        command += ['--height', str(task['height'])]
-    command += build_cli_arg_list('--param', task.get('param'))
-    command += ['--output', str(task['output_path'])]
-    if task.get('sync'):
-        command += ['--sync']
-    if task.get('run_mode') == 'run_with_defaults':
-        command += ['--run-with-defaults']
-    else:
-        command += ['--confirm-run']
-    return command
 
 def launch_logged_process(command: list[str], log_path: Path, *, env: dict[str, str] | None=None) -> tuple[subprocess.Popen, object]:
     log_handle = open(log_path, 'w', encoding='utf-8')
@@ -734,8 +679,8 @@ def handle_batch_worker(worker_file: str) -> None:
             while next_index < len(tasks) and len(active) < concurrency:
                 task = tasks[next_index]
                 child_env = dict(os.environ)
-                child_env[RUNTIME_STATE_DISABLED_ENV] = '1'
-                (proc, log_handle) = launch_logged_process(build_batch_child_command(task), Path(task['log_path']), env=child_env)
+                child_env[run_report.BATCH_CHILD_ENV] = '1'
+                (proc, log_handle) = launch_logged_process(task['command'], Path(task['log_path']), env=child_env)
                 task['pid'] = proc.pid
                 task['status'] = 'running'
                 append_supervisor_log(supervisor_log, f"launched task#{task.get('index')} pid={proc.pid} label={task.get('label')}")
@@ -821,77 +766,16 @@ def enforce_batch_gates(base_args: argparse.Namespace, tasks: list[dict], reques
 def handle_batch_prefill(base_args: argparse.Namespace) -> None:
     (tasks, file_concurrency) = parse_batch_payload_or_exit(base_args.batch_json)
     enforce_batch_gates(base_args, tasks, file_concurrency, phase='batch_prefill')
-    dispatch_common.ensure_api_key_ready(base_args.api_key)
-    _info_cache: dict[str, dict] = {}
-    _price_cache: dict[str, Any] = {}
     payload_tasks = []
     for (index, task) in enumerate(tasks, start=1):
-        task_args = build_task_args(base_args, task)
-        model = task_args.model
-        if task_args.scene:
-            model = SCENE_NUMBER_MAP.get(task_args.scene, task_args.scene)
-        target = dispatch_common.resolve_model(task_args.task, model)
-        reject_search_flow_target(target, task_index=index, phase='batch_prefill')
-        require_local_media_files(task_args, task_index=index, label=task_label(task, index), phase='batch_prefill')
-        if task_args.image_url and not (target in ROUTE_TABLE or dispatch_common.is_modelzoo_endpoint(target)):
-            print(json.dumps({'error': 'BATCH_IMAGE_URLS_UNSUPPORTED_TARGET', 'message': f'batch task #{index} uses image_urls, but the target {target} is an AI app. Use local image files or --param for AI apps.', 'task_index': index, 'phase': 'batch_prefill'}, ensure_ascii=False, indent=2), file=sys.stderr)
-            sys.exit(2)
-        card.apply_compiled_selection(task_args, target)
-        is_endpoint_target = dispatch_common.is_modelzoo_endpoint(target)
-        if target in ROUTE_TABLE or is_endpoint_target:
-            import modelzoo
-            import api as _api
-            endpoint = ROUTE_TABLE[target]['endpoint'] if target in ROUTE_TABLE else target
-            display_name = dispatch_common.display_model_name(target) if target in ROUTE_TABLE else endpoint
-            cache_key = endpoint
-            if cache_key not in _info_cache:
-                key = _api.require_api_key(base_args.api_key)
-                detail_result = modelzoo.get_detail(key, endpoint)
-                _api.require_ok(detail_result, f'batch prefill detail (task {index})')
-                detail_data = (detail_result.get('data') or {}).get('data') or detail_result.get('data') or {}
-                if not (detail_data.get('input_params') or []):
-                    print(json.dumps({'error': 'MODELZOO_DETAIL_EMPTY', 'message': f'Cannot fetch the parameter definition for {endpoint}; the batch parameter cards were not generated', 'task_index': index, 'endpoint': endpoint}, ensure_ascii=False), file=sys.stderr)
-                    sys.exit(1)
-                _info_cache[cache_key] = detail_data
-            detail_data = _info_cache[cache_key]
-            input_params = detail_data.get('input_params') or []
-            try:
-                user_params = card.collect_modelzoo_params(target, task_args)
-            except modelzoo.ParamError as exc:
-                fail_invalid_params(exc, task_index=index, endpoint=endpoint)
-            normalized_params, issues = modelzoo.validate_user_params(
-                detail_data,
-                user_params,
-                require_all=False,
-                supplied_media_types=_supplied_media_types(task_args),
-            )
-            if issues:
-                fail_invalid_params(modelzoo.ParamError(issues), task_index=index, endpoint=endpoint)
-            param_lines = card.render_modelzoo_param_lines(input_params, normalized_params)
-            key = _api.require_api_key(base_args.api_key)
-            if endpoint not in _price_cache:
-                price_result = modelzoo.get_price(key, endpoint)
-                _price_cache[endpoint] = (price_result.get('data') or {}).get('data') or price_result.get('data') or {} if _api.result_is_ok(price_result) else {}
-            media = {'images': task_args.image, 'audios': task_args.audio, 'videos': task_args.video}
-            payload = modelzoo.build_task_payload(detail_data, normalized_params, media_overrides={k: [f'<local file: {p}>' for p in v] for k, v in media.items() if v})
-            price_line = run_report.price_line(run_report.price_facts(estimate_credits=modelzoo.get_indicative_price(key, endpoint, payload), price_data=_price_cache[endpoint], payload=payload))
-            card_markdown = f"**{display_name}** (ModelZoo: `{endpoint}`)\n{price_line}\n" + '\n'.join(param_lines)
-        else:
-            app_id = target
-            if app_id not in _info_cache:
-                _info_cache[app_id] = remote.build_remote_info_output(app_id, api_key_arg=base_args.api_key, include_workflow=True)
-            info_out = _info_cache[app_id]
-            summary = info_out.get('summary') or {}
-            if 'gpu_rates' not in _price_cache:
-                import api as _api
-                _price_cache['gpu_rates'] = run_report.gpu_rates(_api.require_api_key(base_args.api_key))
-            card_markdown = remote.build_remote_prefilled_card(summary, task_args, resolved_object_id=app_id, price=run_report.price_facts(app=True, rates=_price_cache['gpu_rates']))
-        payload_tasks.append({'index': index, 'label': task_label(task, index), 'model': target, 'display_name': dispatch_common.display_model_name(target), 'card_markdown': card_markdown})
+        entry, card = plan_task(base_args, task, index, 'batch_prefill')
+        payload_tasks.append({'index': index, 'label': entry['label'], 'model': entry['model'], 'display_name': entry['display_name'], 'card_markdown': card()})
     print(json.dumps({'mode': 'batch_prefill', 'task_count': len(payload_tasks), 'tasks': payload_tasks, 'reply_markdown': build_batch_prefill_reply(payload_tasks)}, ensure_ascii=False, indent=2))
 
 def handle_batch_run(base_args: argparse.Namespace) -> None:
     (tasks, requested_concurrency) = parse_batch_payload_or_exit(base_args.batch_json)
     (requested_concurrency, effective_concurrency, policy) = enforce_batch_gates(base_args, tasks, requested_concurrency, phase='batch_run')
+    planned = [plan_task(base_args, task, index, 'batch_run')[0] for (index, task) in enumerate(tasks, start=1)]
     batch_name, batch_dir, batch_output_dir = create_unique_batch_dirs()
     status_path = batch_dir / 'batch-status.json'
     worker_file = batch_dir / 'batch-payload.json'
@@ -899,58 +783,14 @@ def handle_batch_run(base_args: argparse.Namespace) -> None:
     heartbeat_path = batch_dir / BATCH_HEARTBEAT_FILENAME
     watchdog_log = batch_dir / BATCH_WATCHDOG_LOG_FILENAME
     payload_tasks = []
-    _info_cache: dict[str, dict] = {}
-    for (index, task) in enumerate(tasks, start=1):
-        task_args = build_task_args(base_args, task)
-        model = task_args.model
-        if task_args.scene:
-            model = SCENE_NUMBER_MAP.get(task_args.scene, task_args.scene)
-        target = dispatch_common.resolve_model(task_args.task, model)
-        reject_search_flow_target(target, task_index=index, phase='batch_run')
-        require_local_media_files(task_args, task_index=index, label=task_label(task, index), phase='batch_run')
-        if task_args.image_url and not (target in ROUTE_TABLE or dispatch_common.is_modelzoo_endpoint(target)):
-            print(json.dumps({'error': 'BATCH_IMAGE_URLS_UNSUPPORTED_TARGET', 'message': f'batch task #{index} uses image_urls, but the target {target} is an AI app. Use local image files or --param for AI apps.', 'task_index': index, 'phase': 'batch_run'}, ensure_ascii=False, indent=2), file=sys.stderr)
-            sys.exit(2)
-        card.apply_compiled_selection(task_args, target)
-        is_endpoint_target = dispatch_common.is_modelzoo_endpoint(target)
-        if target in ROUTE_TABLE or is_endpoint_target:
-            import modelzoo
-            import api as _api
-            endpoint = ROUTE_TABLE[target]['endpoint'] if target in ROUTE_TABLE else target
-            if endpoint not in _info_cache:
-                key = _api.require_api_key(base_args.api_key)
-                detail_result = modelzoo.get_detail(key, endpoint)
-                _api.require_ok(detail_result, f'batch run preflight detail (task {index})')
-                detail_data = (detail_result.get('data') or {}).get('data') or detail_result.get('data') or {}
-                if not (detail_data.get('input_params') or []):
-                    print(json.dumps({'error': 'MODELZOO_DETAIL_EMPTY', 'message': f'Cannot fetch the parameter definition for {endpoint}; the batch was not submitted', 'task_index': index, 'endpoint': endpoint}, ensure_ascii=False), file=sys.stderr)
-                    sys.exit(1)
-                _info_cache[endpoint] = detail_data
-            try:
-                user_params = card.collect_modelzoo_params(target, task_args)
-            except modelzoo.ParamError as exc:
-                fail_invalid_params(exc, task_index=index, endpoint=endpoint)
-            _, issues = modelzoo.validate_user_params(
-                _info_cache[endpoint],
-                user_params,
-                supplied_media_types=_supplied_media_types(task_args),
-            )
-            if issues:
-                fail_invalid_params(modelzoo.ParamError(issues), task_index=index, endpoint=endpoint)
-        output_path = str((batch_output_dir / f'task-{index:02d}-output').resolve())
-        output_candidate = Path(task.get('output') or output_path)
-        if not output_candidate.suffix:
-            output_candidate.mkdir(parents=True, exist_ok=True)
-        log_path = batch_dir / f'task-{index:02d}.log'
-        if task_args.sync:
-            child_sync = True
-        else:
-            child_sync = False
-        if should_batch_use_defaults(task_args, target):
-            run_mode = 'run_with_defaults'
-        else:
-            run_mode = 'confirm_run'
-        payload_tasks.append({'index': index, 'label': task_label(task, index), 'model': target, 'display_name': dispatch_common.display_model_name(target), 'status': 'queued', 'log_path': str(log_path.resolve()), 'output_path': str(Path(task.get('output') or output_path).resolve()), 'prompt': task_args.prompt, 'image': list(task_args.image or []), 'image_url': list(task_args.image_url or []), 'audio': list(task_args.audio or []), 'video': list(task_args.video or []), 'aspect_ratio': task_args.aspect_ratio, 'resolution': task_args.resolution, 'steps': task_args.steps, 'duration': task_args.duration, 'seed': task_args.seed, 'random_seed': bool(task_args.random_seed), 'model_name': task_args.model_name, 'width': task_args.width, 'height': task_args.height, 'param': list(task_args.param or []), 'sync': child_sync, 'run_mode': run_mode, 'command_preview': redact_command_args(build_batch_child_command({'model': target, 'prompt': task_args.prompt, 'image': list(task_args.image or []), 'image_url': list(task_args.image_url or []), 'audio': list(task_args.audio or []), 'video': list(task_args.video or []), 'aspect_ratio': task_args.aspect_ratio, 'resolution': task_args.resolution, 'steps': task_args.steps, 'duration': task_args.duration, 'seed': task_args.seed, 'random_seed': bool(task_args.random_seed), 'model_name': task_args.model_name, 'width': task_args.width, 'height': task_args.height, 'param': list(task_args.param or []), 'output_path': str(Path(task.get('output') or output_path).resolve()), 'sync': child_sync, 'run_mode': run_mode}))})
+    for (entry, task) in zip(planned, tasks):
+        index = entry['index']
+        output_path = Path(task.get('output') or batch_output_dir / f'task-{index:02d}-output')
+        if not output_path.suffix:
+            output_path.mkdir(parents=True, exist_ok=True)
+        output_path = output_path.resolve()
+        command = [sys.executable, str(CLI_SCRIPT), *entry['command'], '-o', str(output_path), '--confirm-run']
+        payload_tasks.append({**entry, 'status': 'queued', 'log_path': str((batch_dir / f'task-{index:02d}.log').resolve()), 'output_path': str(output_path), 'command': command})
     reply_markdown = f"These tasks are queued for batch execution as separate tasks.\n\n- Configured task limit: {policy['max_tasks']}\n- Task count this time: {len(payload_tasks)}\n- Configured concurrency limit: {policy['max_concurrency']}\n- Concurrency you requested: {requested_concurrency}\n- Effective concurrency limit: {effective_concurrency}\n\n" + build_batch_run_reply(payload_tasks, str(batch_dir.resolve()))
     payload = {'mode': 'batch_run', 'version': 2, 'task_count': len(payload_tasks), 'requested_concurrency': requested_concurrency, 'effective_concurrency': effective_concurrency, 'configured_max_concurrency': policy['max_concurrency'], 'system_max_concurrency': policy['system_max_concurrency'], 'configured_max_tasks': policy['max_tasks'], 'system_max_tasks': policy['system_max_tasks'], 'batch_dir': str(batch_dir.resolve()), 'batch_output_dir': str(batch_output_dir.resolve()), 'status_path': str(status_path.resolve()), 'supervisor_log': str(supervisor_log.resolve()), 'worker_heartbeat_path': str(heartbeat_path.resolve()), 'scheduler_status': 'queued', 'balance_before_credits': _batch_balance(base_args.api_key), 'reply_markdown': reply_markdown, 'tasks': payload_tasks}
     write_batch_status_file(status_path, payload)
@@ -958,7 +798,6 @@ def handle_batch_run(base_args: argparse.Namespace) -> None:
     worker_env = dict(os.environ)
     if base_args.api_key:
         worker_env['BIZYAIR_API_KEY'] = base_args.api_key
-    worker_env[RUNTIME_STATE_DISABLED_ENV] = '1'
     log_handle = open(supervisor_log, 'a', encoding='utf-8')
     try:
         worker_proc = subprocess.Popen([sys.executable, str(dispatch_common.DISPATCH_SCRIPT), '--batch-worker-file', str(worker_file.resolve())], stdout=log_handle, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, encoding='utf-8', errors='replace', env=worker_env, start_new_session=True, close_fds=True)

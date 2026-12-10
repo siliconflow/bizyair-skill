@@ -5,7 +5,8 @@ import os
 import re
 
 import common
-import dispatch_common
+
+BATCH_CHILD_ENV = "BIZYAIR_BATCH_CHILD"
 
 
 def gpu_rates(api_key: str) -> dict[str, float] | None:
@@ -31,7 +32,7 @@ def balance(api_key: str):
 
 
 def in_batch_child() -> bool:
-    return os.environ.get(dispatch_common.RUNTIME_STATE_DISABLED_ENV) == "1"
+    return os.environ.get(BATCH_CHILD_ENV) == "1"
 
 
 def usage_based(price_data: dict, payload: dict) -> bool:
@@ -63,15 +64,19 @@ def result_line(facts: dict) -> str:
     return _line("RESULT", facts)
 
 
-def _tiers(price_data: dict) -> list[dict]:
+def _tiers(price_data: dict, min_credits=None) -> list[dict]:
+    floor = _usd(min_credits)
     tables = []
     for table in price_data.get("price_tables") or []:
         columns = [str(c.get("variable_name") or c.get("field_label") or "") for c in table.get("columns") or []]
+        rows = table.get("cells_v2") or []
         tiers = []
-        for cells, value in zip(table.get("cells_v2") or [], table.get("pricing_values") or []):
+        for index, value in enumerate(table.get("pricing_values") or []):
             usd = _usd(value)
             if usd is None:
                 continue
+            usd = usd if floor is None else max(usd, floor)
+            cells = rows[index] if index < len(rows) else []
             cells = cells if isinstance(cells, list) else [cells]
             parts = [c if not name or name in str(c) else f"{name} {c}" for name, c in zip(columns, cells)]
             tiers.append({"when": " and ".join(parts), "usd": usd} if parts else {"usd": usd})
@@ -81,7 +86,7 @@ def _tiers(price_data: dict) -> list[dict]:
 
 
 def price_facts(*, estimate_credits: str | None = None, price_data: dict | None = None, payload: dict | None = None,
-                app: bool = False, rates: dict[str, float] | None = None) -> dict:
+                app: bool = False, rates: dict[str, float] | None = None, min_credits=None) -> dict:
     if app:
         singles = {gpu_name(k): v for k, v in (rates or {}).items() if k.startswith("NVIDIA_") and k.endswith(".1") and gpu_name(k)}
         if not singles:
@@ -91,7 +96,7 @@ def price_facts(*, estimate_credits: str | None = None, price_data: dict | None 
     usd = _usd(estimate_credits) if estimate_credits else None
     if usd is not None:
         return {"basis": "estimate", "usd": usd, "usage_based": usage_based(price_data, payload or {})}
-    tables = _tiers(price_data)
+    tables = _tiers(price_data, min_credits)
     return {"basis": "price_table", "tables": tables} if tables else {"basis": "unknown"}
 
 

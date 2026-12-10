@@ -1,5 +1,5 @@
 from __future__ import annotations
-import argparse, json, os, re, shlex, subprocess, sys
+import json, os, shlex, subprocess, sys
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from paths import config_display_path as preferred_config_display_path
@@ -184,6 +184,11 @@ def local_script_command(script_name: str, *args: str) -> str:
         return subprocess.list2cmdline(parts)
     return ' '.join(shlex.quote(part) for part in parts)
 
+def exit_on_issues(issues: list[dict[str, Any]], **context: Any) -> None:
+    if issues:
+        print(json.dumps({'error': 'INVALID_PARAM', 'message': issues[0]['message'], **context, 'issues': issues, 'submitted': False}, ensure_ascii=False, indent=2), file=sys.stderr)
+        sys.exit(2)
+
 def safe_int(value: Any) -> int:
     try:
         return int(value)
@@ -245,13 +250,3 @@ def object_page_url(object_type: str | None, object_id: Any, *, version_id: Any=
 WORKFLOW_LINK_NOT_SUPPORTED_MESSAGE = 'That is a ComfyUI workflow link (comfy-ui?id=xxx), and such links cannot be run directly yet.\n\nIf you want to run this workflow, find its matching AI app version in the BizyAir community and send me the AI app link instead.\n\nAn AI app link looks like this: ' + COMMUNITY_APP_URL.format(id='xxxxx')
 
 
-def build_prompt_bundle_for_args(args: argparse.Namespace, *, route_name: str | None=None, modality: str | None=None, task: str | None=None, input_profile: dict[str, Any] | None=None) -> dict[str, Any]:
-    cached = getattr(args, '_compiled_prompt_bundle', None)
-    signature = (str(getattr(args, 'prompt', None) or ''), route_name, modality, task, json.dumps(input_profile or {}, ensure_ascii=False, sort_keys=True), len(getattr(args, 'image', None) or []), len(getattr(args, 'audio', None) or []))
-    if isinstance(cached, dict) and cached.get('_signature') == signature:
-        return cached
-    raw = re.sub(r'\s+', ' ', str(getattr(args, 'prompt', None) or '').strip())
-    bundle = {'raw_prompt': raw, 'card_display_prompt': raw, 'execution_prompt': raw, 'polished_prompt': raw, 'structured_prompt': raw, 'enriched_prompt': raw, 'rewritten_prompt': '', 'negative_prompt': '', 'changed': False, 'polish_notes': [], 'mode': None, 'mode_source': 'passthrough', 'style_profile': {'name': None, 'source': 'none', 'en_hint': None}, 'rewrite_applied': False}
-    bundle['_signature'] = signature
-    setattr(args, '_compiled_prompt_bundle', bundle)
-    return bundle

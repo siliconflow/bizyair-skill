@@ -16,6 +16,7 @@ from common import (
 
 import api
 import capabilities
+import run_report
 
 
 class ParamError(ValueError):
@@ -228,7 +229,6 @@ def validate_user_params(
     detail_data: dict[str, Any],
     user_params: dict[str, Any],
     *,
-    require_all: bool = True,
     supplied_media_types: set[str] | None = None,
     image_count: int = 0,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -298,24 +298,23 @@ def validate_user_params(
             continue
         normalized[field_name] = validated
 
-    if require_all:
-        for field_name, param in schema.items():
-            if not param.get("required"):
-                continue
-            field_type = str(param.get("field_type") or "").lower()
-            if field_name in normalized:
-                continue
-            if field_type in supplied_media:
-                continue
-            default_value = param.get("field_value")
-            if field_type == "customtext" or default_value is None:
-                field_label = str(param.get("field_label") or field_name)
-                issues.append({
-                    "param": field_name,
-                    "label": field_label,
-                    "error": "MISSING_REQUIRED",
-                    "message": f"Missing required parameter {field_label} (field_name={field_name})",
-                })
+    for field_name, param in schema.items():
+        if not param.get("required"):
+            continue
+        field_type = str(param.get("field_type") or "").lower()
+        if field_name in normalized:
+            continue
+        if field_type in supplied_media:
+            continue
+        default_value = param.get("field_value")
+        if field_type == "customtext" or default_value is None:
+            field_label = str(param.get("field_label") or field_name)
+            issues.append({
+                "param": field_name,
+                "label": field_label,
+                "error": "MISSING_REQUIRED",
+                "message": f"Missing required parameter {field_label} (field_name={field_name})",
+            })
 
     return normalized, issues
 
@@ -334,6 +333,107 @@ def example_media_fields(detail_data: dict[str, Any], provided: dict[str, Any], 
         if param.get("required") and name not in provided and param.get("field_value"):
             stale.append(str(name))
     return stale
+
+
+MEDIA_FLAGS = {"--image": "images", "--audio": "audios", "--video": "videos"}
+RUN_USAGE = "Usage: cli.py modelzoo-run <endpoint> --param key=value [--image path ...] [--audio path ...] [--video path ...] [--output DIR] --confirm-run"
+
+
+def _run_arg_error(error: str, message: str) -> None:
+    print(json.dumps({"error": error, "message": message}, ensure_ascii=False), file=sys.stderr)
+    sys.exit(2)
+
+
+def parse_run_args(rest: list[str]) -> dict[str, Any]:
+    endpoint = rest[0] if rest and not rest[0].startswith("--") else ""
+    if not endpoint:
+        print(RUN_USAGE)
+        sys.exit(2)
+    run: dict[str, Any] = {"endpoint": endpoint, "params": {}, "media": {kind: [] for kind in MEDIA_FLAGS.values()},
+                           "output": None, "image_mode": "auto", "confirm": False, "issues": []}
+    image_urls: list[str] = []
+    i = 1
+    while i < len(rest):
+        flag = rest[i]
+        if flag == "--confirm-run":
+            run["confirm"] = True
+            i += 1
+            continue
+        if flag in {"--param", "--image-url", "--image-mode", "--output", "-o", "--api-key", *MEDIA_FLAGS}:
+            if i + 1 >= len(rest):
+                _run_arg_error("INVALID_PARAM", f"{flag} is missing a value")
+            value = rest[i + 1]
+            if flag == "--param":
+                parsed, issues = parse_param_pairs([value])
+                run["params"].update(parsed)
+                run["issues"] += issues
+            elif flag in MEDIA_FLAGS:
+                run["media"][MEDIA_FLAGS[flag]].append(value)
+            elif flag == "--image-url":
+                image_urls.append(value)
+            elif flag == "--image-mode":
+                run["image_mode"] = value
+            elif flag in ("--output", "-o"):
+                run["output"] = value
+            i += 2
+            continue
+        if flag.startswith("--"):
+            print(json.dumps({"error": "UNKNOWN_OPTION", "message": f"Unknown option: {flag}; no task was submitted.", "option": flag}, ensure_ascii=False), file=sys.stderr)
+            sys.exit(2)
+        _run_arg_error("INVALID_PARAM", f"Unexpected positional argument: {flag}; no task was submitted.")
+    if run["image_mode"] not in ("auto", "base64", "oss"):
+        _run_arg_error("INVALID_IMAGE_MODE", f"--image-mode only supports auto / base64 / oss, got: {run['image_mode']}")
+    if image_urls:
+        run["params"]["image_urls"] = image_urls
+    return run
+
+
+def plan_modelzoo(api_key: str, run: dict[str, Any]) -> dict[str, Any]:
+    endpoint, params, media = run["endpoint"], run["params"], run["media"]
+    result = api.require_ok(get_detail(api_key, endpoint), "modelzoo detail")
+    detail = (result.get("data") or {}).get("data") or result.get("data") or {}
+    if not detail.get("input_params"):
+        print(json.dumps({"error": "MODELZOO_DETAIL_EMPTY", "message": f"Cannot fetch the parameter definition for {endpoint}; nothing was submitted", "endpoint": endpoint}, ensure_ascii=False), file=sys.stderr)
+        sys.exit(1)
+    supplied = {kind for kind, files in media.items() if files} | ({"images"} if params.get("image_urls") else set())
+    normalized, issues = validate_user_params(detail, params, supplied_media_types=supplied, image_count=len(media["images"]))
+    issues = run["issues"] + api.local_file_issues({flag: media[kind] for flag, kind in MEDIA_FLAGS.items()}) + issues + [
+        {"param": name, "error": "SAMPLE_MEDIA_URL", "message": f"Required media field {name} still holds the endpoint's example media; pass the user's file with --image / --audio / --video, or --param {name}=<url>"}
+        for name in example_media_fields(detail, normalized, supplied)
+    ]
+    placeholders = {kind: [f"<local file: {path}>" for path in files] for kind, files in media.items() if files}
+    return {**run, "detail": detail, "normalized": normalized, "payload": build_task_payload(detail, normalized, media_overrides=placeholders), "issues": issues}
+
+
+def card_lines(api_key: str, plan: dict[str, Any]) -> list[str]:
+    endpoint, detail, payload = plan["endpoint"], plan["detail"], plan["payload"]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        price_future = pool.submit(get_price, api_key, endpoint)
+        estimate = pool.submit(get_indicative_price, api_key, endpoint, payload).result()
+    price_result = price_future.result()
+    price_data = api.extract_result_data(price_result) if api.result_is_ok(price_result) else {}
+    lines = [
+        f"- **Model**: {detail.get('display_name') or endpoint} (`{endpoint}`)",
+        run_report.price_line(run_report.price_facts(estimate_credits=estimate, price_data=price_data, payload=payload, min_credits=detail.get("min_credits"))),
+        "- **Parameters**:",
+    ]
+    for field in sorted(detail.get("input_params") or [], key=lambda f: f.get("sort") or 0):
+        name = field.get("field_name")
+        if not name:
+            continue
+        value = payload.get(name)
+        text = "(not set)" if name not in payload else ", ".join(str(v) for v in value) if isinstance(value, list) else str(value)
+        line = f"  - `{name}` = {text[:500]}"
+        if field.get("required"):
+            line += " (required)"
+        options = (field.get("field_options") or {}).get("values")
+        tooltip = field.get("field_tooltip")
+        if options:
+            line += " — options: " + " / ".join(str(o) for o in options)
+        elif tooltip and tooltip != field.get("field_label"):
+            line += f" — {tooltip}"
+        lines.append(line)
+    return lines
 
 
 def _strip_default_media(value: Any, default_urls: set[str]) -> Any:

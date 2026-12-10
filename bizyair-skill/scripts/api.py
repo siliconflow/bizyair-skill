@@ -367,7 +367,7 @@ def require_api_key(provided: str | None) -> str:
     key = resolve_api_key(provided)
     if key:
         return key
-    print(json.dumps({'error': 'NO_API_KEY', 'message': 'No BizyAir API key configured', 'supported_inputs': {'cli': '--api-key YOUR_BIZYAIR_KEY', 'env': 'BIZYAIR_API_KEY', 'skill_config': f'{common.config_display_path()} -> credentials.api_key'}, 'recommended': f'Save the key to {common.config_display_path()} at credentials.api_key for reusable local skill runs', 'steps': ['1. Get BizyAir API key', f"2. Quick test: {common.local_script_command('dispatch.py', '--check', '--api-key', 'YOUR_BIZYAIR_KEY')}", f'3. Recommended: save it to {common.config_display_path()} under credentials.api_key', '4. Or set env BIZYAIR_API_KEY for the current shell/session']}, ensure_ascii=False))
+    print(json.dumps({'error': 'NO_API_KEY', 'message': 'No BizyAir API key configured', 'supported_inputs': {'cli': '--api-key YOUR_BIZYAIR_KEY', 'env': 'BIZYAIR_API_KEY', 'skill_config': f'{common.config_display_path()} -> credentials.api_key'}, 'recommended': f'Save the key to {common.config_display_path()} at credentials.api_key for reusable local skill runs', 'steps': ['1. Get BizyAir API key', f"2. Quick test: {common.local_script_command('cli.py', 'check', '--api-key', 'YOUR_BIZYAIR_KEY')}", f'3. Recommended: save it to {common.config_display_path()} under credentials.api_key', '4. Or set env BIZYAIR_API_KEY for the current shell/session']}, ensure_ascii=False))
     sys.exit(1)
 
 def request_json(method: str, url: str, api_key: str, *, params: dict[str, Any] | None=None, payload: dict[str, Any] | None=None, headers: dict[str, str] | None=None, timeout: int=DEFAULT_TIMEOUT) -> dict[str, Any]:
@@ -442,6 +442,16 @@ def media_input_value(api_key: str, file_path: str, *, mode: str='auto', kind: s
         if mode == 'base64' or path.stat().st_size <= BASE64_IMAGE_MAX_BYTES:
             return image_data_url(file_path)
     return upload_input_file(api_key, file_path)
+
+
+def local_file_issues(files: dict[str, list[str]]) -> list[dict[str, Any]]:
+    issues = []
+    for flag, paths in files.items():
+        for path in paths or []:
+            if not Path(str(path)).is_file():
+                reason = 'is a URL; download it first, or put the URL straight into the field with --param <key>=<url>' if '://' in str(path) else 'does not exist'
+                issues.append({'error': 'FILE_NOT_FOUND', 'param': flag, 'file': str(path), 'message': f'{flag} needs a local file; {str(path)!r} {reason}.'})
+    return issues
 
 
 def upload_input_file(api_key: str, file_path: str) -> str:
@@ -589,24 +599,16 @@ def coerce_value(value: str) -> Any:
     except ValueError:
         return value
 
-def validate_remote_param_keys(preflight: dict[str, Any], args: argparse.Namespace) -> list[dict[str, Any]]:
-    execution_target = preflight.get('execution_target') or {}
-    webapp_detail_data = extract_result_data(execution_target.get('webapp_detail') or preflight.get('webapp_detail'))
-    return remote.app_input_issues(remote.app_input_nodes(webapp_detail_data), args)
-
-
-def build_remote_run_payload(bizy_model_id: str, preflight: dict[str, Any], args: argparse.Namespace, uploaded_urls: list[str] | None=None, uploaded_audios: list[str] | None=None, uploaded_videos: list[str] | None=None) -> dict[str, Any]:
-    execution_target = preflight.get('execution_target') or {}
-    webapp_detail_data = extract_result_data(execution_target.get('webapp_detail') or preflight.get('webapp_detail'))
-    plan = remote.plan_app_inputs(remote.app_input_nodes(webapp_detail_data), args, media={'image': list(uploaded_urls or []), 'audio': list(uploaded_audios or []), 'video': list(uploaded_videos or [])})
+def build_remote_run_payload(webapp_detail_data: dict[str, Any], args: argparse.Namespace, media: dict[str, list[str]]) -> dict[str, Any]:
+    plan = remote.plan_app_inputs(remote.app_input_nodes(webapp_detail_data), args, media=media)
     input_values = {row['key']: row['value'] for row in plan['rows'] if row['set_by'] or not row['hidden_media']}
     return {'web_app_id': webapp_detail_data.get('id'), 'backend_id': 0, 'client_id': ''.join((random.choice('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789') for _ in range(25))), 'suppress_preview_output': False, 'input_values': input_values}
 
-def create_remote_task_attempt(api_key: str, bizy_model_id: str, preflight: dict[str, Any], args: argparse.Namespace, uploaded_urls: list[str] | None=None, uploaded_audios: list[str] | None=None, uploaded_videos: list[str] | None=None, *, use_async: bool=True) -> dict[str, Any]:
+def create_remote_task_attempt(api_key: str, webapp_detail_data: dict[str, Any], args: argparse.Namespace, media: dict[str, list[str]], *, use_async: bool=True) -> dict[str, Any]:
     headers = {}
     if use_async:
         headers['X-Bizyair-Task-Async'] = 'enable'
-    payload = build_remote_run_payload(bizy_model_id, preflight, args, uploaded_urls=uploaded_urls, uploaded_audios=uploaded_audios, uploaded_videos=uploaded_videos)
+    payload = build_remote_run_payload(webapp_detail_data, args, media)
     result = safe_request_json('POST', CREATE_URL, api_key, payload=payload, headers=headers, timeout=120)
     return {'payload': payload, 'result': result, 'auth_mode': 'api_key', 'submit_route': 'openapi_create_api_key'}
 

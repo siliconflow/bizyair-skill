@@ -83,10 +83,6 @@ def resolve_runtime_root() -> Path:
         return _temp_state_root()
 
 
-def resolve_runtime_state_file() -> Path:
-    return (resolve_runtime_root() / "runtime_state.json").resolve()
-
-
 def resolve_batch_runs_dir() -> Path:
     return (resolve_runtime_root() / "batch_runs").resolve()
 

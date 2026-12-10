@@ -1,14 +1,10 @@
 from __future__ import annotations
-import argparse, hashlib, json, os, subprocess, sys, time
-from collections.abc import Callable
+import json
 from pathlib import Path
-from paths import load_config_json, resolve_runtime_state_file
-from common import normalized_text, is_discovery_query
+from paths import load_config_json
 from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-
-APP_SCRIPT = SCRIPT_DIR / 'app.py'
 
 DISPATCH_SCRIPT = SCRIPT_DIR / 'dispatch.py'
 
@@ -26,8 +22,6 @@ MODEL_MAP = {
     '\u4e07\u76f8': 'wan27-t2v', '\u4e07\u76f8 2.7': 'wan27-t2v', 'wan 2.7': 'wan27-t2v', 'wan2.7': 'wan27-t2v', 'wan': 'wan27-t2v',
     'seedance': 'seedance2-t2v', 'seedance 2.0': 'seedance2-t2v',
 }
-
-TASK_DEFAULTS = {'text-to-image': 'bpro-t2i', 'illustration-anime': 'bpro-t2i', 'commercial-visual': 'seedream5-t2i', 'text-layout-image': 'o2-t2i', 'text-to-video': 'wan27-t2v', 'cinematic-video': 'v31pro-t2v'}
 
 def _load_routes_config():
     config_dir = SCRIPT_DIR.parent / 'config'
@@ -65,44 +59,11 @@ CONFIGURED_MAX_BATCH_TASKS_FALLBACK = 5
 
 SYSTEM_MAX_BATCH_TASKS = 10
 
-RUNTIME_STATE_VERSION = 3
-
-RUNTIME_STATE_TTL_SECONDS = 30 * 60
-
-RUNTIME_STATE_DISABLED_ENV = 'BIZYAIR_DISABLE_RUNTIME_STATE'
-
-RUNTIME_SESSION_ID_ENV = 'BIZYAIR_SESSION_ID'
-
-HOST_SESSION_TOKEN_KEYS = ['CODEX_THREAD_ID', 'TERM_SESSION_ID', 'TMUX', 'STY', 'KITTY_WINDOW_ID', 'KITTY_PID', 'WEZTERM_PANE']
-
-INHERIT_MARKERS = ['\u8ddf\u521a\u624d\u4e00\u6837', '\u548c\u521a\u624d\u4e00\u6837', '\u6309\u521a\u624d', '\u540c\u4e0a', '\u4e0a\u4e00\u8f6e', '\u6cbf\u7528\u521a\u624d', '\u7ee7\u7eed\u521a\u624d', '\u4fdd\u6301\u521a\u624d', '\u548c\u4e0a\u6b21\u4e00\u6837', '\u8ddf\u4e0a\u6b21\u4e00\u6837', '\u6309\u4e0a\u6b21', '\u6cbf\u7528\u4e0a\u6b21', '\u7ee7\u7eed\u4e0a\u6b21', '\u4fdd\u6301\u4e0a\u6b21', '\u7167\u4e0a\u6b21', 'same as before', 'same as last time']
-
-RUN_AUTH_MARKERS = ['\u5f00\u8dd1', '\u76f4\u63a5\u8dd1', '\u786e\u8ba4\u6267\u884c', '\u786e\u8ba4\u751f\u6210', '\u5f00\u59cb\u751f\u6210', '\u751f\u6210\u5427', '\u5f00\u59cb\u5427', '\u63d0\u4ea4\u5427', '\u8dd1\u5427', 'go ahead', 'run it', 'confirm run', 'confirm execution']
-
-RUN_AUTH_NEGATION_MARKERS = ['\u4e0d\u8981\u76f4\u63a5\u8dd1', '\u5148\u522b\u76f4\u63a5\u8dd1', '\u5148\u4e0d\u8981\u76f4\u63a5\u8dd1', '\u522b\u76f4\u63a5\u8dd1', '\u4e0d\u8981\u8dd1', '\u5148\u522b\u8dd1', '\u5148\u4e0d\u8dd1', '\u5148\u4e0d\u8981\u8dd1', '\u4e0d\u8981\u6267\u884c', '\u5148\u522b\u6267\u884c', '\u5148\u4e0d\u6267\u884c', '\u4e0d\u8981\u751f\u6210', '\u5148\u522b\u751f\u6210', '\u5148\u4e0d\u751f\u6210', '\u4e0d\u76f4\u63a5\u6267\u884c', '\u6682\u4e0d\u6267\u884c']
-
-def resolve_model(task: str | None, model: str | None) -> str:
+def resolve_model(model: str | None) -> str:
     if model:
         normalized = model.strip()
-        lowered = normalized.lower()
-        return MODEL_MAP.get(normalized) or MODEL_MAP.get(lowered) or normalized
-    if task and task in TASK_DEFAULTS:
-        return TASK_DEFAULTS[task]
+        return MODEL_MAP.get(normalized) or MODEL_MAP.get(normalized.lower()) or normalized
     return 'bpro-t2i'
-
-def has_any(text: str, terms: list[str]) -> bool:
-    return any((term in text for term in terms))
-
-def wants_explicit_ai_app(q: str) -> bool:
-    return has_any(q, ['ai \u5e94\u7528', 'ai\u5e94\u7528', '\u793e\u533a\u5e94\u7528', '\u5e94\u7528', 'app', 'workflow', '\u5de5\u4f5c\u6d41', '\u73a9\u6cd5'])
-
-def discovery_menu_note(prompt: str | None) -> str:
-    if not is_discovery_query(prompt) or wants_explicit_ai_app(normalized_text(prompt)):
-        return ''
-    return (
-        '\n\n🔎 **You are asking "which services are available"**: this menu only gives a first direction across ModelZoo / featured models. '
-        'AI apps and Workflows may cover this capability too; want me to keep checking? Reply "check apps" / "check workflows" / "check both".'
-    )
 
 
 def _menu_options(entries: list[tuple[str, str]], *, modality: str) -> list[dict[str, Any]]:
@@ -126,19 +87,19 @@ def _menu_options(entries: list[tuple[str, str]], *, modality: str) -> list[dict
     return options
 
 
-def build_image_menu_payload(prompt: str | None) -> dict[str, Any]:
-    return {'menu_type': 'image', 'options': _menu_options([('1', '1'), ('2', '2'), ('3', '3'), ('4', '4'), ('5', '5')], modality='image'), 'discovery_note': discovery_menu_note(prompt) or None}
+def build_image_menu_payload() -> dict[str, Any]:
+    return {'menu_type': 'image', 'options': _menu_options([('1', '1'), ('2', '2'), ('3', '3'), ('4', '4'), ('5', '5')], modality='image')}
 
 
-def build_video_menu_payload(prompt: str | None) -> dict[str, Any]:
-    return {'menu_type': 'video', 'options': _menu_options([('1', 'v1'), ('2', 'v2'), ('3', 'v3'), ('4', 'v4'), ('5', 'v5')], modality='video'), 'discovery_note': discovery_menu_note(prompt) or None}
+def build_video_menu_payload() -> dict[str, Any]:
+    return {'menu_type': 'video', 'options': _menu_options([('1', 'v1'), ('2', 'v2'), ('3', 'v3'), ('4', 'v4'), ('5', 'v5')], modality='video')}
 
 
-def build_image_menu_message(prompt: str | None) -> str:
-    return f'{IMAGE_SCENE_MENU}\nJust reply 1-7; if you name a model or number explicitly, we follow that instead.{discovery_menu_note(prompt)}'
+def build_image_menu_message() -> str:
+    return f'{IMAGE_SCENE_MENU}\nJust reply 1-7; if you name a model or number explicitly, we follow that instead.'
 
-def build_video_menu_message(prompt: str | None) -> str:
-    return f'{VIDEO_SCENE_MENU}\nJust reply 1-7; if you name a model or number explicitly, we follow that instead.{discovery_menu_note(prompt)}'
+def build_video_menu_message() -> str:
+    return f'{VIDEO_SCENE_MENU}\nJust reply 1-7; if you name a model or number explicitly, we follow that instead.'
 
 def is_modelzoo_endpoint(value: str | None) -> bool:
     text = str(value or '').strip()
@@ -147,11 +108,6 @@ def is_modelzoo_endpoint(value: str | None) -> bool:
     if 'bizyair.ai/' in text or text.startswith(('www.', 'community/', 'models/', 'app/')):
         return False
     return '/' in text
-
-def is_video_model(model: str | None) -> bool:
-    if model in ROUTE_TABLE:
-        return ROUTE_TABLE[model]['modality'] == 'video'
-    return False
 
 MODEL_EMOJI = {'bpro-t2i': '📷', 'fkmax-t2i': '🖼️', 'seedream5-t2i': '🌈', 'o2-t2i': '🎨', 'b2-t2i': '⚡', 'v31pro-t2v': '🎬', 'happyhorse-t2v': '🐎', 'kling30-t2v': '🐉', 'wan27-t2v': '🌊', 'seedance2-t2v': '💃'}
 
@@ -167,302 +123,5 @@ def display_model_name(model: str | None) -> str:
     emoji = MODEL_EMOJI.get(slug)
     return f'{emoji} {bare}' if emoji else bare
 
-def build_run_dispatch_message(model: str | None) -> str:
-    name = display_model_name(model)
-    if is_video_model(model):
-        return f'All set — {name} is running now. Video tasks take a little longer, so I will keep an eye on the progress for you!'
-    return f'All set — submitted to {name}. I am watching the progress here and will send the image to you the moment it is ready!'
-
-def runtime_state_enabled() -> bool:
-    return os.environ.get(RUNTIME_STATE_DISABLED_ENV, '').strip().lower() not in {'1', 'true', 'yes', 'on'}
-
-def resolve_runtime_terminal_token() -> str | None:
-    for fd in [0, 1, 2]:
-        try:
-            if os.isatty(fd):
-                value = os.ttyname(fd)
-                if value:
-                    return str(value)
-        except Exception:
-            continue
-    return None
-
-def resolve_runtime_session_signal() -> tuple[str | None, str | None]:
-    explicit = os.environ.get(RUNTIME_SESSION_ID_ENV, '').strip()
-    if explicit:
-        return ('explicit_env', explicit)
-    for key in HOST_SESSION_TOKEN_KEYS:
-        value = os.environ.get(key)
-        if value:
-            return ('host_env', f'{key}:{value}')
-    terminal_token = resolve_runtime_terminal_token()
-    if terminal_token:
-        return ('terminal', terminal_token)
-    try:
-        parent_pid = int(os.getppid())
-    except Exception:
-        parent_pid = 0
-    if parent_pid > 1:
-        return ('parent_pid', str(parent_pid))
-    return (None, None)
-
-def build_runtime_scope_hash(scope: dict[str, Any]) -> str:
-    payload = {'workspace_root': str(scope.get('workspace_root') or ''), 'invocation_cwd': str(scope.get('invocation_cwd') or ''), 'session_source': str(scope.get('session_source') or ''), 'session_token': str(scope.get('session_token') or '')}
-    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True).encode('utf-8')
-    return hashlib.sha256(encoded).hexdigest()[:16]
-
-def resolve_runtime_scope() -> dict[str, Any]:
-    (session_source, session_token) = resolve_runtime_session_signal()
-    scope = {'workspace_root': str(SCRIPT_DIR.parent.resolve()), 'invocation_cwd': str(Path.cwd().resolve()), 'session_source': session_source, 'session_token': session_token}
-    scope['scope_hash'] = build_runtime_scope_hash(scope)
-    return scope
-
-def normalize_runtime_state_payload(payload: Any) -> dict[str, Any]:
-    if not isinstance(payload, dict):
-        return {'version': RUNTIME_STATE_VERSION, 'last_run': {}}
-    last_run = payload.get('last_run')
-    if not isinstance(last_run, dict):
-        last_run = {}
-    return {'version': payload.get('version') if isinstance(payload.get('version'), int) else RUNTIME_STATE_VERSION, 'last_run': last_run}
-
-def build_runtime_state_entry(app_id: str, args: argparse.Namespace, execution_prompt: str | None) -> dict[str, Any]:
-    now = int(time.time())
-    scope = resolve_runtime_scope()
-    return {'version': RUNTIME_STATE_VERSION, 'app_id': str(app_id), 'saved_at': now, 'expires_at': now + RUNTIME_STATE_TTL_SECONDS, 'scope': scope, 'prompt': execution_prompt or args.prompt, 'raw_prompt': args.prompt, 'image': list(args.image or []), 'audio': list(args.audio or []), 'video': list(args.video or []), 'aspect_ratio': args.aspect_ratio, 'resolution': args.resolution, 'duration': args.duration, 'seed': args.seed, 'random_seed': bool(args.random_seed), 'model_name': args.model_name, 'width': args.width, 'height': args.height, 'param': list(args.param or [])}
-
-def runtime_state_entry_is_valid(entry: Any, *, now: int | None=None) -> bool:
-    if not isinstance(entry, dict):
-        return False
-    if entry.get('version') != RUNTIME_STATE_VERSION:
-        return False
-    expires_at = entry.get('expires_at')
-    saved_at = entry.get('saved_at')
-    try:
-        expires_at = int(expires_at)
-        saved_at = int(saved_at)
-    except Exception:
-        return False
-    current_ts = int(now if now is not None else time.time())
-    if expires_at < current_ts or saved_at > current_ts:
-        return False
-    scope = entry.get('scope') if isinstance(entry.get('scope'), dict) else {}
-    expected_scope = resolve_runtime_scope()
-    workspace_root = scope.get('workspace_root')
-    if workspace_root and workspace_root != expected_scope['workspace_root']:
-        return False
-    invocation_cwd = scope.get('invocation_cwd')
-    if invocation_cwd and invocation_cwd != expected_scope['invocation_cwd']:
-        return False
-    stored_hash = str(scope.get('scope_hash') or '').strip()
-    expected_hash = str(expected_scope.get('scope_hash') or '').strip()
-    if stored_hash and expected_hash:
-        return stored_hash == expected_hash
-    session_token = scope.get('session_token')
-    expected_token = expected_scope.get('session_token')
-    if session_token and expected_token and (session_token != expected_token):
-        return False
-    session_source = scope.get('session_source')
-    expected_source = expected_scope.get('session_source')
-    if session_source and expected_source and (session_source != expected_source):
-        return False
-    return True
-
-def load_runtime_state() -> dict:
-    state_file = resolve_runtime_state_file()
-    if not runtime_state_enabled():
-        return {'version': RUNTIME_STATE_VERSION, 'last_run': {}}
-    try:
-        if state_file.exists():
-            return normalize_runtime_state_payload(json.loads(state_file.read_text(encoding='utf-8')))
-    except Exception:
-        pass
-    return {'version': RUNTIME_STATE_VERSION, 'last_run': {}}
-
-def save_runtime_state(state: dict) -> None:
-    state_file = resolve_runtime_state_file()
-    if not runtime_state_enabled():
-        return
-    try:
-        state_file.parent.mkdir(parents=True, exist_ok=True)
-        normalized = normalize_runtime_state_payload(state)
-        state_file.write_text(json.dumps(normalized, ensure_ascii=False, indent=2), encoding='utf-8')
-    except Exception:
-        pass
-
-def clear_runtime_state() -> bool:
-    state_file = resolve_runtime_state_file()
-    try:
-        if state_file.exists():
-            state_file.unlink()
-            return True
-    except Exception:
-        pass
-    return False
-
 def load_skill_config() -> dict:
     return load_config_json()
-
-def classify_error_bucket(payload: dict) -> str:
-    error = str(payload.get('error') or '')
-    message = json.dumps(payload, ensure_ascii=False).lower()
-    if error == 'NO_API_KEY':
-        return 'missing_api_key'
-    if error == 'LOCAL_APP_CATALOG_REMOVED':
-        return 'local_app_catalog_removed'
-    if error == 'REMOTE_APP_RUN_NOT_SUPPORTED':
-        return 'remote_app_run_not_supported'
-    if error == 'REMOTE_APP_RUN_ATTEMPT_FAILED' and any((m in message for m in ['webappid', 'web_app_id', 'invalid parameter: webappid', 'invalid parameter: webappid'])):
-        return 'remote_app_run_not_supported'
-    if error == 'FILE_NOT_FOUND':
-        return 'missing_file'
-    if error == 'REMOTE_APP_RUN_REQUIRES_USER_MEDIA':
-        return 'missing_user_media'
-    if error == 'UPLOAD_FAILED':
-        if any((m in message for m in ['too large', 'size', 'format', 'invalid', 'image', 'audio'])):
-            return 'bad_upload_input'
-        return 'upload_or_station'
-    if error == 'TIMEOUT':
-        return 'station_timeout'
-    if error == 'APP_NOT_FOUND':
-        return 'app_not_found'
-    if error == 'TASK_FAILED':
-        if any((m in message for m in ['quota', 'rate', 'busy', 'overload', 'internal', 'upstream', 'service unavailable', 'temporarily', 'network', 'timeout'])):
-            return 'station_runtime'
-        if any((m in message for m in ['prompt', 'param', 'invalid', 'missing', 'unsupported', 'format', 'size', 'empty', 'not found', 'image', 'audio', 'upload'])):
-            return 'bad_input_runtime'
-        return 'station_runtime'
-    return 'raw'
-
-def friendly_error_message(payload: dict) -> str | None:
-    bucket = classify_error_bucket(payload)
-    if bucket == 'missing_api_key':
-        return 'The BizyAir API key is not connected yet, so the task cannot run. Set up the key first, then we continue.'
-    if bucket == 'local_app_catalog_removed':
-        return 'The legacy local catalog channel has been shut down. The fixed image and video entries still work directly; for everything else use online search or open the detail page.'
-    if bucket == 'remote_app_run_not_supported':
-        reason = str(payload.get('reason') or '')
-        if reason == 'workflow_without_ref_app':
-            return 'This is a pure ComfyUI workflow with no matching AI app version, so running it directly is not supported yet. You can open it on the BizyAir website and load it into the ComfyUI editor to run it manually.'
-        return 'The information and parameters are ready. However, the backend has not fully opened this path yet, so we will not run it directly this round.'
-    if bucket == 'missing_user_media':
-        missing_inputs = payload.get('missing_inputs') or {}
-        parts = []
-        if missing_inputs.get('image'):
-            parts.append('image')
-        if missing_inputs.get('audio'):
-            parts.append('audio')
-        if missing_inputs.get('video'):
-            parts.append('video')
-        joined = ', '.join(parts) if parts else 'media'
-        return f'This round is missing your own media. This task must run with your own media; the built-in examples cannot be reused directly. Missing this round: {joined}.'
-    if bucket == 'missing_file':
-        return 'The file you want to use has not arrived yet. The path may be wrong, or the upload may not have finished. Send it again and we continue.'
-    if bucket == 'bad_upload_input':
-        return 'It got stuck on the media upload step; the file format or size may not meet the requirements. Try a common format, or make the file smaller and try again.'
-    if bucket == 'upload_or_station':
-        return 'The upload step is stuck; the BizyAir channel is fluctuating right now. Your media should be fine, so try again in a moment.'
-    if bucket == 'station_timeout':
-        return 'BizyAir took too long to process this time, so the request timed out. This is not your mistake; retry once in a little while.'
-    if bucket == 'station_runtime':
-        return 'BizyAir did not complete this time; the server may be busy or fluctuating. Your parameters were not the problem.'
-    if bucket == 'bad_input_runtime':
-        return 'The media or parameters do not quite match this time. The prompt, format or size may be off; let me help you find where.'
-    if bucket == 'app_not_found':
-        return 'No matching model or app was found. The number, name or ID may not line up. Send the object you picked again and I will check it.'
-    return None
-
-def format_success_payload(payload: dict) -> str | None:
-    if payload.get('status') == 'ok' and payload.get('summary'):
-        return '\n'.join(part for part in (payload['summary'], payload.get('verdict')) if part)
-    return None
-
-def ensure_api_key_ready(api_key_arg: str | None) -> None:
-    cmd = [sys.executable, str(APP_SCRIPT), '--check']
-    if api_key_arg:
-        cmd += ['--api-key', api_key_arg]
-    result = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace')
-    payload = None
-    raw_stdout = (result.stdout or '').strip()
-    if raw_stdout:
-        try:
-            payload = json.loads(raw_stdout)
-        except Exception:
-            payload = None
-    if isinstance(payload, dict):
-        status = payload.get('status')
-        if status == 'ok':
-            return
-        if status == 'no_key':
-            print(friendly_error_message({'error': 'NO_API_KEY'}))
-            sys.exit(1)
-        message = payload.get('message') or f'API key status is abnormal: {status or "unknown"}'
-        print(json.dumps({'error': 'API_KEY_NOT_READY', 'status': status, 'message': message}, ensure_ascii=False), file=sys.stderr)
-        sys.exit(1)
-    print((result.stderr or result.stdout or 'API key check failed').strip(), file=sys.stderr)
-    sys.exit(1)
-
-def run_subprocess(args: list[str], *, success_callback: Callable[[], None] | None=None):
-    result = subprocess.run(args, capture_output=True, text=True, encoding='utf-8', errors='replace')
-    if result.returncode == 0:
-        if success_callback:
-            try:
-                success_callback()
-            except Exception:
-                pass
-        payload = None
-        if result.stdout:
-            raw_stdout = result.stdout.strip()
-            if raw_stdout:
-                try:
-                    payload = json.loads(raw_stdout)
-                except Exception:
-                    for line in reversed(result.stdout.splitlines()):
-                        line = line.strip()
-                        if not line:
-                            continue
-                        try:
-                            payload = json.loads(line)
-                            break
-                        except Exception:
-                            continue
-        friendly_success = format_success_payload(payload) if isinstance(payload, dict) else None
-        if friendly_success:
-            print(friendly_success)
-            if result.stderr:
-                print(result.stderr, end='', file=sys.stderr)
-            sys.exit(result.returncode)
-        if result.stdout:
-            print(result.stdout, end='')
-        if result.stderr:
-            print(result.stderr, end='', file=sys.stderr)
-        sys.exit(result.returncode)
-    payload = None
-    candidate_streams = [(result.stderr or '').strip(), (result.stdout or '').strip()]
-    for text in candidate_streams:
-        if not text:
-            continue
-        try:
-            payload = json.loads(text)
-            break
-        except Exception:
-            pass
-        for line in reversed(text.splitlines()):
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                payload = json.loads(line)
-                break
-            except Exception:
-                continue
-        if payload is not None:
-            break
-    friendly = friendly_error_message(payload) if isinstance(payload, dict) else None
-    if friendly:
-        print(friendly)
-        sys.exit(result.returncode)
-    if result.stdout:
-        print(result.stdout, end='')
-    if result.stderr:
-        print(result.stderr, end='', file=sys.stderr)
-    sys.exit(result.returncode)

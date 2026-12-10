@@ -97,42 +97,6 @@ def _dump_json(data, *, value_limit: int | None=DEFAULT_VALUE_LIMIT):
     print(json.dumps(_truncate_long_values(data, value_limit), ensure_ascii=False, indent=2))
 
 
-def _format_price_tables(tables: list, min_credits=None) -> str:
-    parts: list[str] = []
-    for table in tables or []:
-        if not isinstance(table, dict):
-            continue
-        columns = [str(c.get('field_label') or c.get('variable_name') or '') for c in (table.get('columns') or []) if isinstance(c, dict)]
-        columns = [c for c in columns if c]
-        cells = table.get('cells_v2') or []
-        values = table.get('pricing_values') or []
-        pricing_name = str(table.get('pricing_name') or 'price')
-        unit = str(table.get('unit_name') or 'run')
-        segments: list[str] = []
-        for index, value in enumerate(values):
-            label = None
-            if index < len(cells):
-                row = cells[index]
-                if isinstance(row, list) and row:
-                    label = ' / '.join(str(cell) for cell in row)
-                elif row not in (None, ''):
-                    label = str(row)
-            if min_credits is not None and common.credits_to_usd(value) is not None and common.credits_to_usd(value) < common.credits_to_usd(min_credits):
-                value = min_credits
-            usd_text = common.format_usd(value)
-            price_text = usd_text or str(value)
-            segment = f'{label}={price_text}/{unit}' if label else f'{price_text}/{unit}'
-            segments.append(segment)
-        head = f"{pricing_name} ({' · '.join(columns)})" if columns else pricing_name
-        parts.append(f"{head}: {', '.join(segments)}")
-    return ' | '.join(parts)
-
-
-def _price_text(data: dict, min_credits=None) -> str | None:
-    tables = data.get("price_tables") or []
-    return (data.get("price_table") or {}).get("simple_price_text") or (_format_price_tables(tables, min_credits) if tables else None)
-
-
 def _run_script_command(module_name: str, flags: list[str], rest: list[str]) -> None:
     import importlib
     script_name = 'app.py' if module_name == 'app' else f'{module_name}.py'
@@ -151,8 +115,8 @@ def _run_cli_command(module_name: str | None, function_name: str, kwargs: dict, 
 
 
 _SCRIPT_COMMANDS: dict[str, tuple[str, list[str]]] = {
-    'check': ('dispatch', ['--check']),
-    'wallet': ('dispatch', ['--wallet']),
+    'check': ('app', ['--check']),
+    'wallet': ('app', ['--wallet']),
     'image-menu': ('dispatch', ['--image-menu']),
     'video-menu': ('dispatch', ['--video-menu']),
     'batch-prefill': ('dispatch', ['--batch-prefill']),
@@ -399,6 +363,7 @@ def _modelzoo_detail(rest: list[str]):
 def _modelzoo_price(rest: list[str]):
     import modelzoo
     import api as _api
+    import run_report
 
     endpoint = rest[0] if rest and not rest[0].startswith("--") else ""
     if not endpoint:
@@ -406,28 +371,12 @@ def _modelzoo_price(rest: list[str]):
         sys.exit(2)
 
     key = _get_key(rest)
-    result = _api.require_ok(modelzoo.get_price(key, endpoint), 'modelzoo-price')
-    data = (result.get("data") or {}).get("data") or result.get("data") or {}
-    detail = modelzoo.get_detail(key, endpoint)
-    detail_data = (detail.get("data") or {}).get("data") or detail.get("data") or {}
-    simple = _price_text(data, detail_data.get("min_credits"))
-    if simple:
-        print(f"Price: {simple}")
-    if "--full" in rest or not simple:
+    data = _api.extract_result_data(_api.require_ok(modelzoo.get_price(key, endpoint), 'modelzoo-price'))
+    detail = _api.extract_result_data(modelzoo.get_detail(key, endpoint))
+    facts = run_report.price_facts(price_data=data, min_credits=detail.get("min_credits"))
+    print(run_report.price_line(facts))
+    if "--full" in rest or facts["basis"] == "unknown":
         _dump_json(data, value_limit=None if "--full" in rest else DEFAULT_VALUE_LIMIT)
-
-
-def _emit_param_error(exc):
-    payload = {
-        "error": "INVALID_PARAM",
-        "message": str(exc) or "invalid parameter",
-        "issues": getattr(exc, "issues", []),
-    }
-    available = getattr(exc, "available_params", None)
-    if available:
-        payload["available_params"] = available
-    print(json.dumps(payload, ensure_ascii=False), file=sys.stderr)
-    sys.exit(2)
 
 
 def _modelzoo_run(rest: list[str]):
@@ -435,164 +384,26 @@ def _modelzoo_run(rest: list[str]):
     import api as _api
     import run_report
 
-    endpoint = rest[0] if rest and not rest[0].startswith("--") else ""
-    if not endpoint:
-        print("Usage: cli.py modelzoo-run <endpoint> --param key=value [--image path ...] [--audio path ...] [--video path ...] [--output DIR] --confirm-run")
-        sys.exit(2)
-
+    run = modelzoo.parse_run_args(rest)
     key = _get_key(rest)
+    plan = modelzoo.plan_modelzoo(key, run)
+    common.exit_on_issues(plan["issues"])
+    endpoint, detail_data, output = run["endpoint"], plan["detail"], run["output"]
 
-    params: dict[str, str] = {}
-    images: list[str] = []
-    image_urls: list[str] = []
-    audios: list[str] = []
-    videos: list[str] = []
-    output = None
-    image_mode = "auto"
-    value_flags = {"--param", "--image", "--image-url", "--image-mode", "--audio", "--video", "--output", "-o", "--api-key"}
-    i = 1
-    while i < len(rest):
-        flag = rest[i]
-        if flag == "--confirm-run":
-            i += 1
-            continue
-        if flag in value_flags:
-            if i + 1 >= len(rest):
-                print(json.dumps({"error": "INVALID_PARAM", "message": f"{flag} is missing a value"}, ensure_ascii=False), file=sys.stderr)
-                sys.exit(2)
-            value = rest[i + 1]
-            if flag == "--param":
-                parsed, issues = modelzoo.parse_param_pairs([value])
-                if issues:
-                    _emit_param_error(modelzoo.ParamError(issues))
-                params.update(parsed)
-            elif flag == "--image":
-                images.append(value)
-            elif flag == "--image-url":
-                image_urls.append(value)
-            elif flag == "--image-mode":
-                image_mode = value
-            elif flag == "--audio":
-                audios.append(value)
-            elif flag == "--video":
-                videos.append(value)
-            elif flag in ("--output", "-o"):
-                output = value
-            i += 2
-            continue
-        if flag.startswith("--"):
-            print(json.dumps({"error": "UNKNOWN_OPTION", "message": f"Unknown option: {flag}; no task was submitted.", "option": flag}, ensure_ascii=False), file=sys.stderr)
-            sys.exit(2)
-        print(json.dumps({"error": "INVALID_PARAM", "message": f"Unexpected positional argument: {flag}; no task was submitted."}, ensure_ascii=False), file=sys.stderr)
-        sys.exit(2)
-
-    if image_mode not in ("auto", "base64", "oss"):
-        print(json.dumps({
-            "error": "INVALID_IMAGE_MODE",
-            "message": f"--image-mode only supports auto / base64 / oss, got: {image_mode}",
-        }, ensure_ascii=False), file=sys.stderr)
-        sys.exit(2)
-
-    card_mode = "--confirm-run" not in rest
-    if card_mode:
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            price_future = pool.submit(modelzoo.get_price, key, endpoint)
-            detail_result = _api.require_ok(pool.submit(modelzoo.get_detail, key, endpoint).result(), 'modelzoo-run detail')
-        price_result = price_future.result()
-        price_data = (price_result.get("data") or {}).get("data") or price_result.get("data") or {}
-        price_data = price_data if _api.result_is_ok(price_result) else {}
-    else:
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            before_future = pool.submit(run_report.balance, key)
-            detail_result = _api.require_ok(pool.submit(modelzoo.get_detail, key, endpoint).result(), 'modelzoo-run detail')
-        balance_before = before_future.result()
-    detail_data = (detail_result.get("data") or {}).get("data") or detail_result.get("data") or {}
-    if not (detail_data.get("input_params") or []):
-        print(json.dumps({
-            "error": "MODELZOO_DETAIL_EMPTY",
-            "message": f"Cannot fetch the parameter definition for {endpoint}; the task was not submitted",
-            "endpoint": endpoint,
-        }, ensure_ascii=False), file=sys.stderr)
-        sys.exit(1)
-
-    if image_urls:
-        params["image_urls"] = image_urls
-
-    supplied_media: set[str] = set()
-    if images or image_urls:
-        supplied_media.add("images")
-    if audios:
-        supplied_media.add("audios")
-    if videos:
-        supplied_media.add("videos")
-    normalized_params, issues = modelzoo.validate_user_params(
-        detail_data,
-        params,
-        supplied_media_types=supplied_media,
-        image_count=len(images),
-    )
-    if issues:
-        _emit_param_error(modelzoo.ParamError(issues))
-    params = normalized_params
-    stale_media = modelzoo.example_media_fields(detail_data, params, supplied_media)
-    if stale_media and not card_mode:
-        print(json.dumps({
-            "error": "SAMPLE_MEDIA_URL",
-            "message": f"Required media field(s) {', '.join(stale_media)} still hold the endpoint's example media; the task was not submitted. Pass the user's file with --image / --audio / --video, or --param <field>=<url>",
-            "fields": stale_media,
-        }, ensure_ascii=False), file=sys.stderr)
-        sys.exit(2)
-
-    if card_mode:
-        display_overrides: dict[str, list[str]] = {}
-        if images:
-            display_overrides["images"] = [f"<local file: {p}>" for p in images]
-        if audios:
-            display_overrides["audios"] = [f"<local file: {p}>" for p in audios]
-        if videos:
-            display_overrides["videos"] = [f"<local file: {p}>" for p in videos]
-        payload = modelzoo.build_task_payload(detail_data, params, media_overrides=display_overrides)
-        estimate = modelzoo.get_indicative_price(key, endpoint, payload)
+    if not run["confirm"]:
         print("🧾 **ModelZoo confirmation card (not submitted yet)**")
-        print(f"- **Model**: {detail_data.get('display_name') or endpoint} (`{endpoint}`)")
-        print(run_report.price_line(run_report.price_facts(estimate_credits=estimate, price_data=price_data, payload=payload)))
-        print("- **Parameters**:")
-        for field in sorted(detail_data.get("input_params") or [], key=lambda f: f.get("sort") or 0):
-            name = field.get("field_name")
-            if not name:
-                continue
-            value = payload.get(name)
-            if name not in payload:
-                text = "(not set)"
-            else:
-                text = ", ".join(str(v) for v in value) if isinstance(value, list) else str(value)
-            line = f"  - `{name}` = {text[:500]}"
-            if field.get("required"):
-                line += " (required)"
-            if name in stale_media:
-                line += " (STILL THE EXAMPLE MEDIA: pass the user's file with --image / --audio / --video, or --param)"
-            options = (field.get("field_options") or {}).get("values")
-            tooltip = field.get("field_tooltip")
-            if options:
-                line += " — options: " + " / ".join(str(o) for o in options)
-            elif tooltip and tooltip != field.get("field_label"):
-                line += f" — {tooltip}"
-            print(line)
+        print("\n".join(modelzoo.card_lines(key, plan)))
         print("")
         print("Change a value with `--param name=value`. To submit, append `--confirm-run` to the same command.")
         sys.exit(3)
 
-    media_overrides: dict[str, list[str]] = {}
-    if images:
-        media_overrides["images"] = [_api.media_input_value(key, p, mode=image_mode, kind='image') for p in images]
-    if audios:
-        media_overrides["audios"] = [_api.media_input_value(key, p, mode='oss', kind='audio') for p in audios]
-    if videos:
-        media_overrides["videos"] = [_api.media_input_value(key, p, mode='oss', kind='video') for p in videos]
-
-    payload = modelzoo.build_task_payload(detail_data, params, media_overrides=media_overrides)
+    track_cost = not run_report.in_batch_child()
+    balance_before = run_report.balance(key) if track_cost else None
+    media_overrides = {
+        kind: [_api.media_input_value(key, p, mode=run["image_mode"] if kind == "images" else "oss", kind=kind[:-1]) for p in files]
+        for kind, files in plan["media"].items() if files
+    }
+    payload = modelzoo.build_task_payload(detail_data, plan["normalized"], media_overrides=media_overrides)
     if not payload:
         print(json.dumps({
             "error": "MODELZOO_EMPTY_PAYLOAD",
@@ -612,7 +423,7 @@ def _modelzoo_run(rest: list[str]):
         print(f"Create failed: {json.dumps(create_result, ensure_ascii=False)[:500]}")
         sys.exit(1)
 
-    print(f"request_id: {request_id}")
+    print(f"REQUEST_ID:{request_id}")
     print("Polling...")
 
     final = modelzoo.poll_until_done(key, request_id)
@@ -622,21 +433,21 @@ def _modelzoo_run(rest: list[str]):
 
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=2) as pool:
-        after_future = pool.submit(run_report.balance, key)
+        after_future = pool.submit(run_report.balance, key) if track_cost else None
         manifest = modelzoo.save_task_outputs(
             outputs,
             output,
             endpoint=endpoint,
             request_id=request_id,
-            prompt=params.get("prompt"),
+            prompt=plan["normalized"].get("prompt"),
             params=payload,
         ) if ok else {}
-    balance_after = after_future.result()
+    balance_after = after_future.result() if after_future else None
 
     print("\n" + run_report.result_line(run_report.result_facts(
         status=status, model=detail_data.get("display_name") or endpoint, id=endpoint, request_id=request_id,
         millis=(final.get("cost_times") or {}).get("total_cost_time"), message=final.get("message"),
-        error_code=final.get("error_code"), before=balance_before, after=balance_after,
+        error_code=final.get("error_code"), before=balance_before, after=balance_after, batch_child=not track_cost,
         next=f"modelzoo-status {request_id} -o {output or '<dir>'}")))
     if ok:
         for media_type in ("texts", "images", "videos", "audios"):

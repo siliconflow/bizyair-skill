@@ -1,6 +1,5 @@
 from __future__ import annotations
 import argparse, json, re, sys, urllib.parse
-from pathlib import Path
 from typing import Any
 
 import api
@@ -8,7 +7,7 @@ import contract
 import common
 import run_report
 from common import (
-    BIZYAIR_INFO_HOSTS, BIZY_MODEL_DETAIL_URL, COMMUNITY_URL, OFFICIAL_URL,
+    BIZYAIR_INFO_HOSTS, COMMUNITY_URL, OFFICIAL_URL,
 )
 
 SUPPORTED_REMOTE_TYPES = {
@@ -128,53 +127,6 @@ def resolve_remote_execution_target(api_key: str, detail_result: dict[str, Any] 
             return {'supported': True, 'mode': 'workflow_ref_app', 'reason': None, 'webapp_detail': resolved, 'web_app_id': resolved_data.get('id'), 'ref_bizy_model_id': ref_ids.get('ref_bizy_model_id'), 'ref_web_app_id': ref_ids.get('ref_web_app_id') or resolved_data.get('id'), 'resolved_from': candidate, 'support_scope': {'info': True, 'parameter_card': True, 'execute': True}, 'message': build_workflow_ref_app_ready_message(), 'feedback_channel': None}
     return {'supported': False, 'mode': 'workflow_info_only', 'reason': 'workflow_without_ref_app', 'webapp_detail': {}, 'web_app_id': None, 'ref_bizy_model_id': ref_ids.get('ref_bizy_model_id'), 'ref_web_app_id': ref_ids.get('ref_web_app_id'), 'support_scope': {'info': True, 'parameter_card': True, 'execute': False}, 'message': build_workflow_info_only_message(), 'feedback_channel': None}
 
-def preflight_remote_app_run(api_key: str, bizy_model_id: str | int) -> dict[str, Any]:
-    detail_attempt = api.fetch_remote_detail(api_key, bizy_model_id)
-    original_detail = api.unwrap_result_payload(detail_attempt) if detail_attempt.get('ok') else None
-    webapp_detail_attempt = api.fetch_remote_webapp_detail(api_key, bizy_model_id)
-    webapp_data = api.extract_result_data(webapp_detail_attempt)
-    prefer_webapp = should_prefer_webapp_identity(original_detail, webapp_detail_attempt)
-    id_collision = detect_model_webapp_collision(original_detail, webapp_detail_attempt) if prefer_webapp else None
-    fallback_model = None
-    if prefer_webapp:
-        version_id = webapp_data.get('id')
-        version_detail = api.fetch_remote_version_detail(api_key, version_id) if version_id is not None else {}
-        effective_detail = build_webapp_app_detail(bizy_model_id, webapp_detail_attempt, version_detail)
-    else:
-        detail = original_detail
-        detail_data = api.extract_result_data(detail)
-        if not api.result_is_ok(detail_attempt) or not detail_data.get('versions'):
-            fallback_model = api.find_remote_model_by_id(bizy_model_id, remote_source='community')
-            if fallback_model is None:
-                fallback_model = api.find_remote_model_by_id(bizy_model_id, remote_source='official')
-        versions = detail_data.get('versions') or (fallback_model or {}).get('versions') or []
-        version_id = None
-        if versions and isinstance(versions[0], dict):
-            version_id = versions[0].get('id')
-        if version_id is None:
-            version_id = detail_data.get('bizy_model_version_id') or detail_data.get('version_id')
-        version_detail = api.fetch_remote_version_detail(api_key, version_id) if version_id is not None else {}
-        effective_detail = detail
-    workflow = api.fetch_remote_workflow(api_key, version_id) if version_id is not None else {}
-    if not api.extract_result_data(workflow):
-        workflow = api.fetch_remote_workflow_from_url(webapp_data.get('web_app_workflow_url'))
-    execution_target = resolve_remote_execution_target(api_key, effective_detail, webapp_detail_attempt, version_detail, fallback_model=fallback_model)
-    effective_webapp_detail = execution_target.get('webapp_detail') or webapp_detail_attempt
-    summary = build_remote_info_summary(bizy_model_id=str(bizy_model_id), detail_result=effective_detail, webapp_detail=effective_webapp_detail, fallback_model=fallback_model, version_detail=version_detail, workflow=workflow, execution_target=execution_target)
-    return {
-        'bizy_model_id': str(bizy_model_id),
-        'version_id': version_id,
-        'fallback_model': fallback_model,
-        'detail': effective_detail,
-        'raw_detail': original_detail,
-        'id_collision': id_collision,
-        'webapp_detail': effective_webapp_detail,
-        'version_detail': version_detail,
-        'workflow': workflow,
-        'execution_target': execution_target,
-        'summary': summary,
-    }
-
 def collect_workflow_summary(workflow: dict[str, Any]) -> dict[str, Any]:
     nodes = workflow.get('nodes', []) if isinstance(workflow, dict) else []
     counts: dict[str, int] = {}
@@ -282,6 +234,9 @@ def plan_app_inputs(nodes: list[dict[str, Any]], args: argparse.Namespace, media
             issues.append({'error': 'AMBIGUOUS_PARAM', 'param': key, 'message': f'Parameter {key!r} maps to several fields: {", ".join(matches)}; use the full key instead, e.g. --param "{matches[0]}=...".', 'candidates': matches})
         else:
             issues.append({'error': 'UNKNOWN_PARAM', 'param': key, 'message': f'Parameter {key!r} matches no input field of this app; valid keys: {", ".join(row["key"] for row in rows) or "none"}.', 'valid_keys': [row['key'] for row in rows]})
+    for row in rows:
+        if row['hidden_media'] and not row['set_by'] and row['value'] not in (None, ''):
+            issues.append({'error': 'SAMPLE_MEDIA_URL', 'param': row['key'], 'message': f"{row['key']} still holds the app's on-site demo {row['media']}; pass the user's file with --{row['media']}, or --param \"{row['key']}=<url>\"."})
     return {'rows': rows, 'issues': issues}
 
 def app_input_fields(webapp_detail_data: dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -293,13 +248,7 @@ def app_input_fields(webapp_detail_data: dict[str, Any] | None) -> list[dict[str
     return fields
 
 def app_input_issues(nodes: list[dict[str, Any]], args: argparse.Namespace) -> list[dict[str, Any]]:
-    issues = []
-    for kind in MEDIA_KINDS:
-        for path in getattr(args, kind, None) or []:
-            if not Path(str(path)).is_file():
-                reason = 'is a URL; download it first, or put the URL straight into the field with --param <key>=<url>' if '://' in str(path) else 'does not exist'
-                issues.append({'error': 'FILE_NOT_FOUND', 'param': f'--{kind}', 'file': str(path), 'message': f'--{kind} needs a local file; {str(path)!r} {reason}.'})
-    return issues + plan_app_inputs(nodes, args)['issues']
+    return api.local_file_issues({f'--{kind}': getattr(args, kind, None) or [] for kind in MEDIA_KINDS}) + plan_app_inputs(nodes, args)['issues']
 
 def field_options_text(node: dict[str, Any]) -> str:
     options = node.get('field_options')
@@ -327,8 +276,6 @@ def format_app_field_line(row: dict[str, Any]) -> str:
         value = f"`{short_value(row['value'])}`" if row['value'] not in (None, '') else '(empty)'
     if row['set_by']:
         value += f" (set by {row['set_by']})"
-    elif row['hidden_media'] and row['value'] not in (None, ''):
-        value += f" (on-site demo {row['media']}; a run needs your own file via --{row['media']})"
     parts = [f"`{row['key']}`", str(node.get('node_name') or '-'), str(node.get('field_label') or '-'), str(node.get('field_type') or '-'), value]
     options = field_options_text(node)
     if options:
@@ -379,7 +326,6 @@ def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespac
         flag = '--' + attr.replace('_', '-')
         if getattr(args, attr, None) not in (None, False) and flag not in landed:
             lines.append(f'- ⚠️ `{flag}` matched no field by name, so it is not applied.')
-    lines.extend(f"- ⚠️ {issue['message']}" for issue in plan['issues'])
     lines.append('')
     if supported:
         lines.append('Nothing was submitted. To submit, run `run` with the same target and options plus `--confirm-run`.')
@@ -498,7 +444,7 @@ def build_remote_info_output(app_id: str, *, api_key_arg: str | None=None, inclu
         sys.exit(1)
     webapp_detail_attempt = api.fetch_remote_webapp_detail(api_key, app_id)
     webapp_data = api.extract_result_data(webapp_detail_attempt)
-    detail_attempt = api.safe_request_json('GET', f'{BIZY_MODEL_DETAIL_URL}/{app_id}/detail', api_key)
+    detail_attempt = api.fetch_remote_detail(api_key, app_id)
     original_detail = api.unwrap_result_payload(detail_attempt) if detail_attempt.get('ok') else None
     prefer_webapp = should_prefer_webapp_identity(original_detail, webapp_detail_attempt)
     id_collision = detect_model_webapp_collision(original_detail, webapp_detail_attempt) if prefer_webapp else None
@@ -510,17 +456,17 @@ def build_remote_info_output(app_id: str, *, api_key_arg: str | None=None, inclu
         effective_detail = build_webapp_app_detail(app_id, webapp_detail_attempt, version_detail)
     else:
         detail = original_detail
-        if not detail_attempt.get('ok'):
+        detail_data = api.extract_result_data(detail)
+        if not detail_attempt.get('ok') or not detail_data.get('versions'):
             fallback_model = api.find_remote_model_by_id(app_id, remote_source='community')
             if fallback_model is None:
                 fallback_model = api.find_remote_model_by_id(app_id, remote_source='official')
+        if not detail_attempt.get('ok'):
             id_diagnosis = api.diagnose_remote_numeric_id(api_key, app_id)
-        versions: list[dict[str, Any]] = []
-        if isinstance(detail, dict):
-            versions = api.extract_result_data(detail).get('versions', []) or []
-        elif fallback_model:
-            versions = fallback_model.get('versions', []) or []
-        version_id = versions[0].get('id') if versions else None
+        versions = detail_data.get('versions') or (fallback_model or {}).get('versions') or []
+        version_id = versions[0].get('id') if versions and isinstance(versions[0], dict) else None
+        if version_id is None:
+            version_id = detail_data.get('bizy_model_version_id') or detail_data.get('version_id')
         version_detail = api.fetch_remote_version_detail(api_key, version_id) if version_id is not None else None
         effective_detail = detail
     workflow_raw = api.fetch_remote_workflow(api_key, version_id) if include_workflow and version_id is not None else None
@@ -577,49 +523,3 @@ def match_remote_field_override(field_name: Any, args: argparse.Namespace) -> tu
             return flag, api.generate_seed()
         return flag, int(value) if attr in INT_FLAGS else value
     return None
-
-def collect_hidden_remote_media_slots(webapp_detail_data: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
-    result: dict[str, list[dict[str, Any]]] = {'image': [], 'audio': [], 'video': []}
-    for node in webapp_detail_data.get('input_nodes', []) or []:
-        media_type = contract.classify_remote_media_slot(node)
-        if not media_type:
-            continue
-        if str(node.get('field_type') or '').lower() != 'hidden':
-            continue
-        if node.get('field_value') in (None, '', [], {}):
-            continue
-        result[media_type].append(node)
-    return result
-
-def collect_raw_param_override_keys(args: argparse.Namespace) -> set[str]:
-    keys: set[str] = set()
-    for item in getattr(args, 'param', None) or []:
-        if '=' not in item:
-            continue
-        (key, _) = item.split('=', 1)
-        normalized = str(key).strip().lower()
-        if normalized:
-            keys.add(normalized)
-    return keys
-
-def summarize_missing_remote_media(preflight: dict[str, Any], args: argparse.Namespace, uploaded_urls: list[str] | None=None, uploaded_audios: list[str] | None=None, uploaded_videos: list[str] | None=None) -> dict[str, Any]:
-    execution_target = preflight.get('execution_target') or {}
-    runtime_webapp_detail = execution_target.get('webapp_detail') or preflight.get('webapp_detail')
-    webapp_detail_data = api.extract_result_data(runtime_webapp_detail)
-    hidden_slots = collect_hidden_remote_media_slots(webapp_detail_data) if webapp_detail_data else {'image': [], 'audio': [], 'video': []}
-    override_keys = collect_raw_param_override_keys(args)
-    generic_override_counts = {'image': int(any((k in override_keys for k in {'image', 'images'}))), 'audio': int(any((k in override_keys for k in {'audio', 'audios'}))), 'video': int(any((k in override_keys for k in {'video', 'videos'})))}
-    provided_counts = {'image': len(uploaded_urls or []), 'audio': len(uploaded_audios or []), 'video': len(uploaded_videos or [])}
-    missing: dict[str, Any] = {}
-    for media_type in ['image', 'audio', 'video']:
-        slots = list(hidden_slots.get(media_type, []) or [])
-        exact_override_count = 0
-        for node in slots:
-            variable_name = str(node.get('variable_name') or '').strip().lower()
-            if variable_name and variable_name in override_keys:
-                exact_override_count += 1
-        total_provided = provided_counts.get(media_type, 0) + exact_override_count + generic_override_counts.get(media_type, 0)
-        required_count = len(slots)
-        if required_count > total_provided:
-            missing[media_type] = {'required': required_count, 'provided': total_provided, 'missing': required_count - total_provided, 'variables': [str(node.get('variable_name') or '') for node in slots]}
-    return missing
