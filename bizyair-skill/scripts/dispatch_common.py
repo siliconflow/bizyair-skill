@@ -1,10 +1,9 @@
 from __future__ import annotations
-import argparse, hashlib, json, os, re, subprocess, sys, time
+import argparse, hashlib, json, os, subprocess, sys, time
 from collections.abc import Callable
 from pathlib import Path
 from paths import load_config_json, resolve_runtime_state_file
 from common import normalized_text, is_discovery_query
-import capabilities
 from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -94,79 +93,8 @@ def resolve_model(task: str | None, model: str | None) -> str:
 def has_any(text: str, terms: list[str]) -> bool:
     return any((term in text for term in terms))
 
-def looks_like_image_edit_prompt(prompt: str | None) -> bool:
-    q = normalized_text(prompt)
-    if not q:
-        return False
-    if has_any(q, ['\u6539\u56fe', '\u91cd\u7ed8', '\u6362\u80cc\u666f', '\u53bb\u6389\u80cc\u666f', '\u53bb\u9664\u80cc\u666f', '\u79fb\u9664\u80cc\u666f', '\u80cc\u666f\u79fb\u9664', '\u62a0\u56fe', '\u900f\u660e\u5e95', '\u767d\u5e95\u56fe', '\u5c40\u90e8\u91cd\u7ed8', '\u56fe\u751f\u56fe', '\u53c2\u8003\u56fe', '\u6269\u56fe', '\u4fee\u56fe']):
-        return True
-    background_edit_patterns = ['\u6362.{0,3}\u80cc\u666f', '\u6539.{0,3}\u80cc\u666f', '\u80cc\u666f.{0,3}\u6362', '\u80cc\u666f.{0,3}\u6539']
-    return any((re.search(pattern, q) for pattern in background_edit_patterns))
-
-def slot_ref(option: str, model: str) -> str:
-    name = model_bare_name(model)
-    return f'option {option} ({name})'
-
 def wants_explicit_ai_app(q: str) -> bool:
     return has_any(q, ['ai \u5e94\u7528', 'ai\u5e94\u7528', '\u793e\u533a\u5e94\u7528', '\u5e94\u7528', 'app', 'workflow', '\u5de5\u4f5c\u6d41', '\u73a9\u6cd5'])
-
-def recommend_image_option(prompt: str | None, images: list[str] | None) -> tuple[str, str]:
-    q = normalized_text(prompt)
-    image_count = len(images or [])
-    if wants_explicit_ai_app(q):
-        return ('7', 'You explicitly asked for a community AI app / Workflow, so go with option 7; if you already have a link or ID, send it to me directly.')
-    if is_discovery_query(q):
-        capability = capabilities.detect(q)
-        capability_name = (capability or {}).get('label') or 'the relevant capability'
-        return ('6', f'You are asking "which services/solutions are available", not placing an order. I will first have option 6 (ModelZoo) return runnable endpoints for "{capability_name}", then ask whether you want me to also check AI apps / Workflows.')
-    capability = capabilities.detect(q)
-    if capability and capability.get('name') == 'background_removal':
-        return ('6', 'This is a background removal / cutout request. ModelZoo has a dedicated background-remover endpoint: it only needs an image, no prompt, and it is faster than searching AI apps. When you want to keep shadows or swap in a new background, use general editing instead.')
-    if capability and capability.get('name') == 'style_transfer':
-        return ('6', 'This is image style transfer. ModelZoo general image edit / image-to-image endpoints can constrain the style through the prompt, so start with option 6 to find a runnable endpoint; only go to option 7 when you explicitly want a specific community app/workflow.')
-    if capability or image_count >= 1 or looks_like_image_edit_prompt(q):
-        return ('6', 'This looks like an image-to-image / image editing route. Start with option 6 (ModelZoo) and search for image edit / image-to-image endpoints: the parameters are explicit and billing is per run, which is faster than hunting keywords inside AI apps. Only go to option 7 when you explicitly want a specific community app/workflow.')
-    if has_any(q, ['endpoint', '\u8c03\u7528api', '\u8c03\u7528 api', '\u6309\u6b21\u6263\u8d39', '\u5e95\u5c42\u6a21\u578b', 'modelzoo', 'model zoo', '\u6a21\u578bapi', '\u6a21\u578b api']):
-        return ('6', 'You want to call the underlying model API directly, so option 6 (ModelZoo) search is the better fit: explicit parameters and stable per-run billing.')
-    if has_any(q, ['\u6d77\u62a5', '\u5e7f\u544a', 'kv', '\u4e3b\u89c6\u89c9', '\u5c01\u9762']):
-        return ('3', f'Your goal looks like a key-visual final render, and {slot_ref("3", "seedream5-t2i")} usually gives you that "ready to use" feel.')
-    if has_any(q, ['\u4e2d\u6587', '\u6c49\u5b57', '\u6392\u7248', '\u6807\u9898\u5b57', '\u5b57\u6548', 'logo\u5b57']):
-        return ('2', f'You clearly care that the text and layout inside the frame do not fall apart, so I would lean toward {slot_ref("2", "fkmax-t2i")} first — text rendering is exactly where this tier shines.')
-    if has_any(q, ['\u5199\u5b9e', '\u8d28\u611f', '\u6444\u5f71', '\u4eba\u50cf', '\u5927\u7247', '\u5199\u771f']):
-        return ('2', f'Your request sounds more like "not too AI, ideally with a real-shot texture", so I would rather have you look at {slot_ref("2", "fkmax-t2i")} first.')
-    if has_any(q, ['\u7ec6\u8282', '\u9ad8\u7ea7\u611f', '\u7535\u5546', '\u5546\u54c1\u56fe', '\u8be6\u60c5\u9875', '\u5ba1\u7f8e']):
-        if has_any(q, ['\u7535\u5546', '\u5546\u54c1\u56fe', '\u8be6\u60c5\u9875']):
-            return ('3', f'This looks more like a product/commercial final render you can publish directly, so I would rather push {slot_ref("3", "seedream5-t2i")} forward.')
-        return ('2', f'You care more about detail, texture and aesthetics here, so I would rather push {slot_ref("2", "fkmax-t2i")} forward.')
-    if has_any(q, ['\u5feb\u4e00\u70b9', '\u5feb\u901f', '\u5148\u6765\u4e00\u7248', '\u5148\u51fa\u4e00\u5f20', '\u8d76\u65f6\u95f4']):
-        return ('5', f'You seem to want speed first and a version to feel out the direction, so {slot_ref("5", "b2-t2i")} is easier — it is the "faster pace" tier.')
-    return ('1', f'You have not locked the style down yet, so try {slot_ref("1", "bpro-t2i")} first — it is more forgiving.')
-
-def recommend_video_option(prompt: str | None, images: list[str] | None, audios: list[str] | None) -> tuple[str, str]:
-    q = normalized_text(prompt)
-    image_count = len(images or [])
-    audio_count = len(audios or [])
-    if wants_explicit_ai_app(q):
-        return ('7', 'You explicitly asked for a community AI app / Workflow, so go with option 7; if you already have a link or ID, send it to me directly.')
-    if is_discovery_query(q):
-        capability = capabilities.detect(q)
-        capability_name = (capability or {}).get('label') or 'the relevant capability'
-        return ('6', f'You are asking "which services/solutions are available", not placing an order. I will first have option 6 (ModelZoo) return runnable endpoints for "{capability_name}", then ask whether you want me to also check AI apps / Workflows.')
-    if image_count >= 1 or audio_count >= 1 or has_any(q, ['\u56fe\u751f\u89c6\u9891', '\u9996\u5c3e\u5e27', '\u9996\u5e27', '\u5c3e\u5e27', '\u8fc7\u6e21', '\u8f6c\u573a', '\u5bf9\u53e3\u578b', '\u53e3\u64ad', '\u8bf4\u8bdd', '\u5634\u578b', '\u97f3\u9891', '\u914d\u97f3', '\u5531\u6b4c', 'image to video', 'image-to-video', 'i2v', 'animate image', 'animate this image', 'photo to video', 'video from this image', 'make a video from this image', 'lip sync', 'lip-sync', 'audio to video']):
-        return ('6', 'This is not plain text-to-video. Start with option 6 (ModelZoo) and search for image-to-video / lip-sync endpoints (for example PixVerse image-to-video); that is more direct than searching inside AI apps. Only go to option 7 when you explicitly want a specific community app/workflow.')
-    if has_any(q, ['endpoint', '\u8c03\u7528api', '\u8c03\u7528 api', '\u6309\u6b21\u6263\u8d39', '\u5e95\u5c42\u6a21\u578b', 'modelzoo', 'model zoo', '\u6a21\u578bapi', '\u6a21\u578b api']):
-        return ('6', 'You want to call the underlying video model API directly, so option 6 (ModelZoo) search is the better fit: explicit parameters and stable per-run billing.')
-    if has_any(q, ['\u7535\u5f71\u611f', '\u955c\u5934', '\u5149\u5f71', '\u8d28\u611f', '\u5927\u7247']):
-        return ('1', f'You are clearly after a cinematic feel and shot language, so I would like to push {slot_ref("1", "v31pro-t2v")} first.')
-    if has_any(q, ['\u5267\u60c5', '\u53d9\u4e8b', '\u5206\u955c', '\u8bb2\u6545\u4e8b', '\u8fde\u7eed\u573a\u666f']):
-        return ('2', f'You want a quick first version to feel out the direction, so {slot_ref("2", "happyhorse-t2v")} is easier — fast output at a comfortable cost/performance ratio.')
-    if has_any(q, ['\u52a8\u4f5c', '\u6253\u6597', '\u8fd0\u52a8', '\u5feb\u8282\u594f', '\u51b2\u51fb\u529b']):
-        return ('3', f'This one needs to move and hit hard, so I would rather have you look at {slot_ref("3", "kling30-t2v")} first.')
-    if has_any(q, ['\u4e2d\u6587', '\u7a33\u5b9a', '\u91cf\u4ea7', '\u5e7f\u544a\u811a\u672c', '\u7701\u94b1']):
-        return ('4', f'This looks like stable mass production where Chinese must not drift, so {slot_ref("4", "wan27-t2v")} is less trouble.')
-    if has_any(q, ['\u8868\u73b0\u529b', '\u6f14\u7ece', '\u4eba\u7269\u52a8\u4f5c', '\u8868\u60c5', '\u98ce\u683c\u5316']):
-        return ('5', f'You care more about character performance and a dynamic feel, so {slot_ref("5", "seedance2-t2v")} will land better.')
-    return ('4', f'You have not locked the style down yet, so look at {slot_ref("4", "wan27-t2v")} first — it is usually more stable.')
 
 def discovery_menu_note(prompt: str | None) -> str:
     if not is_discovery_query(prompt) or wants_explicit_ai_app(normalized_text(prompt)):
@@ -198,41 +126,19 @@ def _menu_options(entries: list[tuple[str, str]], *, modality: str) -> list[dict
     return options
 
 
-def build_image_menu_payload(prompt: str | None, images: list[str] | None) -> dict[str, Any]:
-    option, reason = recommend_image_option(prompt, images)
-    options = _menu_options([('1', '1'), ('2', '2'), ('3', '3'), ('4', '4'), ('5', '5')], modality='image')
-    scene_key = next((item['scene_number'] for item in options if item['number'] == option), option)
-    return {
-        'menu_type': 'image',
-        'recommended_option': option,
-        'recommended_scene_number': scene_key,
-        'reason': reason,
-        'options': options,
-        'discovery_note': discovery_menu_note(prompt) or None,
-    }
+def build_image_menu_payload(prompt: str | None) -> dict[str, Any]:
+    return {'menu_type': 'image', 'options': _menu_options([('1', '1'), ('2', '2'), ('3', '3'), ('4', '4'), ('5', '5')], modality='image'), 'discovery_note': discovery_menu_note(prompt) or None}
 
 
-def build_video_menu_payload(prompt: str | None, images: list[str] | None, audios: list[str] | None) -> dict[str, Any]:
-    option, reason = recommend_video_option(prompt, images, audios)
-    options = _menu_options([('1', 'v1'), ('2', 'v2'), ('3', 'v3'), ('4', 'v4'), ('5', 'v5')], modality='video')
-    scene_key = next((item['scene_number'] for item in options if item['number'] == option), option)
-    return {
-        'menu_type': 'video',
-        'recommended_option': option,
-        'recommended_scene_number': scene_key,
-        'reason': reason,
-        'options': options,
-        'discovery_note': discovery_menu_note(prompt) or None,
-    }
+def build_video_menu_payload(prompt: str | None) -> dict[str, Any]:
+    return {'menu_type': 'video', 'options': _menu_options([('1', 'v1'), ('2', 'v2'), ('3', 'v3'), ('4', 'v4'), ('5', 'v5')], modality='video'), 'discovery_note': discovery_menu_note(prompt) or None}
 
 
-def build_image_menu_message(prompt: str | None, images: list[str] | None) -> str:
-    (option, reason) = recommend_image_option(prompt, images)
-    return f'{IMAGE_SCENE_MENU}\nI suggest looking at option {option} first — {reason}\nJust reply 1-7; if you name a model or number explicitly, we follow that instead.{discovery_menu_note(prompt)}'
+def build_image_menu_message(prompt: str | None) -> str:
+    return f'{IMAGE_SCENE_MENU}\nJust reply 1-7; if you name a model or number explicitly, we follow that instead.{discovery_menu_note(prompt)}'
 
-def build_video_menu_message(prompt: str | None, images: list[str] | None, audios: list[str] | None) -> str:
-    (option, reason) = recommend_video_option(prompt, images, audios)
-    return f'{VIDEO_SCENE_MENU}\nI suggest looking at option {option} first — {reason}\nJust reply 1-7; if you name a model or number explicitly, we follow that instead.{discovery_menu_note(prompt)}'
+def build_video_menu_message(prompt: str | None) -> str:
+    return f'{VIDEO_SCENE_MENU}\nJust reply 1-7; if you name a model or number explicitly, we follow that instead.{discovery_menu_note(prompt)}'
 
 def is_modelzoo_endpoint(value: str | None) -> bool:
     text = str(value or '').strip()

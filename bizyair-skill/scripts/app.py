@@ -306,10 +306,8 @@ def cmd_prefill_card(target: str, args: argparse.Namespace):
     summary = out.get('summary') or {}
     raw = out.get('raw') or {}
     execution_target = raw.get('execution_target') or {}
-    webapp_detail_data = execution_target.get('webapp_detail') or raw.get('webapp_detail') or {}
-    if isinstance(webapp_detail_data, dict) and isinstance(webapp_detail_data.get('data'), dict):
-        webapp_detail_data = webapp_detail_data.get('data', {})
-    exit_on_param_issues(remote.app_input_issues(remote.app_input_nodes(webapp_detail_data, summary.get('resolved_contract')), args))
+    webapp_detail_data = api.extract_result_data(execution_target.get('webapp_detail') or raw.get('webapp_detail'))
+    exit_on_param_issues(remote.app_input_issues(remote.app_input_nodes(webapp_detail_data), args))
     print(remote.build_remote_prefilled_card(summary, args, input_kind=target_info.get('input_kind'), original_object_id=target_info.get('original_object_id'), resolved_object_id=target_info.get('resolved_object_id'), draft_resolution=target_info.get('draft_resolution'), webapp_detail_data=webapp_detail_data, price=run_report.price_facts(app=True, rates=run_report.gpu_rates(api.resolve_api_key(args.api_key)))))
     return
 
@@ -330,7 +328,7 @@ def cmd_run(args: argparse.Namespace):
             sys.exit(1)
         preflight = remote.preflight_remote_app_run(api_key, raw_app)
         id_diagnosis = api.diagnose_remote_numeric_id(api_key, raw_app)
-        preflight_summary = remote.build_remote_info_summary(bizy_model_id=str(raw_app), detail_result=preflight.get('detail'), webapp_detail=preflight.get('webapp_detail'), fallback_model=None, version_detail=preflight.get('version_detail'), workflow=preflight.get('workflow'), execution_target=preflight.get('execution_target'), resolved_contract=preflight.get('resolved_contract'))
+        preflight_summary = remote.build_remote_info_summary(bizy_model_id=str(raw_app), detail_result=preflight.get('detail'), webapp_detail=preflight.get('webapp_detail'), fallback_model=None, version_detail=preflight.get('version_detail'), workflow=preflight.get('workflow'), execution_target=preflight.get('execution_target'))
         exit_on_param_issues(api.validate_remote_param_keys(preflight, args))
         execution_target = preflight.get('execution_target') or {}
         runtime_webapp = api.extract_result_data(execution_target.get('webapp_detail'))

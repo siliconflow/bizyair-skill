@@ -586,7 +586,7 @@ def _modelzoo_run(rest: list[str]):
 
     media_overrides: dict[str, list[str]] = {}
     if images:
-        media_overrides["images"] = [_api.media_input_value(key, p, mode="oss" if image_mode == "auto" and len(images) > 1 else image_mode, kind='image') for p in images]
+        media_overrides["images"] = [_api.media_input_value(key, p, mode=image_mode, kind='image') for p in images]
     if audios:
         media_overrides["audios"] = [_api.media_input_value(key, p, mode='oss', kind='audio') for p in audios]
     if videos:

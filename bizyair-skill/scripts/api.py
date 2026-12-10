@@ -5,7 +5,6 @@ from pathlib import Path
 from paths import load_config_json, resolve_output_root
 from typing import Any
 
-import contract
 import remote
 import search
 import common
@@ -593,50 +592,15 @@ def coerce_value(value: str) -> Any:
 def validate_remote_param_keys(preflight: dict[str, Any], args: argparse.Namespace) -> list[dict[str, Any]]:
     execution_target = preflight.get('execution_target') or {}
     webapp_detail_data = extract_result_data(execution_target.get('webapp_detail') or preflight.get('webapp_detail'))
-    return remote.app_input_issues(remote.app_input_nodes(webapp_detail_data, preflight.get('resolved_contract')), args)
+    return remote.app_input_issues(remote.app_input_nodes(webapp_detail_data), args)
 
 
 def build_remote_run_payload(bizy_model_id: str, preflight: dict[str, Any], args: argparse.Namespace, uploaded_urls: list[str] | None=None, uploaded_audios: list[str] | None=None, uploaded_videos: list[str] | None=None) -> dict[str, Any]:
-    detail_data = extract_result_data(preflight.get('detail'))
     execution_target = preflight.get('execution_target') or {}
-    runtime_webapp_detail = execution_target.get('webapp_detail') or preflight.get('webapp_detail')
-    webapp_detail_data = extract_result_data(runtime_webapp_detail)
-    version_data = extract_result_data(preflight.get('version_detail'))
-    resolved_contract = preflight.get('resolved_contract') or (preflight.get('summary') or {}).get('resolved_contract') or contract.resolve_remote_input_contract(execution_target=execution_target, webapp_detail=preflight.get('webapp_detail'), workflow=preflight.get('workflow'))
-    input_values: dict[str, Any] = {}
-    uploaded_urls = list(uploaded_urls or [])
-    uploaded_audios = list(uploaded_audios or [])
-    uploaded_videos = list(uploaded_videos or [])
-    contract_bindings = resolved_contract.get('bindings') or {}
-    media_slot_bindings = contract_bindings.get('media_slots') or {}
-    if webapp_detail_data:
-        plan = remote.plan_app_inputs(remote.app_input_nodes(webapp_detail_data), args, media={'image': uploaded_urls, 'audio': uploaded_audios, 'video': uploaded_videos})
-        input_values = {row['key']: row['value'] for row in plan['rows'] if row['set_by'] or not row['hidden_media']}
-        return {'web_app_id': webapp_detail_data.get('id'), 'backend_id': 0, 'client_id': ''.join((random.choice('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789') for _ in range(25))), 'suppress_preview_output': False, 'input_values': input_values}
-    for (key, url) in zip(list(media_slot_bindings.get('image') or []), uploaded_urls):
-        input_values[str(key)] = url
-    for (key, url) in zip(list(media_slot_bindings.get('audio') or []), uploaded_audios):
-        input_values[str(key)] = url
-    for (key, url) in zip(list(media_slot_bindings.get('video') or []), uploaded_videos):
-        input_values[str(key)] = url
-    for item in getattr(args, 'param', None) or []:
-        if '=' not in item:
-            continue
-        (key, value) = item.split('=', 1)
-        input_values[str(key)] = coerce_value(value)
-    payload: dict[str, Any] = {'bizy_model_id': int(bizy_model_id) if str(bizy_model_id).isdigit() else bizy_model_id, 'input_values': input_values}
-    identity_candidates = {'version_id': preflight.get('version_id') or version_data.get('id') or detail_data.get('bizy_model_version_id') or detail_data.get('version_id'), 'sign': version_data.get('sign') or detail_data.get('sign'), 'draft_id': version_data.get('draft_id') or detail_data.get('draft_id'), 'web_app_id': detail_data.get('web_app_id') or version_data.get('web_app_id'), 'bizy_model_version_id': version_data.get('bizy_model_version_id') or detail_data.get('bizy_model_version_id'), 'path': version_data.get('path') or detail_data.get('path'), 'file_name': version_data.get('file_name') or detail_data.get('file_name')}
-    for (key, value) in identity_candidates.items():
-        if value not in (None, '', [], {}):
-            payload[key] = value
-    media_slot_bindings = contract_bindings.get('media_slots') or {}
-    if media_slot_bindings.get('image'):
-        payload['expected_image_slots'] = len(media_slot_bindings['image'])
-    if media_slot_bindings.get('audio'):
-        payload['expected_audio_slots'] = len(media_slot_bindings['audio'])
-    if media_slot_bindings.get('video'):
-        payload['expected_video_slots'] = len(media_slot_bindings['video'])
-    return payload
+    webapp_detail_data = extract_result_data(execution_target.get('webapp_detail') or preflight.get('webapp_detail'))
+    plan = remote.plan_app_inputs(remote.app_input_nodes(webapp_detail_data), args, media={'image': list(uploaded_urls or []), 'audio': list(uploaded_audios or []), 'video': list(uploaded_videos or [])})
+    input_values = {row['key']: row['value'] for row in plan['rows'] if row['set_by'] or not row['hidden_media']}
+    return {'web_app_id': webapp_detail_data.get('id'), 'backend_id': 0, 'client_id': ''.join((random.choice('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789') for _ in range(25))), 'suppress_preview_output': False, 'input_values': input_values}
 
 def create_remote_task_attempt(api_key: str, bizy_model_id: str, preflight: dict[str, Any], args: argparse.Namespace, uploaded_urls: list[str] | None=None, uploaded_audios: list[str] | None=None, uploaded_videos: list[str] | None=None, *, use_async: bool=True) -> dict[str, Any]:
     headers = {}
@@ -834,52 +798,23 @@ def write_run_manifest(output_path: str | None, *, request_id: str | None, outpu
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     return manifest
 
-def _is_auxiliary_output(object_url: str, saved_path: str) -> bool:
-    url_lower = (object_url or '').lower()
-    if '_temp_' in url_lower or 'rgthree.compare' in url_lower:
-        return True
-    try:
-        size = Path(saved_path).stat().st_size
-        if size < 10240 and any(saved_path.lower().endswith(ext) for ext in ('.png', '.jpg', '.jpeg', '.webp')):
-            return True
-    except Exception:
-        pass
-    return False
-
-
 def emit_downloaded_outputs(outputs: list[dict[str, Any]], saved_paths: list[str]) -> None:
     video_exts = ('.mp4', '.mov', '.webm', '.mkv', '.m4v')
-    main_outputs = []
-    aux_outputs = []
+    print(f'OUTPUT_COUNT:{len(saved_paths)}')
     for (index, saved) in enumerate(saved_paths, start=1):
         output_meta = outputs[index - 1] if index - 1 < len(outputs) else {}
-        object_url = output_meta.get('object_url') or ''
-        if _is_auxiliary_output(object_url, saved):
-            aux_outputs.append((index, saved, output_meta))
-        else:
-            main_outputs.append((index, saved, output_meta))
-
-    print(f'OUTPUT_COUNT:{len(main_outputs)}')
-    for (index, saved, output_meta) in main_outputs:
         object_url = output_meta.get('object_url') or ''
         print(f'OUTPUT_FILE:{saved}')
         if object_url:
             print(f'OUTPUT_URL:{object_url}')
         url_lower = object_url.lower().split('?', 1)[0]
-        saved_lower = saved.lower()
-        is_video = url_lower.endswith(video_exts) or saved_lower.endswith(video_exts)
+        is_video = url_lower.endswith(video_exts) or saved.lower().endswith(video_exts)
         if is_video and object_url:
             print(object_url)
         else:
-            display_src = object_url or saved
-            print(f'![Generated result]({display_src})')
+            print(f'![Generated result]({object_url or saved})')
         if output_meta.get('cost_time') is not None:
             print(f"OUTPUT_{index:02d}_DURATION_MS:{output_meta['cost_time']}")
-
-    if aux_outputs:
-        print(f'AUX_OUTPUT_COUNT:{len(aux_outputs)}')
-        for (index, saved, output_meta) in aux_outputs:
-            print(f'AUX_OUTPUT_FILE:{saved}')
 
 def poll_until_done(api_key: str, request_id: str) -> dict[str, Any]:
     start = time.time()

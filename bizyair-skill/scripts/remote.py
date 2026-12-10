@@ -160,8 +160,7 @@ def preflight_remote_app_run(api_key: str, bizy_model_id: str | int) -> dict[str
         workflow = api.fetch_remote_workflow_from_url(webapp_data.get('web_app_workflow_url'))
     execution_target = resolve_remote_execution_target(api_key, effective_detail, webapp_detail_attempt, version_detail, fallback_model=fallback_model)
     effective_webapp_detail = execution_target.get('webapp_detail') or webapp_detail_attempt
-    resolved_contract = contract.resolve_remote_input_contract(execution_target=execution_target, webapp_detail=effective_webapp_detail, workflow=workflow)
-    summary = build_remote_info_summary(bizy_model_id=str(bizy_model_id), detail_result=effective_detail, webapp_detail=effective_webapp_detail, fallback_model=fallback_model, version_detail=version_detail, workflow=workflow, execution_target=execution_target, resolved_contract=resolved_contract)
+    summary = build_remote_info_summary(bizy_model_id=str(bizy_model_id), detail_result=effective_detail, webapp_detail=effective_webapp_detail, fallback_model=fallback_model, version_detail=version_detail, workflow=workflow, execution_target=execution_target)
     return {
         'bizy_model_id': str(bizy_model_id),
         'version_id': version_id,
@@ -173,132 +172,25 @@ def preflight_remote_app_run(api_key: str, bizy_model_id: str | int) -> dict[str
         'version_detail': version_detail,
         'workflow': workflow,
         'execution_target': execution_target,
-        'resolved_contract': resolved_contract,
         'summary': summary,
     }
 
 def collect_workflow_summary(workflow: dict[str, Any]) -> dict[str, Any]:
     nodes = workflow.get('nodes', []) if isinstance(workflow, dict) else []
-    node_types: dict[str, int] = {}
-    image_inputs = 0
-    audio_inputs = 0
-    video_inputs = 0
-    prompt_like_nodes: list[str] = []
-    save_like_nodes: list[str] = []
-    widget_candidates: list[dict[str, Any]] = []
-    preferred_param_names = {'prompt', 'text', 'seed', 'steps', 'cfg', 'strength', 'width', 'height', 'aspect_ratio', 'size', 'duration', 'model', 'images', 'image', 'audio', 'video'}
-    noise_node_keywords = ['save', 'preview']
-    noise_value_markers = ['comfyui']
+    counts: dict[str, int] = {}
     for node in nodes:
         node_type = str(node.get('type') or 'Unknown')
-        node_types[node_type] = node_types.get(node_type, 0) + 1
-        lowered = node_type.lower()
-        if 'loadimage' in lowered:
-            image_inputs += 1
-        if 'audio' in lowered and ('load' in lowered or 'input' in lowered):
-            audio_inputs += 1
-        if 'video' in lowered and ('load' in lowered or 'input' in lowered):
-            video_inputs += 1
-        if any((x in lowered for x in ['prompt', 'text', 'banana', 'qwen', 'gemini', 'flux', 'wan'])):
-            if node_type not in prompt_like_nodes:
-                prompt_like_nodes.append(node_type)
-        if any((x in lowered for x in noise_node_keywords)):
-            if node_type not in save_like_nodes:
-                save_like_nodes.append(node_type)
-        widget_values = node.get('widgets_values')
-        inputs = node.get('inputs') or []
-        outputs = node.get('outputs') or []
-        output_names = [str(o.get('name') or '') for o in outputs]
-        if isinstance(widget_values, list):
-            for (idx, value) in enumerate(widget_values):
-                widget_name = None
-                if idx < len(inputs):
-                    widget_name = inputs[idx].get('name') or inputs[idx].get('label')
-                if not widget_name and idx < len(output_names):
-                    widget_name = output_names[idx]
-                widget_name = str(widget_name or f'widget_{idx}')
-                if not isinstance(value, (str, int, float, bool)) or str(value) == '':
-                    continue
-                widget_candidates.append({'node_id': node.get('id'), 'node_type': node_type, 'name': widget_name, 'value': value, 'confidence': 'confirmed_from_resolved_workflow'})
-    top_node_types = sorted(node_types.items(), key=lambda kv: (-kv[1], kv[0]))[:12]
-    key_parameters = []
-    seen_param_keys: set[tuple[str, str]] = set()
-    for item in widget_candidates:
-        name_low = str(item['name']).lower()
-        node_low = str(item['node_type']).lower()
-        value_low = str(item['value']).lower()
-        if any((k in node_low for k in noise_node_keywords)):
-            continue
-        if any((marker == value_low for marker in noise_value_markers)):
-            continue
-        looks_key = name_low in preferred_param_names or any((k in name_low for k in ['prompt', 'seed', 'ratio', 'size', 'width', 'height', 'steps', 'cfg', 'strength', 'duration', 'model'])) or ('image' in name_low and 'load' not in node_low) or ('audio' in name_low and 'load' not in node_low) or ('video' in name_low and 'load' not in node_low)
-        if not looks_key:
-            continue
-        dedupe = (str(item['node_type']), str(item['name']))
-        if dedupe in seen_param_keys:
-            continue
-        seen_param_keys.add(dedupe)
-        key_parameters.append(item)
-        if len(key_parameters) >= 12:
-            break
-    return {'node_count': len(nodes), 'top_node_types': [{'type': k, 'count': v} for (k, v) in top_node_types], 'detected_inputs': {'image_like_loaders': image_inputs, 'audio_like_loaders': audio_inputs, 'video_like_loaders': video_inputs}, 'prompt_like_nodes': prompt_like_nodes[:8], 'save_like_nodes': save_like_nodes[:8], 'key_parameters': key_parameters, 'confidence': {'node_shape': 'confirmed_from_resolved_workflow', 'key_parameters': 'heuristic_from_resolved_workflow'}}
+        counts[node_type] = counts.get(node_type, 0) + 1
+    top = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:12]
+    return {'node_count': len(nodes), 'top_node_types': [{'type': k, 'count': v} for (k, v) in top]}
 
-
-def build_brief_summary(identity: dict[str, Any], capability: dict[str, Any], human_summary: dict[str, Any]) -> str:
-    name = identity.get('name') or identity.get('bizy_model_id') or 'unknown app'
-    task = capability.get('task_type') or 'unknown_task'
-    base_model = capability.get('base_model_hint') or identity.get('base_model')
-    input_hint = human_summary.get('input_hint', {})
-    image_count = input_hint.get('images')
-    brief_parts = [str(name)]
-    task_map = {'multi_image_edit_or_fusion': 'multi-image edit/fusion', 'image_to_image': 'image to image', 'text_to_image_or_general_workflow': 'text to image / general workflow', 'audio_conditioned_generation': 'audio-conditioned generation', 'video_or_animation': 'video/animation'}
-    brief_parts.append(task_map.get(str(task), str(task)))
-    if isinstance(image_count, int) and image_count > 0:
-        brief_parts.append(f'{image_count} explicit image input(s)')
-    elif image_count == 0 and task == 'text_to_image_or_general_workflow':
-        brief_parts.append('no explicit image input')
-    if base_model:
-        brief_parts.append(f'base model: {base_model}')
-    param_map = {str(item.get('name')): item.get('value') for item in human_summary.get('important_params', [])}
-    if param_map.get('aspect_ratio'):
-        brief_parts.append(f"aspect ratio {param_map['aspect_ratio']}")
-    if param_map.get('image_size'):
-        brief_parts.append(f"size {param_map['image_size']}")
-    return ', '.join(brief_parts)
-
-def get_remote_contract_binding_keys(contract_data: dict[str, Any], logical_name: str) -> list[str]:
-    return contract.get_remote_contract_binding_keys(contract_data, logical_name)
-
-def build_remote_executable_draft(*, bizy_model_id: str, detail_result: dict[str, Any] | None, webapp_detail: dict[str, Any] | None, fallback_model: dict[str, Any] | None, version_detail: dict[str, Any] | None, workflow: dict[str, Any] | None, execution_target: dict[str, Any] | None=None, resolved_contract: dict[str, Any] | None=None) -> dict[str, Any]:
-    execution = execution_target or {}
-    runtime_webapp_detail = execution.get('webapp_detail') or webapp_detail or {}
-    webapp_detail_data = api.extract_result_data(runtime_webapp_detail)
-    workflow_data = api.extract_result_data(workflow)
-    input_hints = contract.collect_required_input_hints(workflow_data)
-    resolved = resolved_contract or contract.resolve_remote_input_contract(execution_target=execution, webapp_detail=webapp_detail, workflow=workflow)
-    required_inputs = list(resolved.get('required_inputs') or [])
-    hidden_media_slots = collect_hidden_remote_media_slots(webapp_detail_data) if webapp_detail_data else {}
-    existing_required_types = {str(item.get('type')) for item in required_inputs}
-    for media_type in ['image', 'audio', 'video']:
-        if media_type in existing_required_types:
-            continue
-        hidden_count = len(hidden_media_slots.get(media_type, []))
-        if hidden_count > 0:
-            required_inputs.append({'type': media_type, 'count': hidden_count, 'required': True})
-    if execution and (not execution.get('supported')):
-        return {'required_inputs': required_inputs, 'candidate_fields': resolved.get('candidate_fields') or input_hints.get('candidate_fields', []), 'resolved_contract': resolved, 'status': 'info_only', 'support_scope': execution.get('support_scope'), 'message': execution.get('message')}
-    return {'required_inputs': required_inputs, 'candidate_fields': resolved.get('candidate_fields') or input_hints.get('candidate_fields', []), 'resolved_contract': resolved, 'status': 'draft_from_detail_version_workflow', 'execution_mode': execution.get('mode') or 'direct_webapp', 'execution_web_app_id': webapp_detail_data.get('id')}
-
-def build_remote_info_summary(*, bizy_model_id: str, detail_result: dict[str, Any] | None, webapp_detail: dict[str, Any] | None, fallback_model: dict[str, Any] | None, version_detail: dict[str, Any] | None, workflow: dict[str, Any] | None, execution_target: dict[str, Any] | None=None, resolved_contract: dict[str, Any] | None=None) -> dict[str, Any]:
+def build_remote_info_summary(*, bizy_model_id: str, detail_result: dict[str, Any] | None, webapp_detail: dict[str, Any] | None, fallback_model: dict[str, Any] | None, version_detail: dict[str, Any] | None, workflow: dict[str, Any] | None, execution_target: dict[str, Any] | None=None) -> dict[str, Any]:
     version_data = api.extract_result_data(version_detail)
     workflow_data = api.extract_result_data(workflow) or workflow
-    workflow_summary = collect_workflow_summary(workflow_data or {}) if workflow_data else {}
-    capability = {}
     detail_data = api.extract_result_data(detail_result)
     webapp_detail_data = api.extract_result_data(webapp_detail)
     fallback = fallback_model or {}
     execution = execution_target or {}
-    resolved = resolved_contract or contract.resolve_remote_input_contract(execution_target=execution, webapp_detail=webapp_detail, workflow=workflow)
     id_role = detail_data.get('id_role')
     identity = {
         'input_id': bizy_model_id,
@@ -318,39 +210,23 @@ def build_remote_info_summary(*, bizy_model_id: str, detail_result: dict[str, An
         'public': version_data.get('public'),
         'available': version_data.get('available'),
     }
-    specialized_parameters = []
-    important_params = specialized_parameters or [{'name': item.get('name'), 'value': item.get('value'), 'node_type': item.get('node_type'), 'confidence': item.get('confidence')} for item in workflow_summary.get('key_parameters', [])[:8] if str(item.get('name') or '').lower() not in {'prompt', 'text', 'example_prompt'}]
-    important_params = [item for item in important_params if str(item.get('name') or '').lower() not in {'prompt', 'text', 'example_prompt'}]
-    human_summary = {'task_guess': capability.get('task_type'), 'input_profile': capability.get('input_profile') or {}, 'input_hint': {'images': workflow_summary.get('detected_inputs', {}).get('image_like_loaders'), 'audios': workflow_summary.get('detected_inputs', {}).get('audio_like_loaders'), 'videos': workflow_summary.get('detected_inputs', {}).get('video_like_loaders')}, 'likely_nodes': [item.get('type') for item in workflow_summary.get('top_node_types', [])[:5]], 'important_params': important_params}
-    brief = build_brief_summary(identity, capability, human_summary)
-    executable_draft = build_remote_executable_draft(bizy_model_id=bizy_model_id, detail_result=detail_result, webapp_detail=webapp_detail, fallback_model=fallback_model, version_detail=version_detail, workflow=workflow, execution_target=execution, resolved_contract=resolved)
+    runtime_webapp_data = api.extract_result_data(execution.get('webapp_detail') or webapp_detail)
     execution_support = {'supported': bool(execution.get('support_scope', {}).get('execute', execution.get('supported'))), 'mode': execution.get('mode') or 'direct_webapp', 'support_scope': execution.get('support_scope') or {'info': True, 'parameter_card': True, 'execute': True}, 'ref_bizy_model_id': execution.get('ref_bizy_model_id'), 'ref_web_app_id': execution.get('ref_web_app_id'), 'message': execution.get('message')}
-    return {'identity': identity, 'capability': capability, 'brief': brief, 'workflow_summary': workflow_summary, 'human_summary': human_summary, 'resolved_contract': resolved, 'execution_support': execution_support, 'executable_draft': executable_draft}
-
-def remote_identity_kind(identity: dict[str, Any]) -> str:
-    kind = common.normalized_text(identity.get('type'))
-    if kind in {'workflow', 'application'}:
-        return kind
-    if identity.get('web_app_id') or identity.get('execution_web_app_id'):
-        return 'application'
-    if identity.get('base_model'):
-        return 'workflow'
-    return 'unknown'
+    return {'identity': identity, 'workflow_summary': collect_workflow_summary(workflow_data) if workflow_data else {}, 'input_fields': app_input_fields(runtime_webapp_data), 'execution_support': execution_support}
 
 def remote_identity_label(identity: dict[str, Any]) -> str:
-    return {'workflow': 'Workflow', 'application': 'App'}.get(remote_identity_kind(identity), 'Object')
+    return {'workflow': 'Workflow', 'application': 'App'}.get(common.normalized_text(identity.get('type')), 'Object')
 
 def remote_identity_label_zh(identity: dict[str, Any]) -> str:
-    return {'workflow': 'Workflow', 'application': 'AI app'}.get(remote_identity_kind(identity), 'Object (type not labeled by the platform)')
+    return {'workflow': 'Workflow', 'application': 'AI app'}.get(common.normalized_text(identity.get('type')), 'Object (type not labeled by the platform)')
 
 MEDIA_KINDS = ('image', 'audio', 'video')
 FLAG_FIELDS = (('seed', 'seed'), ('random_seed', 'seed'), ('steps', 'steps'), ('duration', 'duration'), ('width', 'width'), ('height', 'height'), ('aspect_ratio', 'aspect_ratio'), ('resolution', 'resolution'), ('model_name', 'model_name'))
 INT_FLAGS = {'seed', 'steps', 'duration', 'width', 'height'}
 RANDOM_SEED_SOURCES = {'--random-seed', 'empty seed field'}
 
-def app_input_nodes(webapp_detail_data: dict[str, Any] | None, resolved_contract: dict[str, Any] | None=None) -> list[dict[str, Any]]:
-    nodes = (webapp_detail_data or {}).get('input_nodes') or [field.get('raw_node') or {} for field in (resolved_contract or {}).get('fields') or []]
-    return [node for node in nodes if node.get('variable_name')]
+def app_input_nodes(webapp_detail_data: dict[str, Any] | None) -> list[dict[str, Any]]:
+    return [node for node in (webapp_detail_data or {}).get('input_nodes') or [] if node.get('variable_name')]
 
 def short_value(value: Any, limit: int=80) -> str:
     text = ' '.join(str(value).split())
@@ -408,6 +284,14 @@ def plan_app_inputs(nodes: list[dict[str, Any]], args: argparse.Namespace, media
             issues.append({'error': 'UNKNOWN_PARAM', 'param': key, 'message': f'Parameter {key!r} matches no input field of this app; valid keys: {", ".join(row["key"] for row in rows) or "none"}.', 'valid_keys': [row['key'] for row in rows]})
     return {'rows': rows, 'issues': issues}
 
+def app_input_fields(webapp_detail_data: dict[str, Any] | None) -> list[dict[str, Any]]:
+    fields = []
+    for row in plan_app_inputs(app_input_nodes(webapp_detail_data), argparse.Namespace())['rows']:
+        node = row['node']
+        random_seed = row['set_by'] in RANDOM_SEED_SOURCES
+        fields.append({'key': row['key'], 'node_name': node.get('node_name'), 'field_label': node.get('field_label'), 'field_type': node.get('field_type'), 'value': None if random_seed else row['value'], 'random_seed': random_seed, 'media': row['media'], 'hidden_media': row['hidden_media'], 'options': field_options_text(node) or None})
+    return fields
+
 def app_input_issues(nodes: list[dict[str, Any]], args: argparse.Namespace) -> list[dict[str, Any]]:
     issues = []
     for kind in MEDIA_KINDS:
@@ -454,9 +338,7 @@ def format_app_field_line(row: dict[str, Any]) -> str:
 def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespace, *, input_kind: str | None=None, original_object_id: str | None=None, resolved_object_id: str | None=None, draft_resolution: dict[str, Any] | None=None, webapp_detail_data: dict[str, Any] | None=None, price: dict[str, Any] | None=None) -> str:
     identity = summary.get('identity') or {}
     execution_support = summary.get('execution_support') or {}
-    draft = summary.get('executable_draft') or {}
     supported = bool(execution_support.get('supported'))
-    resolved_contract = summary.get('resolved_contract') or draft.get('resolved_contract') or {}
     name = identity.get('name') or f"BizyAir {remote_identity_label(identity)} {resolved_object_id or original_object_id or ''}".strip()
     lines = [f'🧾 **{name} — confirmation card**']
     if supported:
@@ -484,7 +366,7 @@ def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespac
     status_text = '✅ ready to run' if supported else '⚠️ currently stops at the info/parameter layer; not executed directly'
     lines.append(f'- **Current status**: {status_text}')
     lines.append('- **Billing confirmation**: credits are charged only on submit; one confirmation submits once. If you are not happy with the result, check the outputs first and do not rerun automatically; a rerun needs a new confirmation.')
-    plan = plan_app_inputs(app_input_nodes(webapp_detail_data, resolved_contract), args)
+    plan = plan_app_inputs(app_input_nodes(webapp_detail_data), args)
     lines.append('')
     lines.append(f"### Input fields ({len(plan['rows'])})")
     if plan['rows']:
@@ -647,8 +529,7 @@ def build_remote_info_output(app_id: str, *, api_key_arg: str | None=None, inclu
     workflow = api.extract_result_data(workflow_raw) or workflow_raw
     execution_target = resolve_remote_execution_target(api_key, effective_detail, webapp_detail_attempt, version_detail, fallback_model=fallback_model)
     effective_webapp_detail = execution_target.get('webapp_detail') or webapp_detail_attempt
-    resolved_contract = contract.resolve_remote_input_contract(execution_target=execution_target, webapp_detail=effective_webapp_detail, workflow=workflow)
-    summary = build_remote_info_summary(bizy_model_id=str(app_id), detail_result=effective_detail, webapp_detail=effective_webapp_detail, fallback_model=fallback_model, version_detail=version_detail, workflow=workflow, execution_target=execution_target, resolved_contract=resolved_contract)
+    summary = build_remote_info_summary(bizy_model_id=str(app_id), detail_result=effective_detail, webapp_detail=effective_webapp_detail, fallback_model=fallback_model, version_detail=version_detail, workflow=workflow, execution_target=execution_target)
     summary['id_collision'] = id_collision
     summary['workflow_summary_included'] = bool(include_workflow)
     if not include_workflow:
@@ -668,7 +549,6 @@ def build_remote_info_output(app_id: str, *, api_key_arg: str | None=None, inclu
             'fallback_model': fallback_model,
             'version_detail': version_detail,
             'execution_target': execution_target,
-            'resolved_contract': resolved_contract,
         },
     }
     if include_workflow:
@@ -726,23 +606,20 @@ def summarize_missing_remote_media(preflight: dict[str, Any], args: argparse.Nam
     execution_target = preflight.get('execution_target') or {}
     runtime_webapp_detail = execution_target.get('webapp_detail') or preflight.get('webapp_detail')
     webapp_detail_data = api.extract_result_data(runtime_webapp_detail)
-    resolved_contract = preflight.get('resolved_contract') or {}
     hidden_slots = collect_hidden_remote_media_slots(webapp_detail_data) if webapp_detail_data else {'image': [], 'audio': [], 'video': []}
-    contract_media_slots = (resolved_contract.get('bindings') or {}).get('media_slots') or {}
     override_keys = collect_raw_param_override_keys(args)
     generic_override_counts = {'image': int(any((k in override_keys for k in {'image', 'images'}))), 'audio': int(any((k in override_keys for k in {'audio', 'audios'}))), 'video': int(any((k in override_keys for k in {'video', 'videos'})))}
     provided_counts = {'image': len(uploaded_urls or []), 'audio': len(uploaded_audios or []), 'video': len(uploaded_videos or [])}
     missing: dict[str, Any] = {}
     for media_type in ['image', 'audio', 'video']:
         slots = list(hidden_slots.get(media_type, []) or [])
-        contract_slots = list(contract_media_slots.get(media_type, []) or [])
         exact_override_count = 0
         for node in slots:
             variable_name = str(node.get('variable_name') or '').strip().lower()
             if variable_name and variable_name in override_keys:
                 exact_override_count += 1
         total_provided = provided_counts.get(media_type, 0) + exact_override_count + generic_override_counts.get(media_type, 0)
-        required_count = max(len(slots), len(contract_slots))
+        required_count = len(slots)
         if required_count > total_provided:
-            missing[media_type] = {'required': required_count, 'provided': total_provided, 'missing': required_count - total_provided, 'variables': [str(node.get('variable_name') or '') for node in slots] or contract_slots}
+            missing[media_type] = {'required': required_count, 'provided': total_provided, 'missing': required_count - total_provided, 'variables': [str(node.get('variable_name') or '') for node in slots]}
     return missing

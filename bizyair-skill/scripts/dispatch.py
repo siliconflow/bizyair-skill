@@ -310,15 +310,15 @@ def main():
     args.batch_json = resolve_batch_json_input(args.batch_json, args.batch_json_file)
     if args.image_menu:
         if args.json:
-            print(json.dumps(dispatch_common.build_image_menu_payload(args.prompt, args.image or []), ensure_ascii=False, indent=2))
+            print(json.dumps(dispatch_common.build_image_menu_payload(args.prompt), ensure_ascii=False, indent=2))
         else:
-            print(dispatch_common.build_image_menu_message(args.prompt, args.image or []), end='')
+            print(dispatch_common.build_image_menu_message(args.prompt), end='')
         return
     if args.video_menu:
         if args.json:
-            print(json.dumps(dispatch_common.build_video_menu_payload(args.prompt, args.image or [], args.audio or []), ensure_ascii=False, indent=2))
+            print(json.dumps(dispatch_common.build_video_menu_payload(args.prompt), ensure_ascii=False, indent=2))
         else:
-            print(dispatch_common.build_video_menu_message(args.prompt, args.image or [], args.audio or []), end='')
+            print(dispatch_common.build_video_menu_message(args.prompt), end='')
         return
     if args.clear_runtime_state:
         cleared = dispatch_common.clear_runtime_state()

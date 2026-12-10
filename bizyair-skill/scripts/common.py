@@ -145,22 +145,9 @@ MY_MODEL_PAGE_URL = 'https://www.bizyair.ai/community/models/my/{id}'
 
 SITE_LABEL = 'bizyair.ai'
 
-PROMPT_EXCLUDE_EN = {'title', 'caption', 'subtitle', 'watermark', 'label', 'logo'}
-
-
-EXPLICIT_PROMPT_LABELS = {'prompt', 'text', 'positive prompt', 'text prompt'}
 
 TEXT_INPUT_FIELD_TYPES = {'customtext', 'textarea', 'text', 'string'}
 
-KNOWN_PROMPT_NODE_MARKERS = {'cliptextencode', 'primitivestringmultiline', 'primitivestring'}
-
-KNOWN_PROMPT_FIELD_NAMES = {'prompt', 'user_prompt', 'positive_prompt'}
-
-REMOTE_EXPOSED_CONTRACT_SOURCES = {'execution_target.webapp_detail.input_nodes', 'webapp_detail.input_nodes'}
-
-REMOTE_GENERIC_PROMPT_ALIASES = {'prompt', 'text', 'value', 'positiveprompt', 'positive_prompt', 'userprompt', 'user_prompt'}
-
-REMOTE_CONTRACT_SOURCE_PRIORITY = ['execution_target.webapp_detail.input_nodes', 'webapp_detail.input_nodes', 'workflow_hints']
 
 def normalized_text(text: Any) -> str:
     return (str(text) if text is not None else '').strip().lower()

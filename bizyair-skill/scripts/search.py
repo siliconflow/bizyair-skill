@@ -148,7 +148,7 @@ def used_count_bonus(item: dict[str, Any]) -> float:
         used = 0
     return min(18.0, math.log10(used + 1) * 6.0)
 
-def rank_remote_candidates(items: list[dict[str, Any]], terms: list[str], modality: str | None=None, recommended_route: str | None=None) -> list[dict[str, Any]]:
+def rank_remote_candidates(items: list[dict[str, Any]], terms: list[str], modality: str | None=None) -> list[dict[str, Any]]:
     ranked: list[tuple[float, int, dict[str, Any]]] = []
     for index, item in enumerate(items):
         best_score = 0.0
@@ -166,8 +166,6 @@ def rank_remote_candidates(items: list[dict[str, Any]], terms: list[str], modali
         reasons: list[str] = []
         if best_term:
             reasons.append(f'match:{best_term}')
-        if recommended_route and recommended_route not in {'image-search', 'video-search'}:
-            reasons.append(f'route:{recommended_route}')
         clone['remote_rank_reason'] = reasons
         clone['_search_score'] = round(total, 2)
         ranked.append((total, index, clone))
@@ -245,33 +243,6 @@ def candidate_execution_hint(item: dict[str, Any]) -> str:
         return '⚠️ For now, keep looking at the information and parameters'
     return '✅ Can run directly'
 
-def candidate_fit_summary(item: dict[str, Any], modality: str | None) -> str:
-    reasons = item.get('remote_rank_reason') or []
-    for raw in reasons:
-        reason = str(raw or '').strip()
-        if reason.startswith('match:'):
-            term = reason.split(':', 1)[1].strip()
-            if term:
-                return f'Closer to "{term}" that you are looking for this round.'
-        if reason.startswith('route:'):
-            route = reason.split(':', 1)[1].strip()
-            if 'image-edit' in route:
-                return 'More of an image editing / background swap / local repaint route.'
-            if 'commercial' in route:
-                return 'More of a product image / e-commerce image / commercial visual route.'
-            if 'lip-sync' in route or 'audio-video' in route:
-                return 'More of a lip-sync / audio-driven / digital-human talking-head route.'
-            if 'first-last-frame' in route:
-                return 'More of a first/last frame / transition shot route.'
-        if reason == 'pack:illustration':
-            return 'More of an illustration / anime / 2D art style.'
-    base_model = str(item.get('base_model') or '').strip()
-    if base_model:
-        return f'Its underlying route leans toward {base_model}, worth a closer look as a candidate this round.'
-    if common.normalized_text(modality) == 'video':
-        return 'Fits this video direction better; start from this one.'
-    return 'Fits this image direction better; start from this one.'
-
 def build_candidate_reply_markdown(candidates: list[dict[str, Any]], *, modality: str | None=None, request_failed: bool=False) -> str:
     if not candidates:
         if request_failed:
@@ -284,7 +255,6 @@ def build_candidate_reply_markdown(candidates: list[dict[str, Any]], *, modality
         title = item.get('name') or item.get('title') or f"BizyAir object {item.get('id')}"
         lines.append(f'{number_badge(idx)} **{title}**')
         lines.append('')
-        lines.append(f'- **Best for**: {candidate_fit_summary(item, modality)}')
         cover_md = candidate_cover_markdown(item)
         if cover_md:
             lines.append(f'- **Cover image**: {cover_md}')
@@ -418,33 +388,8 @@ def build_candidate_search_terms(query: str, modality: str | None=None) -> list[
                 break
     return terms[:SEARCH_MAX_ROUNDS]
 
-def infer_high_confidence_route_from_terms(terms: list[str], modality: str | None, *, has_image: bool=False, has_audio: bool=False) -> str:
-    joined = ' '.join((common.normalized_text(term) for term in terms if term))
-    if common.normalized_text(modality) == 'video':
-        if has_audio or any((x in joined for x in ['\u5bf9\u53e3\u578b', '\u53e3\u64ad', '\u5634\u578b', '\u97f3\u9891\u9a71\u52a8', 'lip sync', 'lip-sync', '\u56fe\u7247\u52a0\u97f3\u9891'])):
-            return 'lip-sync-or-audio-video'
-        if any((x in joined for x in ['\u9996\u5c3e\u5e27', '\u9996\u5e27', '\u5c3e\u5e27', '\u5e27\u95f4\u8fc7\u6e21', '\u8f6c\u573a'])):
-            return 'first-last-frame-video'
-        if has_image or any((x in joined for x in ['\u56fe\u751f\u89c6\u9891', '\u7167\u7247\u52a8\u8d77\u6765', '\u56fe\u7247\u52a8\u8d77\u6765', 'image to video'])):
-            return 'image-to-video'
-        return 'video-search'
-    if has_image or any((x in joined for x in ['\u6539\u56fe', '\u91cd\u7ed8', '\u5c40\u90e8\u91cd\u7ed8', '\u6362\u80cc\u666f', '\u56fe\u751f\u56fe', '\u4fee\u56fe', '\u62a0\u56fe', '\u6269\u56fe', '\u53c2\u8003\u56fe', 'inpaint', 'image edit'])):
-        return 'image-edit-or-reference-search'
-    if any((x in joined for x in ['\u5546\u54c1\u56fe', '\u4ea7\u54c1\u56fe', '\u7535\u5546', '\u4e3b\u56fe', '\u8be6\u60c5\u9875', '\u767d\u5e95', '\u6a21\u7279\u4e0a\u8eab', 'product image', 'ecommerce'])):
-        return 'commercial-image-search'
-    if any((x in joined for x in ['\u5b57\u4f53', '\u4e2d\u6587\u6392\u7248', '\u6587\u5b57\u6d77\u62a5', 'logo\u5b57', 'text layout', 'font design'])):
-        return 'text-capable-image-search'
-    return 'image-search'
-
-def build_semantic_plan(query: str, modality: str | None, *, has_image: bool=False, has_audio: bool=False) -> dict[str, Any]:
-    search_terms = build_candidate_search_terms(query, modality)
-    recommended_route = infer_high_confidence_route_from_terms(search_terms, modality, has_image=has_image, has_audio=has_audio)
-    required_input_kind = None
-    primary_intent = recommended_route if recommended_route not in {'image-search', 'video-search'} else 'generic-video' if common.normalized_text(modality) == 'video' else 'generic-image'
-    reasoning_summary = f"search terms={', '.join(search_terms[:SEARCH_MAX_ROUNDS])}"
-    if recommended_route not in {'image-search', 'video-search'}:
-        reasoning_summary += f', high-confidence route={recommended_route}'
-    return {'query': str(query or '').strip(), 'modality': common.normalized_text(modality) or None, 'has_image': has_image, 'has_audio': has_audio, 'primary_intent': primary_intent, 'secondary_intents': [], 'matched_packs': [], 'search_queries': search_terms, 'negative_queries': [], 'local_hints': [], 'recommended_route': recommended_route, 'required_input_kind': required_input_kind, 'reasoning_summary': reasoning_summary}
+def build_semantic_plan(query: str, modality: str | None) -> dict[str, Any]:
+    return {'query': str(query or '').strip(), 'modality': common.normalized_text(modality) or None, 'search_queries': build_candidate_search_terms(query, modality)}
 
 def is_remote_candidate_object(item: dict[str, Any]) -> bool:
     return str(item.get('type') or '') in {'Application', 'Workflow'}
@@ -516,7 +461,7 @@ def _cmd_pick_remote_candidates(query: str, modality: str, *, api_key_arg: str |
                 break
 
     collected = deduplicate_app_workflow_pairs(collected)
-    collected = rank_remote_candidates(collected, search_terms, modality, semantic_plan.get('recommended_route'))
+    collected = rank_remote_candidates(collected, search_terms, modality)
     platform_results = format_remote_candidates(collected, semantic_plan, modality, limit=limit)
     source_tag = 'remote-pick-video' if common.normalized_text(modality) == 'video' else 'remote-pick'
     search_errors = [str(a.get('error')) for a in attempts if a.get('error')]
