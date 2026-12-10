@@ -3,7 +3,7 @@ import argparse, base64, functools, hashlib, hmac, json, mimetypes, os, random, 
 from email.utils import formatdate
 from pathlib import Path
 from paths import load_config_json, resolve_output_root
-from typing import Any
+from typing import Any, Callable
 
 import remote
 import search
@@ -67,20 +67,33 @@ def fetch_remote_models(*, remote_source: str='community', page: int=1, page_siz
         params.append(('mode', 'official'))
     return safe_request_json_public('GET', remote.remote_list_endpoint(remote_source), params=params)
 
+def collect_rows(fetch_page: Callable[[int, int], tuple[list[Any], int | None]], limit: int | None, max_page_size: int) -> tuple[list[Any], int | None]:
+    size = min(limit or max_page_size, max_page_size)
+    rows: list[Any] = []
+    page = 1
+    while True:
+        batch, total = fetch_page(page, size)
+        rows += batch
+        ended = not batch or (len(rows) >= total if total is not None else len(batch) < size)
+        if ended or (limit is not None and len(rows) >= limit):
+            return rows[:limit], total
+        page += 1
+
+def list_page(result: dict[str, Any], action: str, key: str='list') -> tuple[list[Any], int | None]:
+    data = extract_result_data(require_ok(result, action))
+    return [item for item in data.get(key) or [] if isinstance(item, dict)], data.get('total')
+
 @functools.lru_cache(maxsize=64)
 def find_remote_model_by_id(bizy_model_id: str | int, *, remote_source: str='community') -> dict[str, Any] | None:
     target = str(bizy_model_id)
     sort = 'Auto' if common.normalized_text(remote_source) == 'official' else 'Most Used'
-    for model_types in (None, 'Application', 'Workflow'):
-        page = 1
-        while True:
-            data = extract_result_data(fetch_remote_models(remote_source=remote_source, page=page, page_size=100, keyword='', sort=sort, model_types=model_types))
-            match = next((item for item in data.get('list') or [] if str(item.get('id')) == target), None)
-            if match:
-                return match
-            if model_types is None or page * 100 >= int(data.get('total') or 0):
-                break
-            page += 1
+    for model_types, limit in ((None, 100), ('Application', None), ('Workflow', None)):
+        def fetch(page: int, size: int) -> tuple[list[Any], int | None]:
+            data = extract_result_data(fetch_remote_models(remote_source=remote_source, page=page, page_size=size, keyword='', sort=sort, model_types=model_types))
+            return data.get('list') or [], data.get('total')
+        match = next((item for item in collect_rows(fetch, limit, 100)[0] if str(item.get('id')) == target), None)
+        if match:
+            return match
     return None
 
 def fetch_remote_detail(api_key: str, bizy_model_id: str | int) -> dict[str, Any]:
@@ -171,21 +184,6 @@ def auth_error_from_raw(raw: dict[str, Any] | None) -> dict[str, Any] | None:
         if isinstance(error, dict) and error.get('status') in (401, 403):
             return {'status': int(error.get('status')), 'source': key, 'message': request_error_message({'error': error.get('error')})}
     return None
-
-def finish_remote_result(result: dict[str, Any] | None, payload: dict[str, Any], *, action: str, emit: bool=True) -> dict[str, Any]:
-    if result_is_ok(result):
-        if emit:
-            print(json.dumps(payload, ensure_ascii=False, indent=2))
-        return payload
-    failed = dict(payload)
-    failed.update({
-        'error': 'REMOTE_REQUEST_FAILED',
-        'action': action,
-        'http_status': result.get('status') if isinstance(result, dict) else None,
-        'message': request_error_message(result),
-    })
-    print(json.dumps(failed, ensure_ascii=False, indent=2), file=sys.stderr)
-    sys.exit(1)
 
 def require_ok(result: dict[str, Any] | None, action: str) -> dict[str, Any]:
     if result_is_ok(result):

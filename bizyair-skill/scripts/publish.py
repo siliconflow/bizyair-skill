@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import api
+import cliargs
 import common
 import oss_multipart
 
@@ -40,82 +41,23 @@ def _fmt_size(size: Any) -> str:
     return '—'
 
 
-def _take_value(rest: list[str], index: int, flag: str) -> str:
-    if index + 1 >= len(rest):
-        print(f'{flag} is missing a value', file=sys.stderr)
-        raise SystemExit(2)
-    value = rest[index + 1]
-    if value.startswith('--') and value not in {'-'}:
-        print(f'{flag} is missing a value', file=sys.stderr)
-        raise SystemExit(2)
-    return value
-
-
 def _parse_args(rest: list[str]) -> dict[str, Any]:
-    options: dict[str, Any] = {
-        'name': None,
-        'type': None,
-        'files': [],
-        'base_models': [],
-        'versions': [],
-        'covers': [],
-        'intros': [],
-        'public': False,
-        'confirm': '--confirm-publish' in rest,
-        'dry_run': '--dry-run' in rest,
-        'restart_upload': '--restart-upload' in rest,
-        'upload_concurrency': DEFAULT_UPLOAD_CONCURRENCY,
-        'api_key': None,
-        'reply_format': 'markdown',
-    }
-    repeat_flags = {'--file': 'files', '-p': 'files', '--base-model': 'base_models', '-b': 'base_models',
-                    '--version': 'versions', '-v': 'versions',
-                    '--cover': 'covers', '-cover': 'covers', '--intro': 'intros', '-i': 'intros'}
-    single_flags = {'--name': 'name', '-n': 'name', '--type': 'type', '-t': 'type',
-                    '--api-key': 'api_key', '--reply-format': 'reply_format'}
-    index = 0
-    while index < len(rest):
-        flag = rest[index]
-        if flag in repeat_flags:
-            options[repeat_flags[flag]].append(_take_value(rest, index, flag))
-            index += 2
-            continue
-        if flag in single_flags:
-            options[single_flags[flag]] = _take_value(rest, index, flag)
-            index += 2
-            continue
-        if flag == '--upload-concurrency':
-            raw = _take_value(rest, index, flag)
-            try:
-                value = int(raw)
-            except ValueError:
-                print(f'--upload-concurrency needs an integer: {raw}', file=sys.stderr)
-                raise SystemExit(2)
-            if not 1 <= value <= 8:
-                print('--upload-concurrency only supports 1-8', file=sys.stderr)
-                raise SystemExit(2)
-            options['upload_concurrency'] = value
-            index += 2
-            continue
-        if flag == '--intro-path':
-            path = _take_value(rest, index, flag)
-            try:
-                text = Path(path).read_text(encoding='utf-8')
-            except OSError as exc:
-                print(f'Failed to read --intro-path: {exc}', file=sys.stderr)
-                raise SystemExit(2)
-            options['intros'].append(text[:MAX_INTRO_CHARS])
-            index += 2
-            continue
-        if flag == '--public':
-            options['public'] = True
-        elif flag == '--private':
-            options['public'] = False
-        elif flag.startswith('-') and flag not in {'--confirm-publish', '--dry-run', '--restart-upload'}:
-            print(f'Unknown option: {flag}', file=sys.stderr)
-            raise SystemExit(2)
-        index += 1
-    return options
+    p = cliargs.parser('model-publish')
+    p.add_argument('--name', '-n')
+    p.add_argument('--type', '-t')
+    p.add_argument('--file', '-p', dest='files', action='append', default=[])
+    p.add_argument('--base-model', '-b', dest='base_models', action='append', default=[])
+    p.add_argument('--version', '-v', dest='versions', action='append', default=[])
+    p.add_argument('--cover', '-cover', dest='covers', action='append', default=[])
+    p.add_argument('--intro', '-i', dest='intros', action='append', default=[])
+    p.add_argument('--intro-path', dest='intros', action='append', type=cliargs.utf8_text)
+    p.add_argument('--public', action='store_true')
+    p.add_argument('--private', dest='public', action='store_false')
+    p.add_argument('--confirm-publish', dest='confirm', action='store_true')
+    p.add_argument('--dry-run', action='store_true')
+    p.add_argument('--restart-upload', action='store_true')
+    p.add_argument('--upload-concurrency', type=cliargs.positive_int, choices=range(1, 9), default=DEFAULT_UPLOAD_CONCURRENCY)
+    return vars(p.parse_args(rest))
 
 
 def _align(values: list[str], count: int, default: Any, label: str) -> list[Any]:

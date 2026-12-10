@@ -7,6 +7,7 @@ from decimal import Decimal
 from typing import Any
 
 import api
+import cliargs
 import common
 
 META_BASE = 'https://meta.bizyair.ai'
@@ -67,7 +68,7 @@ def get_plan_tiers(api_key: str) -> dict[str, Any]:
 
 
 def get_notifications(api_key: str, *, page: int=1, page_size: int=20) -> dict[str, Any]:
-    return _get(NOTIFICATIONS_URL, api_key, {'current': max(1, int(page)), 'page_size': max(1, min(100, int(page_size)))})
+    return _get(NOTIFICATIONS_URL, api_key, {'current': page, 'page_size': page_size})
 
 
 def get_unread(api_key: str) -> dict[str, Any]:
@@ -75,7 +76,7 @@ def get_unread(api_key: str) -> dict[str, Any]:
 
 
 def get_credits(api_key: str, *, page: int=1, page_size: int=20) -> dict[str, Any]:
-    return _get(CREDITS_URL, api_key, {'current': max(1, int(page)), 'page_size': max(1, min(100, int(page_size)))})
+    return _get(CREDITS_URL, api_key, {'current': page, 'page_size': page_size})
 
 
 def summarize_profile(data: dict[str, Any]) -> dict[str, Any]:
@@ -265,81 +266,50 @@ def build_credits_markdown(payload: dict[str, Any]) -> str:
     return '\n'.join(lines) + '\n'
 
 
-def _take_value(rest: list[str], index: int, flag: str) -> str:
-    if index + 1 >= len(rest):
-        print(f'Parameter {flag} is missing a value', file=sys.stderr)
-        raise SystemExit(2)
-    return rest[index + 1]
-
-
-def _parse_args(rest: list[str]) -> dict[str, Any]:
-    options: dict[str, Any] = {'page': 1, 'page_size': 20, 'limit': 20, 'reply_format': 'markdown', 'api_key': None, 'with_tiers': False}
-    index = 0
-    page_size_given = False
-    while index < len(rest):
-        flag = rest[index]
-        if flag in {'--page', '--page-size', '--limit', '--reply-format', '--api-key'}:
-            value = _take_value(rest, index, flag)
-            if flag == '--page':
-                options['page'] = max(1, int(value)) if value.isdigit() else 1
-            elif flag == '--page-size':
-                options['page_size'] = min(100, max(1, int(value))) if value.isdigit() else 20
-                page_size_given = True
-            elif flag == '--limit':
-                options['limit'] = min(100, max(1, int(value))) if value.isdigit() else 20
-            elif flag == '--reply-format':
-                options['reply_format'] = value
-            elif flag == '--api-key':
-                options['api_key'] = value
-            index += 2
-            continue
-        if flag == '--with-tiers':
-            options['with_tiers'] = True
-        index += 1
-    if not page_size_given:
-        options['page_size'] = max(options['page_size'], options['limit'])
-    if options['reply_format'] not in {'json', 'markdown'}:
-        print('--reply-format only supports json or markdown', file=sys.stderr)
-        raise SystemExit(2)
-    return options
-
-
-def _emit(payload: dict[str, Any], options: dict[str, Any], markdown_key: str='reply_markdown') -> None:
-    if options['reply_format'] == 'json':
+def _emit(payload: dict[str, Any], reply_format: str) -> None:
+    if reply_format == 'json':
         print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
-        print(payload.get(markdown_key, ''))
+        print(payload.get('reply_markdown', ''))
 
 
-def _fail(payload: dict[str, Any], options: dict[str, Any], markdown_builder) -> None:
+def _fail(payload: dict[str, Any], markdown_builder) -> None:
     payload['reply_markdown'] = markdown_builder(payload)
     print(json.dumps(payload, ensure_ascii=False, indent=2), file=sys.stderr)
     raise SystemExit(1)
 
 
+def _limit_parser(command: str):
+    p = cliargs.parser(command)
+    p.add_argument('--limit', type=cliargs.positive_int, default=20)
+    return p
+
+
 def cmd_plan(rest: list[str]) -> None:
-    options = _parse_args(rest)
-    key = api.require_api_key(options['api_key'])
+    p = cliargs.parser('plan')
+    p.add_argument('--with-tiers', action='store_true')
+    args = p.parse_args(rest)
+    key = api.require_api_key(args.api_key)
     overview = get_plan_overview(key)
     tiers = get_plan_tiers(key)
     payload: dict[str, Any] = {}
     if not api.result_is_ok(overview):
         payload.update({'error': 'REMOTE_REQUEST_FAILED', 'message': api.request_error_message(overview), 'http_status': overview.get('status')})
-        _fail(payload, options, build_plan_markdown)
+        _fail(payload, build_plan_markdown)
     tiers_data = api.extract_result_data(tiers) if api.result_is_ok(tiers) else None
-    payload['plan'] = summarize_plan(api.extract_result_data(overview) or {}, tiers_data if options['with_tiers'] else None)
+    payload['plan'] = summarize_plan(api.extract_result_data(overview) or {}, tiers_data if args.with_tiers else None)
     payload['reply_markdown'] = build_plan_markdown(payload)
-    _emit(payload, options)
+    _emit(payload, args.reply_format)
 
 
 def cmd_plan_tiers(rest: list[str]) -> None:
-    options = _parse_args(rest)
-    key = api.require_api_key(options['api_key'])
+    args = cliargs.parser('plan-tiers').parse_args(rest)
+    key = api.require_api_key(args.api_key)
     tiers = get_plan_tiers(key)
     payload: dict[str, Any] = {}
     if not api.result_is_ok(tiers):
         payload.update({'error': 'REMOTE_REQUEST_FAILED', 'message': api.request_error_message(tiers), 'http_status': tiers.get('status')})
-        _fail(payload, options, build_tiers_markdown)
+        _fail(payload, build_tiers_markdown)
     tiers_data = api.extract_result_data(tiers) or {}
     payload['plan'] = summarize_plan(
         {'plan': {'effective_level': tiers_data.get('effective_level'),
@@ -347,35 +317,37 @@ def cmd_plan_tiers(rest: list[str]) -> None:
         tiers_data,
     )
     payload['reply_markdown'] = build_tiers_markdown(payload)
-    _emit(payload, options)
+    _emit(payload, args.reply_format)
 
 
 def cmd_notifications(rest: list[str]) -> None:
-    options = _parse_args(rest)
-    key = api.require_api_key(options['api_key'])
-    result = get_notifications(key, page=options['page'], page_size=options['page_size'])
+    args = _limit_parser('notifications').parse_args(rest)
+    key = api.require_api_key(args.api_key)
+
+    def fetch(page: int, size: int) -> tuple[list[Any], int | None]:
+        data = api.extract_result_data(api.require_ok(get_notifications(key, page=page, page_size=size), 'notifications'))
+        return data.get('notifications') or data.get('list') or [], data.get('total')
+
+    rows, _ = api.collect_rows(fetch, args.limit, 100)
     unread = get_unread(key)
-    payload: dict[str, Any] = {}
-    if not api.result_is_ok(result):
-        payload.update({'error': 'REMOTE_REQUEST_FAILED', 'message': api.request_error_message(result), 'http_status': result.get('status')})
-        _fail(payload, options, build_notifications_markdown)
-    payload['results'] = summarize_notifications(api.extract_result_data(result) or {})[: options['limit']]
+    payload: dict[str, Any] = {'results': summarize_notifications({'notifications': rows})}
     payload['count'] = len(payload['results'])
     payload['unread'] = summarize_unread(api.extract_result_data(unread) or {}) if api.result_is_ok(unread) else None
     payload['reply_markdown'] = build_notifications_markdown(payload)
-    _emit(payload, options)
+    _emit(payload, args.reply_format)
 
 
 def cmd_credits(rest: list[str]) -> None:
-    options = _parse_args(rest)
-    key = api.require_api_key(options['api_key'])
-    result = get_credits(key, page=options['page'], page_size=options['page_size'])
-    payload: dict[str, Any] = {}
-    if not api.result_is_ok(result):
-        payload.update({'error': 'REMOTE_REQUEST_FAILED', 'message': api.request_error_message(result), 'http_status': result.get('status')})
-        _fail(payload, options, build_credits_markdown)
-    credits = summarize_credits(api.extract_result_data(result) or {})
-    credits['items'] = credits['items'][: options['limit']]
-    payload['credits'] = credits
+    args = _limit_parser('credits').parse_args(rest)
+    key = api.require_api_key(args.api_key)
+    first: dict[str, Any] = {}
+
+    def fetch(page: int, size: int) -> tuple[list[Any], int | None]:
+        data = api.extract_result_data(api.require_ok(get_credits(key, page=page, page_size=size), 'credits'))
+        first.setdefault('data', data)
+        return data.get('list') or [], data.get('total')
+
+    rows, _ = api.collect_rows(fetch, args.limit, 100)
+    payload: dict[str, Any] = {'credits': summarize_credits({**first['data'], 'list': rows})}
     payload['reply_markdown'] = build_credits_markdown(payload)
-    _emit(payload, options)
+    _emit(payload, args.reply_format)

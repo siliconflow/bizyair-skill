@@ -395,7 +395,7 @@ def is_remote_candidate_object(item: dict[str, Any]) -> bool:
     return str(item.get('type') or '') in {'Application', 'Workflow'}
 
 
-def _cmd_pick_remote_candidates(query: str, modality: str, *, api_key_arg: str | None=None, remote_source: str='community', page: int=1, page_size: int=24, sort: str | None=None, base_models: str | None=None, limit: int=10, reply_format: str='json') -> None:
+def pick_candidates(query: str, modality: str, *, remote_source: str, sort: str, base_models: str | None, limit: int, reply_format: str) -> None:
     semantic_plan = build_semantic_plan(query, modality)
     resolved_sort = sort or ('Auto' if common.normalized_text(remote_source) == 'official' else 'Most Used')
     search_terms = list(semantic_plan.get('search_queries', [])) or build_candidate_search_terms(query, modality)
@@ -403,40 +403,29 @@ def _cmd_pick_remote_candidates(query: str, modality: str, *, api_key_arg: str |
     seen_ids: set[str] = set()
     attempts: list[dict[str, Any]] = []
     internal_cap = max(limit * 4, 30)
-    max_pages_per_term = 2
     terms_to_search = list(search_terms[:SEARCH_MAX_ROUNDS])
 
-    def run_term(term: str) -> int:
-        term_added = 0
-        for current_page in range(page, page + max_pages_per_term):
+    def run_term(term: str) -> None:
+        def page(number: int, size: int) -> tuple[list[dict[str, Any]], int | None]:
             resp: dict[str, Any] = {}
             for retry_index in range(3):
-                resp = api.fetch_remote_models(remote_source=remote_source, page=current_page, page_size=page_size, keyword=term, sort=resolved_sort, model_types=APP_SEARCH_MODEL_TYPES, base_models=base_models)
+                resp = api.fetch_remote_models(remote_source=remote_source, page=number, page_size=size, keyword=term, sort=resolved_sort, model_types=APP_SEARCH_MODEL_TYPES, base_models=base_models)
                 status = resp.get('status') if isinstance(resp, dict) else None
                 if api.result_is_ok(resp) or (isinstance(status, int) and 400 <= status < 500):
                     break
                 time.sleep(0.5 * (retry_index + 1))
             resp_data = api.extract_result_data(resp) if isinstance(resp, dict) else {}
             items = resp_data.get('list', [])
-            attempt = {'keyword': term, 'raw_total': resp_data.get('total'), 'page': resp_data.get('current'), 'raw_page_count': len(items), 'accepted_count': 0}
+            attempt = {'keyword': term, 'raw_total': resp_data.get('total'), 'page': resp_data.get('current'), 'raw_page_count': len(items)}
             if isinstance(resp, dict) and not api.result_is_ok(resp):
                 attempt['error'] = api.request_error_message(resp)
             attempts.append(attempt)
-            if not items:
-                break
-            for item in items:
-                item_id = str(item.get('id'))
-                if not item_id or item_id in seen_ids:
-                    continue
-                if not is_remote_candidate_object(item):
-                    continue
+            return items, resp_data.get('total')
+        for item in api.collect_rows(page, internal_cap, 100)[0]:
+            item_id = str(item.get('id'))
+            if item_id and item_id not in seen_ids and is_remote_candidate_object(item):
                 seen_ids.add(item_id)
                 collected.append(item)
-                attempt['accepted_count'] += 1
-                term_added += 1
-            if len(collected) >= internal_cap:
-                break
-        return term_added
 
     for (term_index, term) in enumerate(terms_to_search, start=1):
         run_term(term)
@@ -470,20 +459,9 @@ def _cmd_pick_remote_candidates(query: str, modality: str, *, api_key_arg: str |
     if request_failed:
         payload['error'] = 'REMOTE_REQUEST_FAILED'
         payload['message'] = search_errors[0] if search_errors else 'The list endpoint did not return normally; retry later.'
-        if common.normalized_text(reply_format) == 'markdown':
-            print(payload['reply_markdown'], file=sys.stderr)
-        else:
-            print(json.dumps(payload, ensure_ascii=False, indent=2), file=sys.stderr)
+        print(json.dumps(payload, ensure_ascii=False, indent=2), file=sys.stderr)
         raise SystemExit(1)
     emit_candidate_reply(payload, reply_format=reply_format)
-
-
-def cmd_pick_image_candidates(query: str, *, api_key_arg: str | None=None, remote_source: str='community', page: int=1, page_size: int=24, sort: str | None=None, base_models: str | None=None, limit: int=10, reply_format: str='json'):
-    _cmd_pick_remote_candidates(query, 'image', api_key_arg=api_key_arg, remote_source=remote_source, page=page, page_size=page_size, sort=sort, base_models=base_models, limit=limit, reply_format=reply_format)
-
-
-def cmd_pick_video_candidates(query: str, *, api_key_arg: str | None=None, remote_source: str='community', page: int=1, page_size: int=24, sort: str | None=None, base_models: str | None=None, limit: int=10, reply_format: str='json'):
-    _cmd_pick_remote_candidates(query, 'video', api_key_arg=api_key_arg, remote_source=remote_source, page=page, page_size=page_size, sort=sort, base_models=base_models, limit=limit, reply_format=reply_format)
 
 
 def summarize_workflow_candidate(item: dict[str, Any]) -> dict[str, Any]:
@@ -551,8 +529,8 @@ def build_workflow_reply_markdown(payload: dict[str, Any]) -> str:
     return '\n'.join(lines).strip()
 
 
-def cmd_search_workflows(query: str, *, api_key_arg: str | None=None, remote_source: str='community', page: int=1, page_size: int=50, sort: str | None=None, base_models: str | None=None, limit: int=20, reply_format: str='json') -> None:
-    keyword = str(query or '').strip()
+def cmd_search_workflows(args: Any) -> None:
+    keyword = str(args.query or '').strip()
     if not keyword:
         payload = {
             'source': 'remote-workflow-search',
@@ -562,82 +540,83 @@ def cmd_search_workflows(query: str, *, api_key_arg: str | None=None, remote_sou
         print(json.dumps(payload, ensure_ascii=False, indent=2), file=sys.stderr)
         raise SystemExit(2)
 
-    normalized_source = common.normalized_text(remote_source) or 'community'
-    resolved_sort = sort or ('Auto' if normalized_source == 'official' else 'Recently')
-    page = max(1, int(page or 1))
-    page_size = max(1, min(100, int(page_size or 50)))
-    limit = max(1, min(100, int(limit or 20)))
-
+    normalized_source = args.remote_source
+    resolved_sort = args.sort or ('Auto' if normalized_source == 'official' else 'Recently')
     attempts: list[dict[str, Any]] = []
-    response: dict[str, Any] = {}
-    for retry_index in range(3):
-        try:
-            response = api.fetch_remote_models(
-                remote_source=normalized_source,
-                page=page,
-                page_size=page_size,
-                keyword=keyword,
-                sort=resolved_sort,
-                model_types=('Workflow',),
-                base_models=base_models,
-            )
-        except Exception as exc:
-            response = {'ok': False, 'status': None, 'error': {'message': f'{type(exc).__name__}: {exc}'}}
-        ok = api.result_is_ok(response)
-        status = response.get('status') if isinstance(response, dict) else None
-        attempts.append({
-            'keyword': keyword,
-            'page': page,
-            'page_size': page_size,
-            'sort': resolved_sort,
-            'ok': ok,
-            'http_status': status,
-            'error': None if ok else api.request_error_message(response),
-        })
-        if ok or (isinstance(status, int) and 400 <= status < 500):
-            break
-        if retry_index < 2:
-            time.sleep(0.5 * (retry_index + 1))
+    failed: dict[str, Any] = {}
 
-    ok = api.result_is_ok(response)
-    data = api.extract_result_data(response) if ok else {}
-    raw_items = data.get('list') or []
+    def page(number: int, size: int) -> tuple[list[dict[str, Any]], int | None]:
+        response: dict[str, Any] = {}
+        for retry_index in range(3):
+            try:
+                response = api.fetch_remote_models(
+                    remote_source=normalized_source,
+                    page=number,
+                    page_size=size,
+                    keyword=keyword,
+                    sort=resolved_sort,
+                    model_types=('Workflow',),
+                    base_models=args.base_models,
+                )
+            except Exception as exc:
+                response = {'ok': False, 'status': None, 'error': {'message': f'{type(exc).__name__}: {exc}'}}
+            ok = api.result_is_ok(response)
+            status = response.get('status') if isinstance(response, dict) else None
+            attempts.append({
+                'keyword': keyword,
+                'page': number,
+                'page_size': size,
+                'sort': resolved_sort,
+                'ok': ok,
+                'http_status': status,
+                'error': None if ok else api.request_error_message(response),
+            })
+            if ok or (isinstance(status, int) and 400 <= status < 500):
+                break
+            if retry_index < 2:
+                time.sleep(0.5 * (retry_index + 1))
+        if not api.result_is_ok(response):
+            failed.update(response)
+            return [], None
+        data = api.extract_result_data(response)
+        return data.get('list') or [], data.get('total')
+
+    raw_items, total = api.collect_rows(page, args.limit, 100)
     items = [item for item in raw_items if isinstance(item, dict) and str(item.get('type') or '') == 'Workflow']
-    results = [summarize_workflow_candidate(item) for item in items[:limit]]
+    results = [summarize_workflow_candidate(item) for item in items]
     payload = {
         'source': 'remote-workflow-search',
         'remote_source': normalized_source,
         'query': {
             'keyword': keyword,
-            'page': page,
-            'page_size': page_size,
+            'limit': args.limit,
             'sort': resolved_sort,
             'model_types': ['Workflow'],
-            'base_models': base_models,
+            'base_models': args.base_models,
         },
         'count': len(results),
-        'total': data.get('total') if data.get('total') is not None else len(items),
+        'total': total if total is not None else len(items),
         'attempts': attempts,
         'results': results,
-        'notice': 'Workflow-only exact search: one keyword, one round (the normal path sends a single request), no synonym expansion, and no AI apps mixed in.',
+        'notice': 'Workflow-only exact search: one keyword, no synonym expansion, and no AI apps mixed in.',
     }
-    if not ok:
+    if failed:
         payload['error'] = 'REMOTE_REQUEST_FAILED'
-        payload['message'] = api.request_error_message(response)
+        payload['message'] = api.request_error_message(failed)
         payload['search_errors'] = [str(item.get('error')) for item in attempts if item.get('error')]
         payload['reply_markdown'] = build_workflow_reply_markdown(payload)
         print(json.dumps(payload, ensure_ascii=False, indent=2), file=sys.stderr)
         raise SystemExit(1)
 
     payload['reply_markdown'] = build_workflow_reply_markdown(payload)
-    if common.normalized_text(reply_format) == 'markdown':
+    if args.reply_format == 'markdown':
         print(payload['reply_markdown'])
         return
     print(json.dumps(payload, ensure_ascii=False, indent=2))
 
 
 def compact_candidates_markdown(candidates: list[dict[str, Any]], *, keyword: str='') -> str:
-    head = f'Search "{keyword}": {len(candidates)} results' if keyword else f'{len(candidates)} results in total'
+    head = f'Search "{keyword}": {len(candidates)} results' if keyword else f'{len(candidates)} results'
     lines = [head, '', '| Name | Type | Base model | Execution ID | Asset ID | Version ID |', '|---|---|---|---:|---:|---:|']
     for item in candidates:
         name = str(item.get('name') or '').replace('|', '\\|')

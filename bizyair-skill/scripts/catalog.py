@@ -5,11 +5,12 @@ from pathlib import Path
 from typing import Any
 
 import api
+import cliargs
 import common
 import paths
 
-MODELZOO_PAGE_SIZE = 100
-MAX_PAGES = 20
+PAGE_SIZE = 100
+MAX_ROWS = 2000
 
 
 def _save(text: str, target: str | None, default_name: str) -> str:
@@ -29,23 +30,14 @@ def _escape(value: Any) -> str:
 
 
 def fetch_all_modelzoo(api_key: str) -> tuple[list[dict[str, Any]], Any, bool]:
-    items: list[dict[str, Any]] = []
-    total = None
-    for page in range(1, MAX_PAGES + 1):
+    def fetch(page: int, size: int) -> tuple[list[Any], int | None]:
         result = api.safe_request_json(
-            'POST', f'{common.MODELZOO_LIST_URL}?current={page}&page_size={MODELZOO_PAGE_SIZE}&sort=Auto',
+            'POST', f'{common.MODELZOO_LIST_URL}?current={page}&page_size={size}&sort=Auto',
             api_key, payload={'tags': [], 'categories': [], 'show_deprecated': False},
         )
-        api.require_ok(result, 'modelzoo catalog')
-        resp = api.extract_result_data(result) or {}
-        if total is None:
-            total = resp.get('total')
-        page_items = resp.get('list') or []
-        items.extend(page_items)
-        if len(page_items) < MODELZOO_PAGE_SIZE or (total is not None and len(items) >= int(total)):
-            break
-    truncated = total is not None and len(items) < int(total)
-    return items, total, truncated
+        return api.list_page(result, 'modelzoo catalog')
+    items, total = api.collect_rows(fetch, MAX_ROWS, PAGE_SIZE)
+    return items, total, total is not None and len(items) < int(total)
 
 
 def modelzoo_markdown(items: list[dict[str, Any]], total: Any, truncated: bool=False) -> str:
@@ -67,21 +59,11 @@ def modelzoo_markdown(items: list[dict[str, Any]], total: Any, truncated: bool=F
 
 
 def fetch_all_apps(api_key: str) -> tuple[list[dict[str, Any]], Any, bool]:
-    items: list[dict[str, Any]] = []
-    total = None
-    for page in range(1, MAX_PAGES + 1):
-        resp = api.fetch_remote_models(remote_source='community', page=page,
-                                       page_size=100, keyword='', sort='Most Used', model_types=['Application'])
-        api.require_ok(resp, 'app catalog')
-        data = api.extract_result_data(resp) or {}
-        if total is None:
-            total = data.get('total')
-        page_items = data.get('list') or []
-        items.extend(page_items)
-        if len(page_items) < 100 or (total is not None and len(items) >= int(total)):
-            break
-    truncated = total is not None and len(items) < int(total)
-    return items, total, truncated
+    def fetch(page: int, size: int) -> tuple[list[Any], int | None]:
+        resp = api.fetch_remote_models(remote_source='community', page=page, page_size=size, keyword='', sort='Most Used', model_types=['Application'])
+        return api.list_page(resp, 'app catalog')
+    items, total = api.collect_rows(fetch, MAX_ROWS, PAGE_SIZE)
+    return items, total, total is not None and len(items) < int(total)
 
 
 def _public_version(item: dict[str, Any]) -> dict[str, Any]:
@@ -107,17 +89,11 @@ def apps_markdown(items: list[dict[str, Any]], total: Any, truncated: bool=False
 
 
 def _cmd(rest: list[str], *, kind: str) -> None:
-    save = '--save' in rest
-    target = None
-    api_key_arg = None
-    for index, arg in enumerate(rest):
-        if arg == '--out' and index + 1 < len(rest):
-            target = rest[index + 1]
-        elif arg == '--api-key' and index + 1 < len(rest):
-            api_key_arg = rest[index + 1]
-        elif arg.startswith('--api-key='):
-            api_key_arg = arg.split('=', 1)[1]
-    api_key = api.require_api_key(api_key_arg)
+    p = cliargs.parser('modelzoo-md' if kind == 'modelzoo' else 'app-md', reply_format=False)
+    p.add_argument('--save', action='store_true')
+    p.add_argument('--out')
+    args = p.parse_args(rest)
+    api_key = api.require_api_key(args.api_key)
     if kind == 'modelzoo':
         items, total, truncated = fetch_all_modelzoo(api_key)
         text = modelzoo_markdown(items, total, truncated)
@@ -127,8 +103,8 @@ def _cmd(rest: list[str], *, kind: str) -> None:
         text = apps_markdown(items, total, truncated)
         default_name = 'APPS.md'
     print(text)
-    if save:
-        payload = {'saved_to': _save(text, target, default_name), 'count': len(items), 'total': total, 'truncated': truncated}
+    if args.save:
+        payload = {'saved_to': _save(text, args.out, default_name), 'count': len(items), 'total': total, 'truncated': truncated}
         print('\n' + json.dumps(payload, ensure_ascii=False))
 
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import argparse
 import concurrent.futures
 import json
 import sys
@@ -10,6 +11,7 @@ from urllib.parse import urlparse
 
 import account
 import api
+import cliargs
 import gallery
 import hub
 
@@ -44,60 +46,23 @@ NICKNAME_MAX = 40
 DESCRIPTION_MAX = 2000
 
 
-def _take_value(rest: list[str], index: int, flag: str) -> str:
-    if index + 1 >= len(rest) or rest[index + 1].startswith('--'):
-        print(f'{flag} requires a value', file=sys.stderr)
-        raise SystemExit(2)
-    return rest[index + 1]
+def _kinds(text: str) -> list[str]:
+    kinds = []
+    for raw in cliargs.comma_list(text):
+        if raw.lower() not in KIND_ALIASES:
+            raise argparse.ArgumentTypeError(f'--kind does not support {raw!r}; choose creation / app / workflow / model / all')
+        kinds.append(KIND_ALIASES[raw.lower()])
+    return kinds
 
 
-def _parse_kinds(value: str) -> set[str]:
-    kinds = set()
-    for raw in str(value or '').split(','):
-        key = raw.strip().lower()
-        if not key:
-            continue
-        if key not in KIND_ALIASES:
-            print(f'--kind does not support {raw!r}; choose creation / app / workflow / model / all', file=sys.stderr)
-            raise SystemExit(2)
-        kinds.add(KIND_ALIASES[key])
-    return kinds or {'all'}
-
-
-def _parse_list_args(rest: list[str]) -> dict[str, Any]:
-    options: dict[str, Any] = {
-        'kinds': {'all'}, 'limit': 10, 'page': 1, 'keyword': None, 'sort': None,
-        'reply_format': 'markdown', 'api_key': None,
-    }
-    index = 0
-    kinds_seen = None
-    while index < len(rest):
-        flag = rest[index]
-        if flag in {'--kind', '--type', '--limit', '--page', '--keyword', '--sort', '--reply-format', '--api-key'}:
-            value = _take_value(rest, index, flag)
-            if flag in {'--kind', '--type'}:
-                parsed = _parse_kinds(value)
-                options['kinds'] = parsed if kinds_seen is None or 'all' in parsed else (kinds_seen | parsed) - {'all'}
-                kinds_seen = options['kinds']
-            elif flag == '--limit':
-                options['limit'] = min(100, max(1, int(value))) if value.isdigit() else 10
-            elif flag == '--page':
-                options['page'] = max(1, int(value)) if value.isdigit() else 1
-            elif flag == '--keyword':
-                options['keyword'] = value
-            elif flag == '--sort':
-                options['sort'] = value
-            elif flag == '--reply-format':
-                options['reply_format'] = value
-            elif flag == '--api-key':
-                options['api_key'] = value
-            index += 2
-            continue
-        print(f'Unknown parameter: {flag}', file=sys.stderr)
-        raise SystemExit(2)
-    if options['reply_format'] not in {'json', 'markdown'}:
-        print('--reply-format only supports json or markdown', file=sys.stderr)
-        raise SystemExit(2)
+def _parse_list_args(rest: list[str], command: str='my-profile published') -> dict[str, Any]:
+    p = cliargs.parser(command)
+    p.add_argument('--kind', '--type', dest='kinds', type=_kinds, action='extend')
+    p.add_argument('--limit', type=cliargs.positive_int, default=10)
+    p.add_argument('--keyword')
+    p.add_argument('--sort')
+    options = vars(p.parse_args(rest))
+    options['kinds'] = {'all'} if not options['kinds'] or 'all' in options['kinds'] else set(options['kinds'])
     if options['sort']:
         kinds = options['kinds']
         sources = []
@@ -155,31 +120,36 @@ def _fetch_forked_assets(api_key: str, *, page: int, page_size: int, keyword: st
     return api.safe_request_json('GET', FORKED_ASSETS_URL, api_key, params=params)
 
 
-def _load_bundle(api_key: str, user_id: str, *, forked: bool, kinds: set[str], page: int, page_size: int,
+def _source_rows(fetch, limit: int) -> tuple[list[dict[str, Any]], int | None, str | None]:
+    error = None
+
+    def page(number: int, size: int) -> tuple[list[dict[str, Any]], int | None]:
+        nonlocal error
+        items, total, error = _safe_page(fetch(number, size))
+        return items, total
+
+    rows, total = api.collect_rows(page, limit, 50)
+    return rows, total, error
+
+
+def _load_bundle(api_key: str, user_id: str, *, forked: bool, kinds: set[str], limit: int,
                  keyword: str | None, sort: str | None, owner_name: str | None=None) -> dict[str, Any]:
     want_creations = 'all' in kinds or 'creation' in kinds
     want_assets = 'all' in kinds or bool(kinds & {'app', 'workflow', 'model'})
-    creation_result = asset_result = None
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        creation_future = asset_future = None
-        if want_creations:
-            creation_future = pool.submit(
-                gallery.list_works, api_key, keyword=keyword, sort=sort, page=page, page_size=page_size,
-                mine=not forked, favorites=forked)
-        if want_assets:
-            if forked:
-                asset_future = pool.submit(
-                    _fetch_forked_assets, api_key, page=page, page_size=page_size, keyword=keyword, sort=sort)
-            else:
-                asset_future = pool.submit(
-                    hub.my_models, api_key, user_id, keyword=keyword, sort=sort, page=page, page_size=page_size)
-        if creation_future is not None:
-            creation_result = creation_future.result()
-        if asset_future is not None:
-            asset_result = asset_future.result()
 
-    creation_items, creation_total, creation_error = _safe_page(creation_result) if creation_result is not None else ([], None, None)
-    asset_items, asset_total, asset_error = _safe_page(asset_result) if asset_result is not None else ([], None, None)
+    def creations(page: int, size: int) -> dict[str, Any]:
+        return gallery.list_works(api_key, keyword=keyword, sort=sort, page=page, page_size=size, mine=not forked, favorites=forked)
+
+    def assets(page: int, size: int) -> dict[str, Any]:
+        if forked:
+            return _fetch_forked_assets(api_key, page=page, page_size=size, keyword=keyword, sort=sort)
+        return hub.my_models(api_key, user_id, keyword=keyword, sort=sort, page=page, page_size=size)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        creation_future = pool.submit(_source_rows, creations, limit) if want_creations else None
+        asset_future = pool.submit(_source_rows, assets, limit) if want_assets else None
+        creation_items, creation_total, creation_error = creation_future.result() if creation_future else ([], None, None)
+        asset_items, asset_total, asset_error = asset_future.result() if asset_future else ([], None, None)
 
     groups: dict[str, list[dict[str, Any]]] = {key: [] for key in GROUP_ORDER}
     if want_creations:
@@ -201,8 +171,7 @@ def _load_bundle(api_key: str, user_id: str, *, forked: bool, kinds: set[str], p
 
 
 def _build_list_payload(scope: str, user_id: str, bundle: dict[str, Any], options: dict[str, Any]) -> dict[str, Any]:
-    groups = bundle['groups']
-    shown = {key: values[: options['limit']] for key, values in groups.items()}
+    shown = bundle['groups']
     flat: list[dict[str, Any]] = []
     for key in GROUP_ORDER:
         flat.extend(shown[key])
@@ -220,8 +189,7 @@ def _build_list_payload(scope: str, user_id: str, bundle: dict[str, Any], option
             'kinds': sorted(options['kinds']),
             'keyword': options['keyword'],
             'sort': grid_sort(options['sort']),
-            'page': options['page'],
-            'limit_per_group': options['limit'],
+            'limit': options['limit'],
         },
         'counts': counts,
         'sources': sources,
@@ -259,7 +227,7 @@ def build_list_markdown(payload: dict[str, Any]) -> str:
         if not items:
             continue
         emitted = True
-        lines.append(f"### {GROUP_LABELS[key]} ({len(items)} on this page)")
+        lines.append(f"### {GROUP_LABELS[key]} ({len(items)} shown)")
         for item in items:
             name = item.get('name') or '(untitled)'
             if key == 'creation':
@@ -293,7 +261,7 @@ def build_list_markdown(payload: dict[str, Any]) -> str:
         if source.get('requested') and source.get('total') is not None and source.get('total') > source.get('count', 0):
             hidden.append(f"{'Works' if name == 'creations' else 'Models/AI apps'}: {source['total']} in total")
     if hidden:
-        lines.append(f"({'; '.join(hidden)}; only page {payload.get('query', {}).get('page', 1)} was fetched; use --page to page through.)")
+        lines.append(f"({'; '.join(hidden)}; showing the first {payload.get('query', {}).get('limit')}; raise --limit for more.)")
     if payload.get('error'):
         lines.append(f"\nSome data failed to load: {payload.get('message')}")
     return '\n'.join(lines).rstrip() + '\n'
@@ -308,19 +276,18 @@ def cmd_forked(rest: list[str]) -> None:
 
 
 def _cmd_grouped(rest: list[str], *, forked: bool) -> None:
-    options = _parse_list_args(rest)
+    options = _parse_list_args(rest, 'my-profile forked' if forked else 'my-profile published')
     key = api.require_api_key(options['api_key'])
     profile = _profile_or_fail(key, options['reply_format'])
     user_id = str(profile.get('id') or '')
     if not user_id:
         print('Cannot read the current user info; check that the API key is valid', file=sys.stderr)
         raise SystemExit(1)
-    page_size = max(20, options['limit'])
     bundle = _load_bundle(
-        key, user_id, forked=forked, kinds=options['kinds'], page=options['page'], page_size=page_size,
+        key, user_id, forked=forked, kinds=options['kinds'], limit=options['limit'],
         keyword=options['keyword'], sort=options['sort'], owner_name=profile.get('nick_name'))
     payload = _build_list_payload('my-forked' if forked else 'my-published', user_id, bundle, options)
-    _emit(payload, options)
+    _emit(payload, options['reply_format'])
     if payload.get('error'):
         raise SystemExit(1)
 
@@ -383,9 +350,9 @@ def build_profile_markdown(payload: dict[str, Any]) -> str:
 
 
 def cmd_show(rest: list[str]) -> None:
-    options = account._parse_args(rest)
-    key = api.require_api_key(options['api_key'])
-    profile = _profile_or_fail(key, options['reply_format'])
+    args = cliargs.parser('my-profile show').parse_args(rest)
+    key = api.require_api_key(args.api_key)
+    profile = _profile_or_fail(key, args.reply_format)
     payload: dict[str, Any] = {
         'scope': 'profile',
         'profile': profile,
@@ -398,13 +365,13 @@ def cmd_show(rest: list[str]) -> None:
         ],
     }
     payload['reply_markdown'] = build_profile_markdown(payload)
-    _emit(payload, options)
+    _emit(payload, args.reply_format)
 
 
 def cmd_share(rest: list[str]) -> None:
-    options = account._parse_args(rest)
-    key = api.require_api_key(options['api_key'])
-    profile = _profile_or_fail(key, options['reply_format'])
+    args = cliargs.parser('my-profile share').parse_args(rest)
+    key = api.require_api_key(args.api_key)
+    profile = _profile_or_fail(key, args.reply_format)
     url = share_url_for(profile)
     payload: dict[str, Any] = {
         'scope': 'profile-share',
@@ -414,7 +381,7 @@ def cmd_share(rest: list[str]) -> None:
         'share_text': f"My BizyAir page: {url}" if url else None,
         'reply_markdown': f"**{profile.get('nick_name') or 'My'} BizyAir page**\n\n{url}\n\nShare the link with anyone, or open it in a browser.",
     }
-    _emit(payload, options)
+    _emit(payload, args.reply_format)
 
 
 def parse_homepages(pairs: list[str]) -> list[dict[str, str]]:
@@ -454,43 +421,15 @@ def merge_homepages(current: list[dict[str, Any]], edits: list[dict[str, str]], 
 
 
 def _parse_edit_args(rest: list[str]) -> dict[str, Any]:
-    options: dict[str, Any] = {
-        'nickname': None, 'description': None, 'avatar': None, 'homepages': [],
-        'homepages_set': False, 'clear_homepages': False, 'confirm': False,
-        'api_key': None, 'reply_format': 'markdown',
-    }
-    index = 0
-    while index < len(rest):
-        flag = rest[index]
-        if flag in {'--nickname', '--name', '--description', '--avatar', '--homepage', '--api-key', '--reply-format'}:
-            value = _take_value(rest, index, flag)
-            if flag in {'--nickname', '--name'}:
-                options['nickname'] = value
-            elif flag == '--description':
-                options['description'] = value
-            elif flag == '--avatar':
-                options['avatar'] = value
-            elif flag == '--homepage':
-                options['homepages'].append(value)
-                options['homepages_set'] = True
-            elif flag == '--api-key':
-                options['api_key'] = value
-            elif flag == '--reply-format':
-                options['reply_format'] = value
-            index += 2
-            continue
-        if flag == '--clear-homepages':
-            options['homepages_set'] = True
-            options['clear_homepages'] = True
-        elif flag in {'--confirm', '--confirm-edit'}:
-            options['confirm'] = True
-        else:
-            print(f'Unknown parameter: {flag}', file=sys.stderr)
-            raise SystemExit(2)
-        index += 1
-    if options['reply_format'] not in {'json', 'markdown'}:
-        print('--reply-format only supports json or markdown', file=sys.stderr)
-        raise SystemExit(2)
+    p = cliargs.parser('my-profile edit')
+    p.add_argument('--nickname', '--name', dest='nickname')
+    p.add_argument('--description')
+    p.add_argument('--avatar')
+    p.add_argument('--homepage', dest='homepages', action='append', default=[])
+    p.add_argument('--clear-homepages', action='store_true')
+    p.add_argument('--confirm', '--confirm-edit', dest='confirm', action='store_true')
+    options = vars(p.parse_args(rest))
+    options['homepages_set'] = bool(options['homepages']) or options['clear_homepages']
     return options
 
 
@@ -650,8 +589,8 @@ def _cmd_generated(rest: list[str]) -> None:
     gallery.cmd_my_generated(rest)
 
 
-def _emit(payload: dict[str, Any], options: dict[str, Any]) -> None:
-    if options.get('reply_format') == 'json':
+def _emit(payload: dict[str, Any], reply_format: str) -> None:
+    if reply_format == 'json':
         print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
         print(payload.get('reply_markdown', ''))

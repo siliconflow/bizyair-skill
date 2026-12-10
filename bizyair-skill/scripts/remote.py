@@ -3,6 +3,7 @@ import argparse, json, sys
 from typing import Any
 
 import api
+import cliargs
 import contract
 import common
 import run_report
@@ -39,14 +40,19 @@ def resolve_list_sort(value: str | None, *, remote_source: str='community', defa
         return 'Auto' if common.normalized_text(remote_source) == 'official' else 'Most Used'
     return SORT_ALIASES.get(raw.lower(), raw)
 
+def list_parser(command: str, *, default_limit: int) -> argparse.ArgumentParser:
+    p = cliargs.parser(command)
+    p.add_argument('--remote-source', choices=('community', 'official'), default='community')
+    p.add_argument('--sort', type=resolve_list_sort, choices=sorted(SUPPORTED_SORTS))
+    p.add_argument('--base-models')
+    p.add_argument('--limit', type=cliargs.positive_int, default=default_limit)
+    return p
+
 def resolve_remote_type(value: str | None) -> str | None:
     if value is None or not str(value).strip():
         return None
     raw = str(value).strip()
     return REMOTE_TYPE_ALIASES.get(common.normalized_text(raw), raw)
-
-def normalize_remote_type(modality: str | None) -> str | None:
-    return resolve_remote_type(modality)
 
 def remote_list_endpoint(remote_source: str) -> str:
     return OFFICIAL_URL if common.normalized_text(remote_source) == 'official' else COMMUNITY_URL

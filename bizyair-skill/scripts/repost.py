@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import api
+import cliargs
 import common
 import publish
 import run_report
@@ -78,53 +79,24 @@ def infer_source(url: str) -> str | None:
     return HOST_SOURCES.get(host)
 
 
-def _take_value(rest: list[str], index: int, flag: str) -> str:
-    if index + 1 >= len(rest):
-        print(f'Parameter {flag} is missing a value', file=sys.stderr)
-        raise SystemExit(2)
-    return rest[index + 1]
-
-
 def _parse_args(rest: list[str]) -> dict[str, Any]:
-    options: dict[str, Any] = {
-        'source_url': '', 'source': None, 'name': None, 'type': None, 'base_model': None,
-        'public': False, 'generate_covers': False, 'cover_model': None,
-        'max_description_length': DEFAULT_MAX_DESCRIPTION,
-        'work_dir': None, 'source_api_key': None, 'allow_nsfw_covers': False,
-        'concurrency': None, 'fail_fast': False,
-        'confirm': False, 'api_key': None, 'reply_format': 'markdown',
-    }
-    value_flags = {
-        '--source-url': 'source_url', '--source': 'source', '--name': 'name', '-n': 'name',
-        '--model-name': 'name', '--type': 'type', '-t': 'type',
-        '--base-model': 'base_model', '-b': 'base_model',
-        '--cover-model': 'cover_model', '--max-description-length': 'max_description_length',
-        '--work-dir': 'work_dir', '--source-api-key': 'source_api_key',
-        '--concurrency': 'concurrency', '--api-key': 'api_key', '--reply-format': 'reply_format',
-    }
-    bool_flags = {
-        '--public': 'public', '--generate-covers': 'generate_covers',
-        '--allow-nsfw-covers': 'allow_nsfw_covers', '--fail-fast': 'fail_fast',
-        '--confirm-publish': 'confirm',
-    }
-    index = 0
-    while index < len(rest):
-        flag = rest[index]
-        if flag in value_flags:
-            options[value_flags[flag]] = _take_value(rest, index, flag)
-            index += 2
-            continue
-        if flag in bool_flags:
-            options[bool_flags[flag]] = True
-            index += 1
-            continue
-        if not flag.startswith('--') and not options['source_url']:
-            options['source_url'] = flag
-        index += 1
-    if options['reply_format'] not in {'json', 'markdown'}:
-        print('--reply-format only supports json or markdown', file=sys.stderr)
-        raise SystemExit(2)
-    return options
+    p = cliargs.parser('model-repost')
+    cliargs.flag_or_positional(p, '--source-url')
+    p.add_argument('--source', choices=sorted(SOURCES))
+    p.add_argument('--name', '-n', '--model-name', dest='name')
+    p.add_argument('--type', '-t')
+    p.add_argument('--base-model', '-b')
+    p.add_argument('--cover-model')
+    p.add_argument('--max-description-length', type=cliargs.positive_int, default=DEFAULT_MAX_DESCRIPTION)
+    p.add_argument('--work-dir')
+    p.add_argument('--source-api-key')
+    p.add_argument('--concurrency', type=cliargs.positive_int)
+    p.add_argument('--public', action='store_true')
+    p.add_argument('--generate-covers', action='store_true')
+    p.add_argument('--allow-nsfw-covers', action='store_true')
+    p.add_argument('--fail-fast', action='store_true')
+    p.add_argument('--confirm-publish', dest='confirm', action='store_true')
+    return vars(p.parse_args(rest))
 
 
 def validate(options: dict[str, Any]) -> str:
@@ -145,9 +117,6 @@ def validate(options: dict[str, Any]) -> str:
     if not source:
         host = url.split('://', 1)[1].split('/', 1)[0]
         print(f'Unknown model source: {host} (supported: civitai.com / huggingface.co / modelscope.cn)', file=sys.stderr)
-        raise SystemExit(2)
-    if source not in SOURCES:
-        print(f'--source must be one of {" / ".join(sorted(SOURCES))}', file=sys.stderr)
         raise SystemExit(2)
     if options['cover_model'] and not options['generate_covers']:
         print('--cover-model also requires --generate-covers', file=sys.stderr)

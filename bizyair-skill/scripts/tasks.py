@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import json
-import sys
 from typing import Any
 
 import api
+import cliargs
 from common import DETAIL_URL, OUTPUTS_URL
-from target import resolve_target
+from target import accepting
 
 STATUS_LABELS = {
     'Queuing': 'Queuing',
@@ -23,37 +23,16 @@ def _request(api_key: str | None, url: str) -> dict[str, Any]:
     return api.safe_request_json('GET', url, key)
 
 
-def _option(rest: list[str], flag: str) -> str | None:
-    index = rest.index(flag) + 1 if flag in rest else len(rest)
-    return rest[index] if index < len(rest) else None
-
-
-def _positionals(rest: list[str], *, value_flags: set[str]) -> list[str]:
-    positionals: list[str] = []
-    index = 0
-    while index < len(rest):
-        flag = rest[index]
-        if flag in value_flags:
-            index += 2
-            continue
-        if not flag.startswith('-'):
-            positionals.append(flag)
-        index += 1
-    return positionals
+def _task_parser(command: str):
+    p = cliargs.parser(command)
+    p.add_argument('target', type=accepting(command))
+    return p
 
 
 def cmd_status(rest: list[str]) -> None:
-    positionals = _positionals(rest, value_flags={'--reply-format', '--api-key'})
-    request_id = positionals[0] if positionals else None
-    reply_format = 'json'
-    if '--reply-format' in rest:
-        reply_format = rest[rest.index('--reply-format') + 1]
-    if not request_id:
-        print('Usage: cli.py status <request_id> [--reply-format json|markdown]', file=sys.stderr)
-        raise SystemExit(2)
-    request_id = resolve_target(request_id, 'status')[1]
-
-    result = _request(_option(rest, '--api-key'), DETAIL_URL.format(request_id=request_id))
+    args = _task_parser('status').parse_args(rest)
+    request_id = args.target.id
+    result = _request(args.api_key, DETAIL_URL.format(request_id=request_id))
     data = api.extract_result_data(result) if api.result_is_ok(result) else {}
     payload: dict[str, Any] = {
         'action': 'status',
@@ -74,7 +53,7 @@ def cmd_status(rest: list[str]) -> None:
     if payload.get('hint'):
         payload['reply_markdown'] += f"\n{payload['hint']}"
 
-    if reply_format == 'markdown':
+    if args.reply_format == 'markdown':
         print(payload['reply_markdown'])
     else:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
@@ -83,28 +62,12 @@ def cmd_status(rest: list[str]) -> None:
 
 
 def cmd_outputs(rest: list[str]) -> None:
-    positionals = _positionals(rest, value_flags={'--reply-format', '-o', '--output', '--api-key'})
-    request_id = positionals[0] if positionals else None
-    reply_format = 'json'
-    output_dir = None
-    index = 0
-    while index < len(rest):
-        flag = rest[index]
-        if flag == '--reply-format' and index + 1 < len(rest):
-            reply_format = rest[index + 1]
-            index += 2
-            continue
-        if flag in {'-o', '--output'} and index + 1 < len(rest):
-            output_dir = rest[index + 1]
-            index += 2
-            continue
-        index += 1
-    if not request_id:
-        print('Usage: cli.py outputs <request_id> [-o dir] [--reply-format json|markdown]', file=sys.stderr)
-        raise SystemExit(2)
-    request_id = resolve_target(request_id, 'outputs')[1]
-
-    result = _request(_option(rest, '--api-key'), OUTPUTS_URL.format(request_id=request_id))
+    p = _task_parser('outputs')
+    p.add_argument('-o', '--output')
+    args = p.parse_args(rest)
+    request_id = args.target.id
+    output_dir = args.output
+    result = _request(args.api_key, OUTPUTS_URL.format(request_id=request_id))
     data = api.extract_result_data(result) if api.result_is_ok(result) else {}
     outputs = (data or {}).get('outputs') or []
     payload: dict[str, Any] = {
@@ -120,7 +83,7 @@ def cmd_outputs(rest: list[str]) -> None:
         payload['http_status'] = result.get('status')
     else:
         if outputs:
-            detail = _request(_option(rest, '--api-key'), DETAIL_URL.format(request_id=request_id))
+            detail = _request(args.api_key, DETAIL_URL.format(request_id=request_id))
             if api.result_is_ok(detail):
                 payload['expired_at'] = ((api.extract_result_data(detail) or {}).get('expired_at'))
         if output_dir:
@@ -146,7 +109,7 @@ def cmd_outputs(rest: list[str]) -> None:
         lines.append(payload['hint'])
     payload['reply_markdown'] = '\n'.join(lines)
 
-    if reply_format == 'markdown':
+    if args.reply_format == 'markdown':
         print(payload['reply_markdown'])
     else:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
@@ -155,18 +118,14 @@ def cmd_outputs(rest: list[str]) -> None:
 
 
 def cmd_upload(rest: list[str]) -> None:
-    file_path = next(iter(_positionals(rest, value_flags={'--reply-format', '--api-key'})), None)
-    reply_format = 'json'
-    if '--reply-format' in rest:
-        reply_format = rest[rest.index('--reply-format') + 1]
-    if not file_path:
-        print('Usage: cli.py upload <local file>', file=sys.stderr)
-        raise SystemExit(2)
-
-    url = api.upload_input_file(api.require_api_key(_option(rest, '--api-key')), file_path)
+    p = cliargs.parser('upload')
+    p.add_argument('file')
+    args = p.parse_args(rest)
+    file_path = args.file
+    url = api.upload_input_file(api.require_api_key(args.api_key), file_path)
     payload = {'action': 'upload', 'ok': True, 'local_path': file_path, 'access_url': url}
     payload['reply_markdown'] = f"Uploaded: {url}"
-    if reply_format == 'markdown':
+    if args.reply_format == 'markdown':
         print(payload['reply_markdown'])
     else:
         print(json.dumps(payload, ensure_ascii=False, indent=2))

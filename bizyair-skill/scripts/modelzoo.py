@@ -16,8 +16,9 @@ from common import (
 
 import api
 import capabilities
+import cliargs
 import run_report
-from target import resolve_target
+from target import accepting
 
 
 class ParamError(ValueError):
@@ -337,57 +338,30 @@ def example_media_fields(detail_data: dict[str, Any], provided: dict[str, Any], 
 
 
 MEDIA_FLAGS = {"--image": "images", "--audio": "audios", "--video": "videos"}
-RUN_USAGE = "Usage: cli.py modelzoo-run <endpoint> --param key=value [--image path ...] [--audio path ...] [--video path ...] [--output DIR] --confirm-run"
+RANK_POOL = 50
 
 
-def _run_arg_error(error: str, message: str) -> None:
-    print(json.dumps({"error": error, "message": message}, ensure_ascii=False), file=sys.stderr)
-    sys.exit(2)
+def run_parser():
+    p = cliargs.parser("modelzoo-run", reply_format=False)
+    p.add_argument("target", type=accepting("modelzoo-run"))
+    p.add_argument("--param", action="append", default=[])
+    for flag in MEDIA_FLAGS:
+        p.add_argument(flag, action="append", default=[])
+    p.add_argument("--image-url", dest="image_urls", action="append")
+    p.add_argument("--image-mode", choices=("auto", "base64", "oss"), default="auto")
+    p.add_argument("-o", "--output")
+    p.add_argument("--confirm-run", dest="confirm", action="store_true")
+    return p
 
 
 def parse_run_args(rest: list[str]) -> dict[str, Any]:
-    endpoint = rest[0] if rest and not rest[0].startswith("--") else ""
-    if not endpoint:
-        print(RUN_USAGE)
-        sys.exit(2)
-    resolve_target(endpoint, "modelzoo-run")
-    run: dict[str, Any] = {"endpoint": endpoint, "params": {}, "media": {kind: [] for kind in MEDIA_FLAGS.values()},
-                           "output": None, "image_mode": "auto", "confirm": False, "issues": []}
-    image_urls: list[str] = []
-    i = 1
-    while i < len(rest):
-        flag = rest[i]
-        if flag == "--confirm-run":
-            run["confirm"] = True
-            i += 1
-            continue
-        if flag in {"--param", "--image-url", "--image-mode", "--output", "-o", "--api-key", *MEDIA_FLAGS}:
-            if i + 1 >= len(rest):
-                _run_arg_error("INVALID_PARAM", f"{flag} is missing a value")
-            value = rest[i + 1]
-            if flag == "--param":
-                parsed, issues = parse_param_pairs([value])
-                run["params"].update(parsed)
-                run["issues"] += issues
-            elif flag in MEDIA_FLAGS:
-                run["media"][MEDIA_FLAGS[flag]].append(value)
-            elif flag == "--image-url":
-                image_urls.append(value)
-            elif flag == "--image-mode":
-                run["image_mode"] = value
-            elif flag in ("--output", "-o"):
-                run["output"] = value
-            i += 2
-            continue
-        if flag.startswith("--"):
-            print(json.dumps({"error": "UNKNOWN_OPTION", "message": f"Unknown option: {flag}; no task was submitted.", "option": flag}, ensure_ascii=False), file=sys.stderr)
-            sys.exit(2)
-        _run_arg_error("INVALID_PARAM", f"Unexpected positional argument: {flag}; no task was submitted.")
-    if run["image_mode"] not in ("auto", "base64", "oss"):
-        _run_arg_error("INVALID_IMAGE_MODE", f"--image-mode only supports auto / base64 / oss, got: {run['image_mode']}")
-    if image_urls:
-        run["params"]["image_urls"] = image_urls
-    return run
+    args = run_parser().parse_args(rest)
+    params, issues = parse_param_pairs(args.param)
+    if args.image_urls:
+        params["image_urls"] = args.image_urls
+    media = {kind: getattr(args, flag[2:]) for flag, kind in MEDIA_FLAGS.items()}
+    return {"endpoint": args.target.id, "params": params, "media": media, "output": args.output,
+            "image_mode": args.image_mode, "confirm": args.confirm, "api_key": args.api_key, "issues": issues}
 
 
 def plan_modelzoo(api_key: str, run: dict[str, Any]) -> dict[str, Any]:
@@ -887,7 +861,6 @@ def pick_endpoint_candidates(
     modality: str,
     *,
     limit: int = 10,
-    page_size: int = 50,
 ) -> dict[str, Any]:
     keyword = (query or "").strip()
     target = (modality or "image").lower()
@@ -912,18 +885,26 @@ def pick_endpoint_candidates(
     if model_hint and keyword and keyword not in expanded:
         expanded = ([keyword] + expanded)[:3]
 
-    def fetch(term: str) -> dict[str, Any]:
-        return list_endpoints(api_key, keyword=term, page=1, page_size=page_size, sort="Auto")
+    failures: list[dict[str, Any]] = []
+
+    def fetch(term: str) -> list[dict[str, Any]]:
+        def page(number: int, size: int) -> tuple[list[dict[str, Any]], int | None]:
+            result = list_endpoints(api_key, keyword=term, page=number, page_size=size, sort="Auto")
+            if not api.result_is_ok(result):
+                failures.append(result)
+                return [], None
+            data = api.extract_result_data(result)
+            return data.get("list") or [], data.get("total")
+        return api.collect_rows(page, max(limit, RANK_POOL), 100)[0]
 
     if not expanded:
         expanded = [keyword] if keyword else []
-    results: list[dict[str, Any]] = []
+    results: list[list[dict[str, Any]]] = []
     if expanded:
         with ThreadPoolExecutor(max_workers=min(3, len(expanded))) as pool:
             results = list(pool.map(fetch, expanded))
-    ok_results = [r for r in results if api.result_is_ok(r)]
-    if not ok_results:
-        first = results[0] if results else {}
+    if not expanded or (failures and not any(results)):
+        first = failures[0] if failures else {}
         return {
             "source": "modelzoo-pick",
             "modality": "video" if target == "video" else "image",
@@ -951,9 +932,8 @@ def pick_endpoint_candidates(
                 continue
             seen.add(endpoint)
             raw_unique.append(item)
-    for result in ok_results:
-        data = (result.get("data") or {}).get("data") or result.get("data") or {}
-        merge_results(data.get("list") or [])
+    for rows in results:
+        merge_results(rows)
 
     fallback_used = False
     if cap_name and dedicated and not any(str(it.get("endpoint") or "").strip() in dedicated for it in raw_unique):
@@ -964,11 +944,8 @@ def pick_endpoint_candidates(
             if fallback_terms:
                 with ThreadPoolExecutor(max_workers=min(3, len(fallback_terms))) as pool:
                     fallback_results = list(pool.map(fetch, fallback_terms))
-                for result in fallback_results:
-                    if not api.result_is_ok(result):
-                        continue
-                    data = (result.get("data") or {}).get("data") or result.get("data") or {}
-                    merge_results(data.get("list") or [])
+                for rows in fallback_results:
+                    merge_results(rows)
                 fallback_used = True
 
     def sort_key(it: dict[str, Any]) -> tuple[int, int]:

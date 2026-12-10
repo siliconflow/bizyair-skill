@@ -3,12 +3,13 @@ import argparse, json, sys, time
 from typing import Any
 
 import api
+import cliargs
 import remote
 import search
 import common
 import run_report
 from common import WALLET_URL
-from target import resolve_target
+from target import accepting
 
 def _wallet_request(key: str, *, attempts: int = 3) -> dict:
     resp = {}
@@ -82,52 +83,11 @@ def ensure_remote_info_found(out: dict[str, Any], target: str) -> None:
     }, ensure_ascii=False), file=sys.stderr)
     sys.exit(1 if transport else 2)
 
-def _invalid_input(code: str, message: str, **extra: Any) -> None:
-    payload: dict[str, Any] = {'error': code, 'message': message}
-    payload.update(extra)
-    print(json.dumps(payload, ensure_ascii=False), file=sys.stderr)
-    sys.exit(2)
-
-def _positive_int(value: Any, flag: str, *, default: int | None=None) -> int:
-    if value is None:
-        if default is None:
-            _invalid_input('INVALID_PARAM', f'{flag} requires a positive integer')
-        return int(default)
-    try:
-        number = int(value)
-    except (TypeError, ValueError):
-        _invalid_input('INVALID_PARAM', f'{flag} must be an integer >= 1', given=value)
-    if number < 1:
-        _invalid_input('INVALID_PARAM', f'{flag} must be an integer >= 1', given=value)
-    return number
-
-def _validated_remote_query(*, modality: str | None, sort: str | None, remote_source: str, page: Any, page_size: Any) -> tuple[str | None, str, int, int]:
-    source = common.normalized_text(remote_source) or 'community'
-    if source not in {'community', 'official'}:
-        _invalid_input('INVALID_PARAM', '--remote-source only supports community or official', given=remote_source)
-    model_types = remote.normalize_remote_type(modality)
-    if modality is not None and model_types not in remote.SUPPORTED_REMOTE_TYPES:
-        _invalid_input(
-            'TYPE_NOT_SUPPORTED',
-            '--modality is not a supported BizyAir object type.',
-            given=modality,
-            supported=sorted(remote.SUPPORTED_REMOTE_TYPES),
-        )
-    resolved_sort = remote.resolve_list_sort(sort, remote_source=source, default='Recently')
-    if resolved_sort not in remote.SUPPORTED_SORTS:
-        _invalid_input(
-            'SORT_NOT_SUPPORTED',
-            'The public list supports only --sort "Most Used" / Recently / "Most Liked" / Auto.',
-            given=sort,
-            supported=sorted(remote.SUPPORTED_SORTS),
-        )
-    return (model_types, resolved_sort, _positive_int(page, '--page', default=1), _positive_int(page_size, '--page-size', default=10))
-
-
 def _env_override_note(source: str | None) -> str:
     return '; this key comes from the BIZYAIR_API_KEY environment variable, which overrides config.json: update or unset the variable' if source == 'env' else ''
 
-def cmd_check(api_key_arg: str | None):
+def cmd_check(rest: list[str]):
+    api_key_arg = cliargs.parser('check', reply_format=False).parse_args(rest).api_key
     key = api.resolve_api_key(api_key_arg)
     if not key:
         print(json.dumps({'status': 'no_key', 'message': 'No BizyAir API key configured', 'supported_inputs': {'cli': '--api-key YOUR_BIZYAIR_KEY', 'env': 'BIZYAIR_API_KEY', 'config': f'{common.config_display_path()} -> credentials.api_key'}, 'recommended': f'Save the key to {common.config_display_path()} at credentials.api_key'}, ensure_ascii=False))
@@ -155,7 +115,9 @@ def cmd_check(api_key_arg: str | None):
         sys.exit(1)
     print(json.dumps({'status': 'ok', 'key_prefix': key[:4] + '****', 'source': api.get_key_source(api_key_arg)}, ensure_ascii=False))
 
-def cmd_wallet(api_key_arg: str | None):
+def cmd_wallet(rest: list[str]):
+    args = cliargs.parser('wallet').parse_args(rest)
+    api_key_arg = args.api_key
     api_key = api.require_api_key(api_key_arg)
     resp = _wallet_request(api_key)
     if not api.result_is_ok(resp):
@@ -193,7 +155,7 @@ def cmd_wallet(api_key_arg: str | None):
         f"Available balance {total_usd or '—'} ({total_credits or '—'}; "
         f"charge {charge_credits or '—'}, gift {gift_credits or '—'})"
     )
-    print(json.dumps({
+    payload = {
         'status': 'ok',
         'source': source,
         'wallet': {
@@ -212,51 +174,62 @@ def cmd_wallet(api_key_arg: str | None):
         'summary': summary,
         **({'verdict': verdict} if verdict else {}),
         'raw': resp,
-    }, ensure_ascii=False, indent=2))
+    }
+    if args.reply_format == 'json':
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print('\n'.join(filter(None, (summary, verdict))))
 
-def cmd_browse(modality: str | None=None, *, api_key_arg: str | None=None, remote_source: str='community', page: int=1, page_size: int=10, base_models: str | None=None, sort: str | None=None):
-    model_types, resolved_sort, page, page_size = _validated_remote_query(
-        modality=modality, sort=sort, remote_source=remote_source, page=page, page_size=page_size,
-    )
-    resp = api.fetch_remote_models(remote_source=remote_source, page=page, page_size=page_size, keyword='', sort=resolved_sort, model_types=model_types, base_models=base_models)
-    payload = {'source': 'remote', 'remote_source': remote_source, 'query': {'page': page, 'page_size': page_size, 'model_types': model_types, 'base_models': base_models, 'sort': resolved_sort}, 'result': resp}
-    api.finish_remote_result(resp, payload, action='browse')
+def _modality_option(p: argparse.ArgumentParser) -> None:
+    p.add_argument('--modality', type=remote.resolve_remote_type, choices=sorted(remote.SUPPORTED_REMOTE_TYPES))
 
-def cmd_search(query: str, *, api_key_arg: str | None=None, remote_source: str='community', page: int=1, page_size: int=10, modality: str | None=None, sort: str | None=None, base_models: str | None=None, compact: bool=False, limit: int=10):
-    model_types, resolved_sort, page, page_size = _validated_remote_query(
-        modality=modality, sort=sort, remote_source=remote_source, page=page, page_size=page_size,
-    )
-    limit = _positive_int(limit, '--limit', default=10)
-    semantic_plan = search.build_semantic_plan(query, modality)
-    primary_keyword = (semantic_plan.get('search_queries') or [query])[0]
-    resp = api.fetch_remote_models(remote_source=remote_source, page=page, page_size=page_size, keyword=primary_keyword, sort=resolved_sort, model_types=model_types, base_models=base_models)
-    payload = {'source': 'remote', 'remote_source': remote_source, 'query': {'keyword': primary_keyword, 'page': page, 'page_size': page_size, 'model_types': model_types, 'base_models': base_models, 'sort': resolved_sort}, 'semantic_plan': semantic_plan, 'platform_results': [], 'candidates': [], 'result': resp}
-    if not api.result_is_ok(resp):
-        api.finish_remote_result(resp, payload, action='search')
-    items = api.extract_result_data(resp).get('list', [])
-    platform_results = search.format_remote_candidates(items, semantic_plan, common.normalized_text(modality) if modality else None)
-    payload['platform_results'] = platform_results
-    payload['candidates'] = platform_results
-    if compact:
-        print(search.compact_candidates_markdown(platform_results[:limit], keyword=primary_keyword))
+def _remote_rows(args: argparse.Namespace, *, keyword: str, sort: str, action: str) -> tuple[list[dict[str, Any]], int | None]:
+    def fetch(page: int, size: int) -> tuple[list[dict[str, Any]], int | None]:
+        resp = api.fetch_remote_models(remote_source=args.remote_source, page=page, page_size=size, keyword=keyword, sort=sort, model_types=args.modality, base_models=args.base_models)
+        return api.list_page(resp, action)
+    return api.collect_rows(fetch, args.limit, 100)
+
+def cmd_browse(rest: list[str]):
+    p = remote.list_parser('browse', default_limit=10)
+    _modality_option(p)
+    args = p.parse_args(rest)
+    sort = args.sort or 'Recently'
+    rows, total = _remote_rows(args, keyword='', sort=sort, action='browse')
+    if args.reply_format == 'markdown':
+        print(search.compact_candidates_markdown([search.summarize_remote_candidate(item) for item in rows]))
         return
-    api.finish_remote_result(resp, payload, action='search')
+    payload = {'source': 'remote', 'remote_source': args.remote_source, 'query': {'model_types': args.modality, 'base_models': args.base_models, 'sort': sort, 'limit': args.limit}, 'total': total, 'count': len(rows), 'results': rows}
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
 
-def cmd_info(app_id: str, *, api_key_arg: str | None=None, include_workflow: bool=False):
-    object_id = resolve_target(app_id, 'info')[1]
-    out = remote.build_remote_info_output(object_id, api_key_arg=api_key_arg, include_workflow=include_workflow)
-    ensure_remote_info_found(out, object_id)
-    print(json.dumps(out, ensure_ascii=False, indent=2))
+def cmd_search(rest: list[str]):
+    p = remote.list_parser('search', default_limit=10)
+    p.add_argument('query')
+    _modality_option(p)
+    args = p.parse_args(rest)
+    sort = args.sort or 'Recently'
+    semantic_plan = search.build_semantic_plan(args.query, args.modality)
+    primary_keyword = (semantic_plan.get('search_queries') or [args.query])[0]
+    rows, total = _remote_rows(args, keyword=primary_keyword, sort=sort, action='search')
+    candidates = search.format_remote_candidates(rows, semantic_plan, args.modality)
+    if args.reply_format == 'markdown':
+        print(search.compact_candidates_markdown(candidates, keyword=primary_keyword))
+        return
+    payload = {'source': 'remote', 'remote_source': args.remote_source, 'query': {'keyword': primary_keyword, 'model_types': args.modality, 'base_models': args.base_models, 'sort': sort, 'limit': args.limit}, 'semantic_plan': semantic_plan, 'total': total, 'count': len(candidates), 'candidates': candidates}
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
 
-def cmd_info_from_link(target: str, *, api_key_arg: str | None=None, include_workflow: bool=True, debug: bool=False):
-    kind, object_id = resolve_target(target, 'info')
-    out = remote.build_remote_info_output(object_id, api_key_arg=api_key_arg, include_workflow=include_workflow)
+def cmd_info(rest: list[str]):
+    p = cliargs.parser('info', reply_format=False)
+    p.add_argument('target', type=accepting('info'))
+    p.add_argument('--debug', action='store_true', help='Include the raw debug branch')
+    args = p.parse_args(rest)
+    kind, object_id = args.target
+    out = remote.build_remote_info_output(object_id, api_key_arg=args.api_key, include_workflow=True)
     ensure_remote_info_found(out, object_id)
-    out_for_print = out if debug else _strip_info_debug_payload(out)
+    out_for_print = out if args.debug else _strip_info_debug_payload(out)
     identity = ((out.get('summary') or {}).get('identity') or {}) if isinstance(out, dict) else {}
     page_url = common.object_page_url(identity.get('type'), object_id, version_id=identity.get('web_app_id') or identity.get('version_id'))
     execution_object_id = str(identity.get('version_id') or identity.get('bizy_model_version_id') or object_id) if str(identity.get('type') or '') == 'Application' else object_id
-    print(json.dumps({'source': 'remote-info-from-link', 'page_url': page_url, 'page_object_id': str(identity.get('web_app_id') or identity.get('version_id') or object_id) if str(identity.get('type') or '') == 'Application' else object_id, 'execution_object_id': execution_object_id, 'input_kind': kind, 'input_value': target, 'original_object_id': object_id, 'resolved_object_id': object_id, 'result': out_for_print}, ensure_ascii=False, indent=2))
+    print(json.dumps({'source': 'remote-info-from-link', 'page_url': page_url, 'page_object_id': str(identity.get('web_app_id') or identity.get('version_id') or object_id) if str(identity.get('type') or '') == 'Application' else object_id, 'execution_object_id': execution_object_id, 'input_kind': kind, 'original_object_id': object_id, 'resolved_object_id': object_id, 'result': out_for_print}, ensure_ascii=False, indent=2))
 
 
 def _strip_info_debug_payload(out: dict[str, Any]) -> dict[str, Any]:
@@ -276,8 +249,27 @@ def _strip_info_debug_payload(out: dict[str, Any]) -> dict[str, Any]:
         trimmed['summary'] = _scrub(summary)
     return trimmed
 
-def plan_app(target: str, args: argparse.Namespace, command: str='run') -> dict[str, Any]:
-    app_id = resolve_target(target, command)[1]
+def run_parser(command: str) -> argparse.ArgumentParser:
+    p = cliargs.parser(command, reply_format=False)
+    p.add_argument('target', type=accepting(command))
+    p.add_argument('--prompt')
+    for kind in remote.MEDIA_KINDS:
+        p.add_argument(f'--{kind}', action='append')
+    for attr, _ in remote.FLAG_FIELDS:
+        flag = '--' + attr.replace('_', '-')
+        if attr == 'random_seed':
+            p.add_argument(flag, action='store_true')
+        else:
+            p.add_argument(flag, type=int if attr in remote.INT_FLAGS else str)
+    p.add_argument('--param', action='append', help='Extra raw input_values override: key=value')
+    if command == 'run':
+        p.add_argument('-o', '--output')
+        p.add_argument('--sync', action='store_true', help='Use sync mode instead of async polling mode')
+        p.add_argument('--confirm-run', action='store_true')
+    return p
+
+def plan_app(args: argparse.Namespace) -> dict[str, Any]:
+    app_id = args.target.id
     info = remote.build_remote_info_output(app_id, api_key_arg=args.api_key)
     ensure_remote_info_found(info, app_id)
     raw = info.get('raw') or {}
@@ -297,14 +289,22 @@ def require_runnable(plan: dict[str, Any], **context: Any) -> None:
     print(json.dumps({'error': 'REMOTE_APP_RUN_NOT_SUPPORTED', 'message': plan['id'], **context, 'detail': execution_target.get('message') or 'The parameters and description were retrieved, but this object cannot be run on your behalf right now. Take the prepared parameters to the web page to run it.', 'reason': execution_target.get('reason') or 'missing_execution_webapp_id', 'support_scope': execution_target.get('support_scope'), 'summary': plan['info'].get('summary')}, ensure_ascii=False, indent=2), file=sys.stderr)
     sys.exit(1)
 
-def cmd_prefill_card(target: str, args: argparse.Namespace):
-    plan = plan_app(target, args, 'prefill')
+def cmd_prefill(rest: list[str]):
+    args = run_parser('prefill').parse_args(rest)
+    plan = plan_app(args)
     common.exit_on_issues(plan['issues'])
     print(app_card(plan, args))
 
-def cmd_run(args: argparse.Namespace):
-    plan = plan_app(args.app, args)
+def cmd_run(rest: list[str]):
+    args = run_parser('run').parse_args(rest)
+    plan = plan_app(args)
     common.exit_on_issues(plan['issues'])
+    if not args.confirm_run:
+        print(app_card(plan, args))
+        sys.exit(3)
+    submit_run(plan, args)
+
+def submit_run(plan: dict[str, Any], args: argparse.Namespace):
     require_runnable(plan)
     api_key = api.resolve_api_key(args.api_key)
     app_id = plan['id']
@@ -369,107 +369,8 @@ def cmd_run(args: argparse.Namespace):
     print(json.dumps({'error': 'REMOTE_APP_RUN_ATTEMPT_FAILED', 'message': app_id, 'detail': 'Remote app submit was attempted with currently confirmed fields. Service response attached for next payload alignment.', 'attempt': attempt, 'summary': summary}, ensure_ascii=False, indent=2), file=sys.stderr)
     sys.exit(1)
 
-def _validated_pick_args(args: argparse.Namespace) -> tuple[str, int, int, int]:
-    source = common.normalized_text(args.remote_source) or 'community'
-    if source not in {'community', 'official'}:
-        _invalid_input('INVALID_PARAM', '--remote-source only supports community or official', given=args.remote_source)
-    sort = remote.resolve_list_sort(args.sort, remote_source=source, default='Most Used')
-    if sort not in remote.SUPPORTED_SORTS:
-        _invalid_input(
-            'SORT_NOT_SUPPORTED',
-            'The public list supports only --sort "Most Used" / Recently / "Most Liked" / Auto.',
-            given=args.sort,
-            supported=sorted(remote.SUPPORTED_SORTS),
-        )
-    return (
-        sort,
-        _positive_int(args.page, '--page', default=1),
-        _positive_int(args.page_size, '--page-size', default=10),
-        _positive_int(args.limit, '--limit', default=10),
-    )
-
-def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description='BizyAir curated AI app client', allow_abbrev=False)
-    p.add_argument('--api-key')
-    p.add_argument('--check', action='store_true')
-    p.add_argument('--wallet', action='store_true')
-    p.add_argument('--browse', action='store_true')
-    p.add_argument('--search')
-    p.add_argument('--pick-image-candidates')
-    p.add_argument('--pick-video-candidates')
-    p.add_argument('--modality')
-    p.add_argument('--info')
-    p.add_argument('--info-from-link', help='Accept a BizyAir app/workflow link or raw numeric id and return remote info')
-    p.add_argument('--prefill-card', help='Accept a BizyAir app/workflow link or raw numeric id and return a remote prefilled confirmation card')
-    p.add_argument('--remote-source', choices=['community', 'official'], default='community')
-    p.add_argument('--page', type=int, default=1)
-    p.add_argument('--page-size', type=int, default=10)
-    p.add_argument('--reply-format', choices=['json', 'markdown'], default='json')
-    p.add_argument('--compact', action='store_true', help='When searching, output only a compact Markdown table (saves context)')
-    p.add_argument('--limit', type=int, default=10, help='Top-N candidates returned by picker commands. Default 10. Use a smaller value (e.g. 3) for concise recommendations or a larger value (e.g. 20) when user asks to inventory all available models.')
-    p.add_argument('--sort')
-    p.add_argument('--base-models')
-    p.add_argument('--with-workflow', action='store_true', help='When used with --info, also resolve the first version workflow JSON')
-    p.add_argument('--run', dest='app')
-    p.add_argument('--confirm-run', action='store_true')
-    p.add_argument('--prompt')
-    p.add_argument('--image', action='append')
-    p.add_argument('--audio', action='append')
-    p.add_argument('--video', action='append')
-    p.add_argument('--aspect-ratio')
-    p.add_argument('--resolution')
-    p.add_argument('--steps', type=int)
-    p.add_argument('--duration', type=int)
-    p.add_argument('--seed', type=int)
-    p.add_argument('--random-seed', action='store_true')
-    p.add_argument('--model-name')
-    p.add_argument('--width', type=int)
-    p.add_argument('--height', type=int)
-    p.add_argument('--param', action='append', help='Extra raw input_values override: key=value')
-    p.add_argument('-o', '--output')
-    p.add_argument('--sync', action='store_true', help='Use sync mode instead of async polling mode')
-    p.add_argument('--debug', action='store_true', help='Include the raw debug branch in --info-from-link / --info output')
-    return p
-
-def main():
-    args = build_parser().parse_args()
-    if args.check:
-        cmd_check(args.api_key)
-        return
-    if args.wallet:
-        cmd_wallet(args.api_key)
-        return
-    if args.browse:
-        cmd_browse(args.modality, api_key_arg=args.api_key, remote_source=args.remote_source, page=args.page, page_size=args.page_size, base_models=args.base_models, sort=args.sort)
-        return
-    if args.search:
-        cmd_search(args.search, api_key_arg=args.api_key, remote_source=args.remote_source, page=args.page, page_size=args.page_size, modality=args.modality, sort=args.sort, base_models=args.base_models, compact=bool(args.compact), limit=args.limit)
-        return
-    if args.pick_image_candidates:
-        sort, page, page_size, limit = _validated_pick_args(args)
-        search.cmd_pick_image_candidates(args.pick_image_candidates, api_key_arg=args.api_key, remote_source=args.remote_source, page=page, page_size=page_size, sort=sort, base_models=args.base_models, limit=limit, reply_format=args.reply_format)
-        return
-    if args.pick_video_candidates:
-        sort, page, page_size, limit = _validated_pick_args(args)
-        search.cmd_pick_video_candidates(args.pick_video_candidates, api_key_arg=args.api_key, remote_source=args.remote_source, page=page, page_size=page_size, sort=sort, base_models=args.base_models, limit=limit, reply_format=args.reply_format)
-        return
-    if args.info_from_link:
-        cmd_info_from_link(args.info_from_link, api_key_arg=args.api_key, include_workflow=True, debug=bool(getattr(args, 'debug', False)))
-        return
-    if args.prefill_card:
-        cmd_prefill_card(args.prefill_card, args)
-        return
-    if args.info:
-        cmd_info(args.info, api_key_arg=args.api_key, include_workflow=args.with_workflow)
-        return
-    if args.app:
-        resolve_target(args.app, 'run')
-        if not args.confirm_run:
-            cmd_prefill_card(args.app, args)
-            sys.exit(3)
-        cmd_run(args)
-        return
-    build_parser().print_help()
-
-if __name__ == "__main__":
-    main()
+def cmd_pick(rest: list[str], *, modality: str):
+    p = remote.list_parser(f'pick-{modality}', default_limit=10)
+    p.add_argument('query')
+    args = p.parse_args(rest)
+    search.pick_candidates(args.query, modality, remote_source=args.remote_source, sort=args.sort or 'Most Used', base_models=args.base_models, limit=args.limit, reply_format=args.reply_format)

@@ -18,7 +18,7 @@ import api
 import common
 import paths
 import remote
-from target import resolve_target
+from target import accepting
 
 SUPPORTED_OBJECT_TYPES = {"Workflow", "Application"}
 DEFAULT_FORMAT = "comfyui-ui"
@@ -199,8 +199,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="cli.py download-workflow",
         description="Read-only export of one public BizyAir Workflow / AI app source workflow (ComfyUI UI JSON).",
+        allow_abbrev=False,
     )
-    parser.add_argument("target", help="link or numeric ID of a BizyAir Workflow / Application")
+    parser.add_argument("target", type=accepting("download-workflow"), help="link or numeric ID of a BizyAir Workflow / Application")
     parser.add_argument("-o", "--output", help="output .json file, or output directory; defaults to bizyair-outputs/workflows/")
     parser.add_argument("--version", help="version label (e.g. v1.0) or version ID; defaults to the first available version")
     parser.add_argument("--force", action="store_true", help="overwrite files with the same name; by default -1/-2 is appended to avoid overwriting")
@@ -213,7 +214,7 @@ def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     key = api.require_api_key(args.api_key)
 
-    object_id = resolve_target(args.target, "download-workflow")[1]
+    object_id = args.target.id
     detail, detail_resp = _fetch_detail(key, object_id, required=False)
 
     id_collision = None

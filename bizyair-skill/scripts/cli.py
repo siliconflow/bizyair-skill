@@ -2,6 +2,7 @@
 """BizyAir skill CLI.
 
 Usage:
+  python3 scripts/cli.py <command> --help              # every option of one command
   python3 scripts/cli.py check
   python3 scripts/cli.py wallet
   python3 scripts/cli.py status <request_id>          # check task status once (no polling)
@@ -37,7 +38,7 @@ Works gallery:
   python3 scripts/cli.py gallery-search "<keyword>" [--sort Recently|Recommend]
   python3 scripts/cli.py gallery-search --model "qwen image 2.1" [--limit 10] [--max-scan 2] [--refresh]
   python3 scripts/cli.py gallery-detail <work ID or link>
-  python3 scripts/cli.py gallery-app-works <AI app link or ID> [--page 1] [--limit 20]
+  python3 scripts/cli.py gallery-app-works <AI app link or ID> [--limit 20]
   python3 scripts/cli.py gallery-like <work ID or link>
   python3 scripts/cli.py gallery-favorite <work ID or link>
   python3 scripts/cli.py gallery-unfavorite <work ID or link>
@@ -74,8 +75,9 @@ from pathlib import Path
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
+import cliargs
 import common
-from target import resolve_target
+from target import accepting
 
 DEFAULT_VALUE_LIMIT = 4000
 
@@ -98,13 +100,6 @@ def _dump_json(data, *, value_limit: int | None=DEFAULT_VALUE_LIMIT):
     print(json.dumps(_truncate_long_values(data, value_limit), ensure_ascii=False, indent=2))
 
 
-def _run_script_command(module_name: str, flags: list[str], rest: list[str]) -> None:
-    import importlib
-    script_name = 'app.py' if module_name == 'app' else f'{module_name}.py'
-    sys.argv = [str(SCRIPT_DIR / script_name), *flags, *rest]
-    importlib.import_module(module_name).main()
-
-
 def _run_cli_command(module_name: str | None, function_name: str, kwargs: dict, rest: list[str]) -> None:
     if module_name:
         import importlib
@@ -115,24 +110,21 @@ def _run_cli_command(module_name: str | None, function_name: str, kwargs: dict, 
     handler(rest, **kwargs)
 
 
-_SCRIPT_COMMANDS: dict[str, tuple[str, list[str]]] = {
-    'check': ('app', ['--check']),
-    'wallet': ('app', ['--wallet']),
-    'image-menu': ('dispatch', ['--image-menu']),
-    'video-menu': ('dispatch', ['--video-menu']),
-    'batch-prefill': ('dispatch', ['--batch-prefill']),
-    'batch-run': ('dispatch', ['--batch-run']),
-    'batch-status': ('dispatch', ['--batch-status']),
-    'info': ('app', ['--info-from-link']),
-    'browse': ('app', ['--browse']),
-    'search': ('app', ['--search']),
-    'prefill': ('app', ['--prefill-card']),
-    'run': ('app', ['--run']),
-    'pick-image': ('app', ['--pick-image-candidates']),
-    'pick-video': ('app', ['--pick-video-candidates']),
-}
-
 _CLI_COMMANDS: dict[str, tuple[str | None, str, dict]] = {
+    'check': ('app', 'cmd_check', {}),
+    'wallet': ('app', 'cmd_wallet', {}),
+    'image-menu': ('dispatch', 'cmd_menu', {'modality': 'image'}),
+    'video-menu': ('dispatch', 'cmd_menu', {'modality': 'video'}),
+    'batch-prefill': ('dispatch', 'cmd_batch', {'command': 'batch-prefill'}),
+    'batch-run': ('dispatch', 'cmd_batch', {'command': 'batch-run'}),
+    'batch-status': ('dispatch', 'cmd_batch_status', {}),
+    'info': ('app', 'cmd_info', {}),
+    'browse': ('app', 'cmd_browse', {}),
+    'search': ('app', 'cmd_search', {}),
+    'prefill': ('app', 'cmd_prefill', {}),
+    'run': ('app', 'cmd_run', {}),
+    'pick-image': ('app', 'cmd_pick', {'modality': 'image'}),
+    'pick-video': ('app', 'cmd_pick', {'modality': 'video'}),
     'search-workflows': (None, '_search_workflows', {}),
     'download-workflow': ('workflow_download', 'main', {}),
     'modelzoo-list': (None, '_modelzoo_list', {}),
@@ -142,8 +134,8 @@ _CLI_COMMANDS: dict[str, tuple[str | None, str, dict]] = {
     'modelzoo-status': (None, '_modelzoo_status', {}),
     'pick-modelzoo-image': (None, '_modelzoo_pick', {'modality': 'image'}),
     'pick-modelzoo-video': (None, '_modelzoo_pick', {'modality': 'video'}),
-    'gallery': ('gallery', 'cmd_gallery', {}),
-    'gallery-search': ('gallery', 'cmd_gallery', {}),
+    'gallery': ('gallery', 'cmd_gallery', {'command': 'gallery'}),
+    'gallery-search': ('gallery', 'cmd_gallery', {'command': 'gallery-search'}),
     'gallery-app-works': ('gallery', 'cmd_gallery_app_works', {}),
     'gallery-detail': ('gallery', 'cmd_gallery_detail', {}),
     'gallery-like': ('gallery', 'cmd_gallery_like', {}),
@@ -183,12 +175,6 @@ def main():
         import gallery
         gallery.reject_gallery_publish()
 
-    spec = _SCRIPT_COMMANDS.get(cmd)
-    if spec:
-        module_name, flags = spec
-        _run_script_command(module_name, flags, rest)
-        return
-
     spec = _CLI_COMMANDS.get(cmd)
     if spec:
         module_name, function_name, kwargs = spec
@@ -201,165 +187,50 @@ def main():
 
 
 def _search_workflows(rest: list[str]):
-    import search
-
-    query = ""
-
-    remote_source = "community"
-    sort = None
-    page = 1
-    page_size = 50
-    limit = 20
-    base_models = None
-    reply_format = "json"
-    api_key = None
-
-    i = 0
-    while i < len(rest):
-        flag = rest[i]
-        if flag in {
-            "--remote-source", "--sort", "--page", "--page-size",
-            "--limit", "--base-models", "--reply-format", "--api-key",
-        }:
-            if i + 1 >= len(rest):
-                print(f"Parameter {flag} is missing a value", file=sys.stderr)
-                sys.exit(2)
-            value = rest[i + 1]
-            if flag == "--remote-source":
-                remote_source = value
-            elif flag == "--sort":
-                sort = value
-            elif flag == "--page":
-                try:
-                    page = int(value)
-                except ValueError:
-                    print("--page must be an integer", file=sys.stderr)
-                    sys.exit(2)
-            elif flag == "--page-size":
-                try:
-                    page_size = int(value)
-                except ValueError:
-                    print("--page-size must be an integer", file=sys.stderr)
-                    sys.exit(2)
-            elif flag == "--limit":
-                try:
-                    limit = int(value)
-                except ValueError:
-                    print("--limit must be an integer", file=sys.stderr)
-                    sys.exit(2)
-            elif flag == "--base-models":
-                base_models = value
-            elif flag == "--reply-format":
-                reply_format = value
-            elif flag == "--api-key":
-                api_key = value
-            i += 2
-            continue
-        if not flag.startswith("--") and not query:
-            query = flag
-        i += 1
-
-    if not query:
-        print('Usage: cli.py search-workflows "<keyword>" [--remote-source community|official] '
-              '[--sort "Recently"] [--limit 20] [--page-size 50] [--base-models "Qwen-Image"] '
-              '[--reply-format json|markdown]', file=sys.stderr)
-        sys.exit(2)
-
-    if remote_source not in {"community", "official"}:
-        print("--remote-source only supports community or official", file=sys.stderr)
-        sys.exit(2)
-    if reply_format not in {"json", "markdown"}:
-        print("--reply-format only supports json or markdown", file=sys.stderr)
-        sys.exit(2)
-
     import remote
-    resolved_sort = remote.resolve_list_sort(sort, remote_source=remote_source, default='Recently')
-    if resolved_sort not in remote.SUPPORTED_SORTS:
-        print(json.dumps({
-            'error': 'SORT_NOT_SUPPORTED',
-            'message': 'The public list supports only --sort "Most Used" / Recently / "Most Liked" / Auto.',
-            'given': sort,
-            'supported': sorted(remote.SUPPORTED_SORTS),
-        }, ensure_ascii=False), file=sys.stderr)
-        sys.exit(2)
-    for flag, value in (('--page', page), ('--page-size', page_size), ('--limit', limit)):
-        if value < 1:
-            print(f'{flag} must be an integer >= 1', file=sys.stderr)
-            sys.exit(2)
-
-    search.cmd_search_workflows(
-        query,
-        api_key_arg=api_key,
-        remote_source=remote_source,
-        page=page,
-        page_size=page_size,
-        sort=resolved_sort,
-        base_models=base_models,
-        limit=limit,
-        reply_format=reply_format,
-    )
-
-
-def _get_key(rest: list[str]) -> str:
-    import api
-    key_arg = None
-    if "--api-key" in rest:
-        idx = rest.index("--api-key")
-        if idx + 1 < len(rest):
-            key_arg = rest[idx + 1]
-    return api.require_api_key(key_arg)
+    import search
+    p = remote.list_parser('search-workflows', default_limit=20)
+    p.add_argument('query')
+    args = p.parse_args(rest)
+    search.cmd_search_workflows(args)
 
 
 def _modelzoo_list(rest: list[str]):
     import modelzoo
     import api as _api
 
-    key = _get_key(rest)
-    keyword = ""
-    if rest and not rest[0].startswith("--"):
-        keyword = rest[0]
-    elif "--keyword" in rest:
-        idx = rest.index("--keyword")
-        if idx + 1 < len(rest):
-            keyword = rest[idx + 1]
-
-    limit = None
-    if "--limit" in rest:
-        idx = rest.index("--limit")
-        value = rest[idx + 1] if idx + 1 < len(rest) else None
-        try:
-            limit = int(str(value).strip())
-        except (TypeError, ValueError):
-            print("--limit must be an integer >= 1", file=sys.stderr)
-            sys.exit(2)
-        if limit < 1:
-            print("--limit must be an integer >= 1", file=sys.stderr)
-            sys.exit(2)
-
-    result = _api.require_ok(modelzoo.list_endpoints(key, keyword=keyword), 'modelzoo-list')
-    data = (result.get("data") or {}).get("data") or result.get("data") or {}
-    items = data.get("list") or []
-    if limit is not None:
-        items = items[:limit]
-    print(f"{data.get('total', len(items))} endpoints in total:")
+    p = cliargs.parser('modelzoo-list')
+    cliargs.flag_or_positional(p, '--keyword')
+    p.add_argument('--limit', type=cliargs.positive_int, default=20)
+    args = p.parse_args(rest)
+    key = _api.require_api_key(args.api_key)
+    items, total = _api.collect_rows(
+        lambda page, size: _api.list_page(modelzoo.list_endpoints(key, keyword=args.keyword, page=page, page_size=size), 'modelzoo-list'),
+        args.limit, 100)
+    if args.reply_format == 'json':
+        _dump_json({'keyword': args.keyword, 'total': total, 'count': len(items), 'results': items})
+        return
+    print(f"{total if total is not None else len(items)} endpoints in total:")
     for item in items:
         print(f"  {item.get('endpoint'):50} | {item.get('display_name')} | {item.get('category')}")
+
+
+def _endpoint_parser(command: str, *, reply_format: bool=False):
+    p = cliargs.parser(command, reply_format=reply_format)
+    p.add_argument('target', type=accepting(command))
+    p.add_argument('--full', action='store_true')
+    return p
 
 
 def _modelzoo_detail(rest: list[str]):
     import modelzoo
     import api as _api
 
-    endpoint = rest[0] if rest and not rest[0].startswith("--") else ""
-    if not endpoint:
-        print("Usage: cli.py modelzoo-detail <endpoint> [--full]")
-        sys.exit(2)
-    resolve_target(endpoint, "modelzoo-detail")
-
-    key = _get_key(rest)
-    result = _api.require_ok(modelzoo.get_detail(key, endpoint), 'modelzoo-detail')
+    args = _endpoint_parser('modelzoo-detail').parse_args(rest)
+    key = _api.require_api_key(args.api_key)
+    result = _api.require_ok(modelzoo.get_detail(key, args.target.id), 'modelzoo-detail')
     data = (result.get("data") or {}).get("data") or result.get("data") or {}
-    _dump_json(data, value_limit=None if "--full" in rest else DEFAULT_VALUE_LIMIT)
+    _dump_json(data, value_limit=None if args.full else DEFAULT_VALUE_LIMIT)
 
 
 def _modelzoo_price(rest: list[str]):
@@ -367,19 +238,18 @@ def _modelzoo_price(rest: list[str]):
     import api as _api
     import run_report
 
-    endpoint = rest[0] if rest and not rest[0].startswith("--") else ""
-    if not endpoint:
-        print("Usage: cli.py modelzoo-price <endpoint> [--full]")
-        sys.exit(2)
-    resolve_target(endpoint, "modelzoo-price")
-
-    key = _get_key(rest)
+    args = _endpoint_parser('modelzoo-price', reply_format=True).parse_args(rest)
+    endpoint = args.target.id
+    key = _api.require_api_key(args.api_key)
     data = _api.extract_result_data(_api.require_ok(modelzoo.get_price(key, endpoint), 'modelzoo-price'))
     detail = _api.extract_result_data(modelzoo.get_detail(key, endpoint))
     facts = run_report.price_facts(price_data=data, min_credits=detail.get("min_credits"))
+    if args.reply_format == 'json':
+        _dump_json({'endpoint': endpoint, 'price': facts, 'price_table': data}, value_limit=None if args.full else DEFAULT_VALUE_LIMIT)
+        return
     print(run_report.price_line(facts))
-    if "--full" in rest or facts["basis"] == "unknown":
-        _dump_json(data, value_limit=None if "--full" in rest else DEFAULT_VALUE_LIMIT)
+    if args.full or facts["basis"] == "unknown":
+        _dump_json(data, value_limit=None if args.full else DEFAULT_VALUE_LIMIT)
 
 
 def _modelzoo_run(rest: list[str]):
@@ -388,7 +258,7 @@ def _modelzoo_run(rest: list[str]):
     import run_report
 
     run = modelzoo.parse_run_args(rest)
-    key = _get_key(rest)
+    key = _api.require_api_key(run["api_key"])
     plan = modelzoo.plan_modelzoo(key, run)
     common.exit_on_issues(plan["issues"])
     endpoint, detail_data, output = run["endpoint"], plan["detail"], run["output"]
@@ -470,58 +340,35 @@ def _modelzoo_status(rest: list[str]):
     import modelzoo
     import api as _api
 
-    request_id = rest[0] if rest and not rest[0].startswith("-") else ""
-    if not request_id:
-        print("Usage: cli.py modelzoo-status <request_id> [-o DIR] [--full]")
-        sys.exit(2)
-    request_id = resolve_target(request_id, "modelzoo-status")[1]
-
-    key = _get_key(rest)
+    p = _endpoint_parser('modelzoo-status')
+    p.add_argument('-o', '--output')
+    args = p.parse_args(rest)
+    request_id = args.target.id
+    key = _api.require_api_key(args.api_key)
     result = _api.require_ok(modelzoo.query_task(key, request_id), 'modelzoo-status')
     data = (result.get("data") or {}).get("data") or result.get("data") or {}
-    output = next((rest[i + 1] for i, flag in enumerate(rest[:-1]) if flag in ("-o", "--output")), None)
-    if output and data.get("status") == "Success":
-        manifest = modelzoo.save_task_outputs(data.get("outputs"), output, request_id=request_id)
+    if args.output and data.get("status") == "Success":
+        manifest = modelzoo.save_task_outputs(data.get("outputs"), args.output, request_id=request_id)
         data = {**data, **{k: manifest[k] for k in ("saved_files", "manifest_path", "download_errors")}}
-    _dump_json(data, value_limit=None if "--full" in rest else DEFAULT_VALUE_LIMIT)
+    _dump_json(data, value_limit=None if args.full else DEFAULT_VALUE_LIMIT)
     if data.get("download_errors"):
         sys.exit(1)
 
 
 def _modelzoo_pick(rest: list[str], *, modality: str):
     import modelzoo
+    import api as _api
 
-    query = ""
-    if rest and not rest[0].startswith("--"):
-        query = rest[0]
-
-    reply_format = "json"
-    limit = 10
-    i = 0
-    while i < len(rest):
-        if rest[i] == "--reply-format" and i + 1 < len(rest):
-            reply_format = rest[i + 1]
-            i += 2
-        elif rest[i] == "--limit" and i + 1 < len(rest):
-            try:
-                limit = max(1, min(30, int(rest[i + 1])))
-            except ValueError:
-                pass
-            i += 2
-        else:
-            i += 1
-
-    if not query:
-        print("Usage: cli.py pick-modelzoo-image|pick-modelzoo-video \"<keyword>\" [--limit N] [--reply-format json|markdown]")
-        sys.exit(2)
-
-    key = _get_key(rest)
-    payload = modelzoo.pick_endpoint_candidates(key, query, modality, limit=limit)
+    p = cliargs.parser(f'pick-modelzoo-{modality}')
+    p.add_argument('query')
+    p.add_argument('--limit', type=cliargs.positive_int, default=10)
+    args = p.parse_args(rest)
+    payload = modelzoo.pick_endpoint_candidates(_api.require_api_key(args.api_key), args.query, modality, limit=args.limit)
     if payload.get("error"):
         print(json.dumps(payload, ensure_ascii=False), file=sys.stderr)
         sys.exit(1)
 
-    if reply_format == "markdown":
+    if args.reply_format == "markdown":
         print(payload.get("reply_markdown") or "")
     else:
         print(json.dumps(payload, ensure_ascii=False, indent=2))

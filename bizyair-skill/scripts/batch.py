@@ -19,8 +19,9 @@ import app
 import common
 import dispatch_common
 import modelzoo
+import remote
 import run_report
-from target import resolve_target
+from target import parse_target
 from dispatch_common import (
     CONFIGURED_MAX_BATCH_CONCURRENCY_FALLBACK,
     CONFIGURED_MAX_BATCH_TASKS_FALLBACK, ROUTE_TABLE,
@@ -99,8 +100,9 @@ def task_label(task: dict, index: int) -> str:
     label = str(task.get('label') or task.get('title') or '').strip()
     return label if label else f'Task {index}'
 
-FIELD_PARAMS = ('aspect_ratio', 'resolution', 'duration', 'seed', 'width', 'height', 'steps', 'model_name')
-TASK_FIELDS = frozenset({'label', 'model', 'scene', 'prompt', 'image', 'audio', 'video', 'image_urls', 'random_seed', 'param', 'output', 'sync', *FIELD_PARAMS})
+FIELD_PARAMS = tuple(attr for attr, _ in remote.FLAG_FIELDS if attr != 'random_seed')
+CHILD_FIELDS = {action.dest for parser in (app.run_parser('run'), modelzoo.run_parser()) for action in parser._actions}
+TASK_FIELDS = frozenset({'label', 'model', 'scene'} | CHILD_FIELDS - {'help', 'api_key', 'target', 'confirm_run', 'confirm', 'image_mode'})
 
 def parse_batch_payload(raw: str) -> tuple[list[dict], int | None]:
     parsed = json.loads(raw)
@@ -144,13 +146,19 @@ def task_target(base_args: argparse.Namespace, task: dict) -> str:
     scene = task.get('scene') or base_args.scene
     return SCENE_NUMBER_MAP.get(scene, scene) if scene else task.get('model') or base_args.model or 'bpro-t2i'
 
+def is_endpoint(target: str) -> bool:
+    try:
+        return parse_target(target).kind == 'endpoint'
+    except argparse.ArgumentTypeError:
+        return False
+
 def task_command(target: str, task: dict, *, task_index: int, phase: str) -> list[str]:
     prompt = task.get('prompt')
     values = {name: task[name] for name in FIELD_PARAMS if task.get(name) not in (None, '')}
     params = listify_task_value(task.get('param'))
     image_urls = listify_task_value(task.get('image_urls'))
     media = [arg for kind in ('image', 'audio', 'video') for path in listify_task_value(task.get(kind)) for arg in (f'--{kind}', path)]
-    if target in ROUTE_TABLE or resolve_target(target, phase.replace('_', '-'))[0] == 'endpoint':
+    if target in ROUTE_TABLE or is_endpoint(target):
         pairs = ([f'prompt={prompt}'] if prompt else []) + [f'{name}={value}' for name, value in values.items()] + (['seed=-1'] if task.get('random_seed') and 'seed' not in values else []) + params
         endpoint = ROUTE_TABLE[target]['endpoint'] if target in ROUTE_TABLE else target
         return ['modelzoo-run', endpoint, *(arg for pair in pairs for arg in ('--param', pair)), *media, *(arg for url in image_urls for arg in ('--image-url', url))]
@@ -172,9 +180,9 @@ def plan_task(base_args: argparse.Namespace, task: dict, index: int, phase: str)
         plan = modelzoo.plan_modelzoo(key, modelzoo.parse_run_args(command[1:]))
         common.exit_on_issues(plan['issues'], **context)
         return entry, lambda: '\n'.join(modelzoo.card_lines(key, plan))
-    args = app.build_parser().parse_args(['--run', *command[1:]])
+    args = app.run_parser('run').parse_args(command[1:])
     args.api_key = base_args.api_key
-    plan = app.plan_app(args.app, args)
+    plan = app.plan_app(args)
     common.exit_on_issues(plan['issues'], **context)
     if phase == 'batch_run':
         app.require_runnable(plan, **context)

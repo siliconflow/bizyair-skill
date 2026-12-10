@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import argparse
 import concurrent.futures
 import json
 import os
@@ -11,9 +12,10 @@ from pathlib import Path
 from typing import Any
 
 import api
+import cliargs
 import common
 import paths
-from target import resolve_target
+from target import accepting
 
 META_BASE = 'https://meta.bizyair.ai'
 CREATIONS_URL = META_BASE + '/v1/creations'
@@ -34,6 +36,10 @@ SORT_ALIASES = {
 }
 DEFAULT_SORT = 'Recently'
 SUPPORTED_SORTS = {'Recently', 'Recommend'}
+OUTPUT_TYPES = ('WEBAPP', 'API', 'PLAYGROUND')
+MODEL_SCAN_PAGE_SIZE = 50
+MAX_SCAN_PAGES = 20
+MAX_SCANNED_OUTPUTS = 500
 
 IMAGE_EXTS = {'.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'}
 VIDEO_EXTS = {'.mp4', '.webm', '.mov', '.m4v'}
@@ -50,20 +56,6 @@ def resolve_sort(value: str | None) -> str:
     if not raw:
         return DEFAULT_SORT
     return SORT_ALIASES.get(raw.lower(), raw)
-
-
-def normalize_page(value: Any, default: int=1) -> int:
-    try:
-        return max(1, int(value))
-    except Exception:
-        return default
-
-
-def normalize_page_size(value: Any, default: int=20, maximum: int=50) -> int:
-    try:
-        return max(1, min(maximum, int(value)))
-    except Exception:
-        return default
 
 
 def pick_object(item: dict[str, Any]) -> dict[str, Any]:
@@ -239,8 +231,6 @@ def match_resource(resources: dict[str, Any] | None, query: str) -> str | None:
 def list_works(api_key: str, *, keyword: str | None=None, sort: str | None=None, page: int=1, page_size: int=20, mine: bool=False, favorites: bool=False) -> dict[str, Any]:
     keyword = str(keyword or '').strip()
     resolved_sort = resolve_sort(sort)
-    page = normalize_page(page)
-    page_size = normalize_page_size(page_size)
 
     if mine or favorites:
         url = MY_FORK_URL if favorites else MY_URL
@@ -258,13 +248,12 @@ def list_works(api_key: str, *, keyword: str | None=None, sort: str | None=None,
 APP_WORKS_URL = CREATIONS_URL + '/bizy_model_version/{version_id}'
 
 
-def resolve_app_version(api_key: str, target: str | int) -> dict[str, Any]:
-    target_id = resolve_target(str(target or ''), 'gallery-app-works')[1]
+def resolve_app_version(api_key: str, target_id: str) -> dict[str, Any]:
     webapp = api.fetch_remote_webapp_detail(api_key, target_id)
     data = api.extract_result_data(webapp) or {}
     if api.result_is_ok(webapp) and data.get('id'):
         return {
-            'ok': True, 'input': str(target), 'input_id': str(target_id),
+            'ok': True, 'input': target_id, 'input_id': str(target_id),
             'bizy_model_version_id': str(data['id']), 'name': data.get('name'),
             'ref_bizy_model_id': data.get('ref_bizy_model_id'), 'resolved_from': 'webapp-detail',
         }
@@ -277,7 +266,7 @@ def resolve_app_version(api_key: str, target: str | int) -> dict[str, Any]:
         webapp2 = api.fetch_remote_webapp_detail(api_key, version_id)
         data2 = api.extract_result_data(webapp2) or {}
         return {
-            'ok': True, 'input': str(target), 'input_id': str(target_id),
+            'ok': True, 'input': target_id, 'input_id': str(target_id),
             'bizy_model_version_id': str(version_id),
             'name': data2.get('name') or (model or {}).get('name'),
             'bizy_model_id': str((model or {}).get('id') or target_id),
@@ -285,7 +274,7 @@ def resolve_app_version(api_key: str, target: str | int) -> dict[str, Any]:
             'resolved_from': 'model-list',
         }
     return {
-        'ok': True, 'input': str(target), 'input_id': str(target_id),
+        'ok': True, 'input': target_id, 'input_id': str(target_id),
         'bizy_model_version_id': str(target_id), 'name': None,
         'resolved_from': 'as-version-id',
     }
@@ -293,7 +282,7 @@ def resolve_app_version(api_key: str, target: str | int) -> dict[str, Any]:
 
 def list_works_by_app(api_key: str, version_id: str | int, *, page: int=1, page_size: int=20,
                       sort: str | None=None) -> dict[str, Any]:
-    params = {'current': normalize_page(page), 'page_size': normalize_page_size(page_size, 20, 100), 'sort': resolve_sort(sort)}
+    params = {'current': page, 'page_size': page_size, 'sort': resolve_sort(sort)}
     return request('GET', APP_WORKS_URL.format(version_id=version_id), api_key, params=params)
 
 
@@ -379,14 +368,14 @@ def work_detail(api_key: str, work_id: str | int) -> dict[str, Any]:
 
 
 def search_works_by_model(api_key: str, *, model_query: str, keyword: str | None=None, sort: str | None=None,
-                          page: int=1, page_size: int=20, limit: int=10, max_scan: int=2,
+                          page_size: int=20, limit: int=10, max_scan: int=2,
                           workers: int=4, refresh: bool=False) -> dict[str, Any]:
     model_query = str(model_query or '').strip()
     scan_pages = 0
     scanned = 0
     matches: list[dict[str, Any]] = []
     first_error: dict[str, Any] | None = None
-    current = normalize_page(page)
+    current = 1
     total: Any = None
     cache = {} if refresh else load_resource_cache()
     cache_hits = 0
@@ -646,9 +635,8 @@ def build_list_markdown(payload: dict[str, Any]) -> str:
         return '\n'.join(lines)
 
     if not results:
-        page = (payload.get('query') or {}).get('page') or 1
-        if scope == 'app-works' and (page > 1 or (total or 0) > 0):
-            lines.append(f'Page {page} is beyond the last page: the app has {total} public works in total.')
+        if scope == 'app-works' and total:
+            lines.append(f'The endpoint reported {total} public works for this app but returned none.')
         elif scope == 'app-works':
             lines.append('The endpoint returned 0 works: this means the current version ID has no public works associated, which does not mean exporting the workflow failed, and says nothing about app quality.')
         else:
@@ -704,114 +692,43 @@ def build_detail_markdown(payload: dict[str, Any]) -> str:
     return '\n'.join(lines) + '\n'
 
 
-def check_sort(value: str | None) -> None:
-    if resolve_sort(value) in SUPPORTED_SORTS:
-        return
-    print(
-        json.dumps(
-            {
-                'error': 'SORT_NOT_SUPPORTED',
-                'message': 'The work gallery currently supports only --sort Recently or --sort Recommend.',
-                'given': value,
-                'supported': sorted(SUPPORTED_SORTS),
-            },
-            ensure_ascii=False,
-            indent=2,
-        ),
-        file=sys.stderr,
-    )
-    raise SystemExit(2)
+def _output_types(text: str) -> list[str]:
+    types = [item.upper() for item in cliargs.comma_list(text)]
+    unknown = [item for item in types if item not in OUTPUT_TYPES]
+    if unknown:
+        raise argparse.ArgumentTypeError(f'unknown type {", ".join(unknown)} (supported: {" / ".join(OUTPUT_TYPES)})')
+    return types
 
 
-def _take_value(rest: list[str], index: int, flag: str) -> str:
-    if index + 1 >= len(rest):
-        print(f'Parameter {flag} is missing a value', file=sys.stderr)
-        raise SystemExit(2)
-    return rest[index + 1]
+def _sort_option(p) -> None:
+    p.add_argument('--sort', type=resolve_sort, choices=sorted(SUPPORTED_SORTS))
 
 
-def _strict_limit(value: str, flag: str) -> int:
-    try:
-        number = int(str(value).strip())
-    except (TypeError, ValueError):
-        print(f'{flag} must be an integer >= 1', file=sys.stderr)
-        raise SystemExit(2)
-    if number < 1:
-        print(f'{flag} must be an integer >= 1', file=sys.stderr)
-        raise SystemExit(2)
-    return min(100, number)
+def _list_page(result: dict[str, Any], action: str) -> tuple[list[Any], int | None]:
+    page = extract_page(api.require_ok(result, action))
+    return page['list'], page['total']
 
 
-def _parse_common_args(rest: list[str]) -> dict[str, Any]:
-    options: dict[str, Any] = {
-        'keyword': '', 'model': '', 'sort': None, 'page': 1, 'page_size': 20,
-        'max_scan': 2, 'refresh': False, 'page_size_set': False,
-        'reply_format': 'markdown', 'api_key': None, 'limit': 20,
-    }
-    positionals: list[str] = []
-    index = 0
-    while index < len(rest):
-        flag = rest[index]
-        if flag in {'--keyword', '--model', '--generated-by', '--max-scan', '--sort', '--page', '--page-size', '--reply-format', '--api-key', '--limit'}:
-            value = _take_value(rest, index, flag)
-            if flag == '--keyword':
-                options['keyword'] = value
-            elif flag in {'--model', '--generated-by'}:
-                options['model'] = value
-            elif flag == '--max-scan':
-                options['max_scan'] = max(1, min(20, normalize_page_size(value, 4, 20)))
-            elif flag == '--sort':
-                options['sort'] = value
-            elif flag == '--page':
-                options['page'] = normalize_page(value)
-            elif flag == '--page-size':
-                options['page_size'] = normalize_page_size(value)
-                options['page_size_set'] = True
-            elif flag == '--limit':
-                options['limit'] = _strict_limit(value, flag)
-            elif flag == '--reply-format':
-                options['reply_format'] = value
-            elif flag == '--api-key':
-                options['api_key'] = value
-            index += 2
-            continue
-        if flag == '--refresh':
-            options['refresh'] = True
-        elif not flag.startswith('--'):
-            positionals.append(flag)
-        index += 1
-    if positionals and not options['keyword']:
-        options['keyword'] = positionals[0]
-    if options['reply_format'] not in {'json', 'markdown'}:
-        print('--reply-format only supports json or markdown', file=sys.stderr)
-        raise SystemExit(2)
-    if not options['page_size_set']:
-        options['page_size'] = normalize_page_size(max(20, options['limit']))
-    return options
-
-
-def _model_search_payload(api_key: str, options: dict[str, Any]) -> dict[str, Any]:
+def _model_search_payload(api_key: str, args: Any) -> dict[str, Any]:
     found = search_works_by_model(
         api_key,
-        model_query=options['model'],
-        keyword=options['keyword'] or None,
-        sort=options['sort'],
-        page=options['page'],
-        page_size=min(50, options['page_size']),
-        limit=options['limit'],
-        max_scan=options['max_scan'],
-        refresh=options['refresh'],
+        model_query=args.model,
+        keyword=args.keyword or None,
+        sort=args.sort,
+        page_size=MODEL_SCAN_PAGE_SIZE,
+        limit=args.limit,
+        max_scan=args.max_scan,
+        refresh=args.refresh,
     )
     payload: dict[str, Any] = {
         'scope': 'model-search',
         'query': {
-            'model': options['model'],
-            'keyword': options['keyword'] or None,
-            'sort': resolve_sort(options['sort']),
-            'page': options['page'],
-            'page_size': min(50, options['page_size']),
-            'max_scan': options['max_scan'],
-            'refresh': options['refresh'],
+            'model': args.model,
+            'keyword': args.keyword or None,
+            'sort': resolve_sort(args.sort),
+            'page_size': MODEL_SCAN_PAGE_SIZE,
+            'max_scan': args.max_scan,
+            'refresh': args.refresh,
         },
         'scanned': found['scanned'],
         'scan_pages': found['scan_pages'],
@@ -830,89 +747,60 @@ def _model_search_payload(api_key: str, options: dict[str, Any]) -> dict[str, An
 
 
 def cmd_gallery_app_works(rest: list[str]) -> None:
-    options: dict[str, Any] = {
-        'target': None, 'page': 1, 'limit': 20, 'sort': None,
-        'reply_format': 'markdown', 'api_key': None,
-    }
-    positionals: list[str] = []
-    index = 0
-    while index < len(rest):
-        flag = rest[index]
-        if flag in {'--page', '--limit', '--sort', '--reply-format', '--api-key'}:
-            value = _take_value(rest, index, flag)
-            if flag == '--page':
-                options['page'] = normalize_page(value)
-            elif flag == '--limit':
-                options['limit'] = _strict_limit(value, flag)
-            elif flag == '--sort':
-                options['sort'] = value
-            elif flag == '--reply-format':
-                options['reply_format'] = value
-            elif flag == '--api-key':
-                options['api_key'] = value
-            index += 2
-            continue
-        if not flag.startswith('--'):
-            positionals.append(flag)
-        else:
-            print(f'Unknown parameter: {flag}', file=sys.stderr)
-            raise SystemExit(2)
-        index += 1
-    if options['reply_format'] not in {'json', 'markdown'}:
-        print('--reply-format only supports json or markdown', file=sys.stderr)
-        raise SystemExit(2)
-    if not positionals:
-        print('Missing app link or ID: gallery-app-works <community/app/ID | app ID | version ID>', file=sys.stderr)
-        raise SystemExit(2)
-    options['target'] = positionals[0]
-    check_sort(options['sort'])
-    key = api.require_api_key(options['api_key'])
-    resolved = resolve_app_version(key, options['target'])
-    if not resolved.get('ok'):
-        print(json.dumps(resolved, ensure_ascii=False, indent=2), file=sys.stderr)
-        raise SystemExit(2)
+    p = cliargs.parser('gallery-app-works')
+    p.add_argument('target', type=accepting('gallery-app-works'))
+    _sort_option(p)
+    p.add_argument('--limit', type=cliargs.positive_int, default=20)
+    args = p.parse_args(rest)
+    key = api.require_api_key(args.api_key)
+    resolved = resolve_app_version(key, args.target.id)
     version_id = resolved['bizy_model_version_id']
-    resolved_sort = options['sort'] or 'Recommend'
-    result = list_works_by_app(key, version_id, page=options['page'], page_size=max(20, options['limit']),
-                               sort=resolved_sort)
-    page_data = app_works_page(result)
-    results = [summarize_work(item) for item in page_data['list']][: options['limit']]
+    resolved_sort = args.sort or 'Recommend'
+
+    def fetch(page: int, size: int) -> tuple[list[Any], int | None]:
+        page_data = app_works_page(api.require_ok(list_works_by_app(key, version_id, page=page, page_size=size, sort=resolved_sort), 'gallery-app-works'))
+        return page_data['list'], page_data['total']
+
+    rows, total = api.collect_rows(fetch, args.limit, 100)
+    results = [summarize_work(item) for item in rows]
     payload: dict[str, Any] = {
         'scope': 'app-works',
         'app': {
-            'input': options['target'],
+            'input': resolved.get('input'),
             'bizy_model_version_id': version_id,
             'bizy_model_id': resolved.get('bizy_model_id'),
             'name': resolved.get('name'),
             'ref_bizy_model_id': resolved.get('ref_bizy_model_id'),
             'resolved_from': resolved.get('resolved_from'),
         },
-        'query': {'page': options['page'], 'limit': options['limit'], 'sort': resolve_sort(resolved_sort)},
-        'total': page_data['total'],
+        'query': {'limit': args.limit, 'sort': resolve_sort(resolved_sort)},
+        'total': total,
         'count': len(results),
         'results': results,
     }
-    if not api.result_is_ok(result):
-        payload['error'] = 'REMOTE_REQUEST_FAILED'
-        payload['message'] = api.request_error_message(result)
-        payload['http_status'] = result.get('status')
-    if not results and not payload.get('error'):
+    if not results and not total:
         payload['note'] = 'The endpoint returned 0 works: this means the current version ID has no public works associated; it does not mean exporting the workflow failed, and says nothing about app quality.'
     payload['reply_markdown'] = build_list_markdown(payload)
-    print(json.dumps(payload, ensure_ascii=False, indent=2) if options['reply_format'] == 'json' else payload['reply_markdown'])
-    if payload.get('error'):
-        raise SystemExit(1)
+    print(json.dumps(payload, ensure_ascii=False, indent=2) if args.reply_format == 'json' else payload['reply_markdown'])
 
 
-def cmd_gallery(rest: list[str]) -> None:
-    options = _parse_common_args(rest)
-    check_sort(options['sort'])
-    key = api.require_api_key(options['api_key'])
-    keyword = options['keyword']
+def cmd_gallery(rest: list[str], *, command: str='gallery') -> None:
+    p = cliargs.parser(command)
+    cliargs.flag_or_positional(p, '--keyword')
+    p.add_argument('--model', '--generated-by', dest='model', default='')
+    p.add_argument('--max-scan', type=cliargs.positive_int, default=2)
+    p.add_argument('--refresh', action='store_true')
+    _sort_option(p)
+    p.add_argument('--limit', type=cliargs.positive_int, default=20)
+    args = p.parse_args(rest)
+    if args.max_scan > MAX_SCAN_PAGES:
+        p.error(f'--max-scan is at most {MAX_SCAN_PAGES} pages')
+    key = api.require_api_key(args.api_key)
+    keyword = args.keyword
 
-    if options['model']:
-        payload = _model_search_payload(key, options)
-        if options['reply_format'] == 'json':
+    if args.model:
+        payload = _model_search_payload(key, args)
+        if args.reply_format == 'json':
             print(json.dumps(payload, ensure_ascii=False, indent=2))
         else:
             print(payload['reply_markdown'])
@@ -920,39 +808,23 @@ def cmd_gallery(rest: list[str]) -> None:
             raise SystemExit(1)
         return
 
-    scope = 'search' if keyword else 'community'
-
-    result = list_works(
-        key,
-        keyword=keyword or None,
-        sort=options['sort'],
-        page=options['page'],
-        page_size=options['page_size'],
-    )
-    page = extract_page(result) if api.result_is_ok(result) else {'list': [], 'total': None}
-    results = summarize_works(page['list'])[: options['limit']]
+    rows, total = api.collect_rows(
+        lambda page, size: _list_page(list_works(key, keyword=keyword or None, sort=args.sort, page=page, page_size=size), command),
+        args.limit, 50)
+    results = summarize_works(rows)
     payload: dict[str, Any] = {
-        'scope': scope,
+        'scope': 'search' if keyword else 'community',
         'query': {
             'keyword': keyword or None,
-            'sort': resolve_sort(options['sort']),
-            'page': options['page'],
-            'page_size': options['page_size'],
+            'sort': resolve_sort(args.sort),
+            'limit': args.limit,
         },
         'count': len(results),
-        'total': page.get('total'),
+        'total': total,
         'results': results,
     }
-    if not api.result_is_ok(result):
-        payload['error'] = 'REMOTE_REQUEST_FAILED'
-        payload['message'] = api.request_error_message(result)
-        payload['http_status'] = result.get('status')
-        payload['reply_markdown'] = build_list_markdown(payload)
-        print(json.dumps(payload, ensure_ascii=False, indent=2), file=sys.stderr)
-        raise SystemExit(1)
-
     payload['reply_markdown'] = build_list_markdown(payload)
-    if options['reply_format'] == 'json':
+    if args.reply_format == 'json':
         print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
         print(payload['reply_markdown'])
@@ -1006,125 +878,60 @@ def build_my_generated_markdown(payload: dict[str, Any]) -> str:
 def cmd_my_generated(rest: list[str]) -> None:
     if any(flag in rest for flag in ('--publish', '--output-id', '--confirm-publish')):
         reject_gallery_publish()
-    options: dict[str, Any] = {
-        'status': 'all', 'types': ['WEBAPP', 'API'], 'page': 1, 'page_size': 20,
-        'limit': 20, 'reply_format': 'markdown', 'api_key': None,
-    }
-    index = 0
-    while index < len(rest):
-        flag = rest[index]
-        if flag in {'--status', '--type', '--page', '--page-size', '--limit', '--reply-format', '--api-key'}:
-            value = _take_value(rest, index, flag)
-            if flag == '--status':
-                options['status'] = value
-            elif flag == '--type':
-                options['types'] = [piece.strip().upper() for piece in value.split(',') if piece.strip()]
-            elif flag == '--page':
-                options['page'] = normalize_page(value)
-            elif flag == '--page-size':
-                options['page_size'] = normalize_page_size(value)
-            elif flag == '--limit':
-                options['limit'] = _strict_limit(value, flag)
-            elif flag == '--reply-format':
-                options['reply_format'] = value
-            elif flag == '--api-key':
-                options['api_key'] = value
-            index += 2
-            continue
-        index += 1
-    if options['status'] not in {'all', 'published', 'unpublished'}:
-        print('--status only supports all / published / unpublished', file=sys.stderr)
-        raise SystemExit(2)
-    unknown_types = [t for t in options['types'] if t not in {'WEBAPP', 'API', 'PLAYGROUND'}]
-    if unknown_types:
-        print(f'Unknown --type: {", ".join(unknown_types)} (supported: WEBAPP / API / PLAYGROUND)', file=sys.stderr)
-        raise SystemExit(2)
-    if options['reply_format'] not in {'json', 'markdown'}:
-        print('--reply-format only supports json or markdown', file=sys.stderr)
-        raise SystemExit(2)
+    p = cliargs.parser('my-profile generated')
+    p.add_argument('--status', choices=('all', 'published', 'unpublished'), default='all')
+    p.add_argument('--type', dest='types', type=_output_types, action='extend')
+    p.add_argument('--limit', type=cliargs.positive_int, default=20)
+    args = p.parse_args(rest)
+    types = args.types or ['WEBAPP', 'API']
 
-    key = api.require_api_key(options['api_key'])
+    key = api.require_api_key(args.api_key)
     user_id = current_user_id(key)
     if not user_id:
         print('Cannot get user_id: first use `cli.py my-profile` to confirm the API Key is valid', file=sys.stderr)
         raise SystemExit(1)
 
     published_map, published_complete = fetch_published_output_map(key)
-    collected: list[dict[str, Any]] = []
-    total: Any = None
-    page = options['page']
-    scanned = 0
-    published_count = 0
-    unpublished_count = 0
-    unknown_count = 0
-    error_payload: dict[str, Any] | None = None
-    while page < options['page'] + 10 and len(collected) < options['limit']:
-        fetched = list_my_outputs(key, user_id=user_id, page=page, page_size=options['page_size'], types=options['types'])
+
+    def fetch(page: int, size: int) -> tuple[list[Any], int | None]:
+        fetched = list_my_outputs(key, user_id=user_id, page=page, page_size=size, types=types)
         if not fetched['ok']:
-            error_payload = fetched['error']
-            break
-        if total is None:
-            total = fetched['total']
-        outputs = fetched['outputs']
-        if not outputs:
-            break
-        for item in outputs:
-            scanned += 1
-            summary = summarize_output(item, published_map, published_complete=published_complete)
-            if summary['status'] == 'published':
-                published_count += 1
-            elif summary['status'] == 'unpublished':
-                unpublished_count += 1
-            elif summary['status'] == 'unknown':
-                unknown_count += 1
-            if options['status'] != 'all' and summary['status'] != options['status']:
-                continue
-            collected.append(summary)
-            if len(collected) >= options['limit']:
-                break
-        if fetched['total'] is not None and scanned >= int(fetched['total'] or 0):
-            break
-        page += 1
+            api.require_ok(fetched['error'], 'my-profile generated')
+        return fetched['outputs'], fetched['total']
+
+    outputs, total = api.collect_rows(fetch, args.limit if args.status == 'all' else MAX_SCANNED_OUTPUTS, 50)
+    scanned = [summarize_output(item, published_map, published_complete=published_complete) for item in outputs]
+    collected = [item for item in scanned if args.status == 'all' or item['status'] == args.status][: args.limit]
+    status_counts = {name: sum(item['status'] == name for item in scanned) for name in ('published', 'unpublished', 'unknown')}
 
     payload: dict[str, Any] = {
         'scope': 'my-generated',
         'query': {
-            'status': options['status'],
-            'types': options['types'],
-            'page': options['page'],
-            'page_size': options['page_size'],
+            'status': args.status,
+            'types': types,
+            'limit': args.limit,
         },
-        'counts': {
-            'total': total,
-            'scanned': scanned,
-            'published': published_count,
-            'unpublished': unpublished_count,
-            'unknown': unknown_count,
-        },
+        'counts': {'total': total, 'scanned': len(scanned), **status_counts},
         'count': len(collected),
         'results': collected,
     }
-    if error_payload is not None:
-        payload['error'] = 'REMOTE_REQUEST_FAILED'
-        payload['message'] = api.request_error_message(error_payload)
-        payload['http_status'] = error_payload.get('status')
     payload['reply_markdown'] = build_my_generated_markdown(payload)
-    if options['reply_format'] == 'json':
+    if args.reply_format == 'json':
         print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
         print(payload['reply_markdown'])
-    if error_payload is not None:
-        raise SystemExit(1)
+
+
+def _work_parser(command: str):
+    p = cliargs.parser(command)
+    p.add_argument('target', type=accepting(command))
+    return p
 
 
 def cmd_gallery_detail(rest: list[str]) -> None:
-    options = _parse_common_args(rest)
-    target = options['keyword']
-    if not target:
-        print('Usage: cli.py gallery-detail <work ID or link> [--api-key KEY] [--reply-format json]', file=sys.stderr)
-        raise SystemExit(2)
-    work_id = resolve_target(target, 'gallery-detail')[1]
-    key = api.require_api_key(options['api_key'])
+    args = _work_parser('gallery-detail').parse_args(rest)
+    work_id = args.target.id
+    key = api.require_api_key(args.api_key)
 
     result = work_detail(key, work_id)
     payload: dict[str, Any] = {'work_id': work_id}
@@ -1139,20 +946,16 @@ def cmd_gallery_detail(rest: list[str]) -> None:
     data = api.extract_result_data(result) or {}
     payload['work'] = summarize_work(data)
     payload['reply_markdown'] = build_detail_markdown(payload)
-    if options['reply_format'] == 'json':
+    if args.reply_format == 'json':
         print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
         print(payload['reply_markdown'])
 
 
 def _single_work_command(rest: list[str], *, action: str) -> None:
-    options = _parse_common_args(rest)
-    target = options['keyword']
-    if not target:
-        print(f'Usage: cli.py {action} <work ID or link> [--api-key KEY] [--reply-format json]', file=sys.stderr)
-        raise SystemExit(2)
-    work_id = resolve_target(target, action)[1]
-    key = api.require_api_key(options['api_key'])
+    args = _work_parser(action).parse_args(rest)
+    work_id = args.target.id
+    key = api.require_api_key(args.api_key)
 
     if action == 'gallery-like':
         result = like_work(key, work_id)
@@ -1193,7 +996,7 @@ def _single_work_command(rest: list[str], *, action: str) -> None:
     else:
         payload['reply_markdown'] = f"{verb} failed: {payload.get('message')}"
 
-    if options['reply_format'] == 'json':
+    if args.reply_format == 'json':
         print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
         print(payload['reply_markdown'])

@@ -7,8 +7,9 @@ from collections import Counter
 from typing import Any
 
 import api
+import cliargs
 import common
-from target import resolve_target
+from target import accepting
 from remote import SUPPORTED_SORTS, resolve_list_sort as resolve_sort
 from common import (
     COMMUNITY_APP_URL as APP_PAGE_URL, COMMUNITY_URL,
@@ -40,8 +41,8 @@ def normalize_split(value: Any) -> list[str]:
 def list_models(keyword: str | None=None, *, source: str='community', model_types: Any=None, base_models: Any=None, sort: str | None=None, page: int=1, page_size: int=20) -> dict[str, Any]:
     url = OFFICIAL_URL if common.normalized_text(source) == 'official' else COMMUNITY_URL
     params: list[tuple[str, Any]] = [
-        ('current', max(1, int(page))),
-        ('page_size', max(1, min(100, int(page_size)))),
+        ('current', page),
+        ('page_size', page_size),
         ('sort', resolve_sort(sort, remote_source=source)),
     ]
     keyword = str(keyword or '').strip()
@@ -60,8 +61,8 @@ def model_detail(api_key: str, model_id: str | int) -> dict[str, Any]:
 
 def my_models(api_key: str, user_id: str, *, keyword: str | None=None, sort: str | None=None, page: int=1, page_size: int=20) -> dict[str, Any]:
     params: list[tuple[str, Any]] = [
-        ('current', max(1, int(page))),
-        ('page_size', max(1, min(100, int(page_size)))),
+        ('current', page),
+        ('page_size', page_size),
         ('sort', resolve_sort(sort)),
     ]
     keyword = str(keyword or '').strip()
@@ -226,116 +227,40 @@ def build_detail_markdown(payload: dict[str, Any]) -> str:
     return '\n'.join(lines) + '\n'
 
 
-def _take_value(rest: list[str], index: int, flag: str) -> str:
-    if index + 1 >= len(rest):
-        print(f'Parameter {flag} is missing a value', file=sys.stderr)
-        raise SystemExit(2)
-    return rest[index + 1]
-
-
-def _positive_int_option(value: str, flag: str) -> int:
-    try:
-        number = int(str(value).strip())
-    except (TypeError, ValueError):
-        print(f'{flag} must be an integer >= 1', file=sys.stderr)
-        raise SystemExit(2)
-    if number < 1:
-        print(f'{flag} must be an integer >= 1', file=sys.stderr)
-        raise SystemExit(2)
-    return number
-
-def _parse_list_args(rest: list[str]) -> dict[str, Any]:
-    options: dict[str, Any] = {
-        'keyword': '', 'source': 'community', 'model_types': [], 'base_models': [],
-        'sort': None, 'page': 1, 'page_size': None, 'limit': None,
-        'reply_format': 'markdown', 'api_key': None,
-    }
-    positionals: list[str] = []
-    index = 0
-    while index < len(rest):
-        flag = rest[index]
-        if flag in {'--keyword', '--source', '--type', '--base-model', '--sort', '--page',
-                    '--page-size', '--limit', '--reply-format', '--api-key'}:
-            value = _take_value(rest, index, flag)
-            if flag == '--keyword':
-                options['keyword'] = value
-            elif flag == '--source':
-                options['source'] = value
-            elif flag == '--type':
-                options['model_types'] += [t for t in normalize_split(value) if t not in options['model_types']]
-            elif flag == '--base-model':
-                options['base_models'] += [b for b in normalize_split(value) if b not in options['base_models']]
-            elif flag == '--sort':
-                options['sort'] = value
-            elif flag == '--page':
-                options['page'] = _positive_int_option(value, flag)
-            elif flag == '--page-size':
-                options['page_size'] = min(100, _positive_int_option(value, flag))
-            elif flag == '--limit':
-                options['limit'] = min(100, _positive_int_option(value, flag))
-            elif flag == '--reply-format':
-                options['reply_format'] = value
-            elif flag == '--api-key':
-                options['api_key'] = value
-            index += 2
-            continue
-        if not flag.startswith('--'):
-            positionals.append(flag)
-        index += 1
-    options['page_size'] = options['page_size'] or options['limit'] or 20
-    options['limit'] = options['limit'] or options['page_size']
-    if positionals and not options['keyword']:
-        options['keyword'] = positionals[0]
-    if options['source'] not in {'community', 'official'}:
-        print('--source only supports community or official', file=sys.stderr)
-        raise SystemExit(2)
-    if options['reply_format'] not in {'json', 'markdown'}:
-        print('--reply-format only supports json or markdown', file=sys.stderr)
-        raise SystemExit(2)
-    return options
-
-
 def cmd_models(rest: list[str]) -> None:
-    options = _parse_list_args(rest)
-    sort = resolve_sort(options['sort'], remote_source=options['source'])
-    if sort not in SUPPORTED_SORTS:
-        print(json.dumps({'error': 'SORT_NOT_SUPPORTED', 'message': f'The model hub only supports --sort {" / ".join(sorted(SUPPORTED_SORTS))}.',
-                          'given': options['sort'], 'supported': sorted(SUPPORTED_SORTS)}, ensure_ascii=False, indent=2), file=sys.stderr)
-        raise SystemExit(2)
-
-    result = list_models(options['keyword'] or None, source=options['source'], model_types=options['model_types'],
-                         base_models=options['base_models'], sort=sort, page=options['page'], page_size=options['page_size'])
-    page = extract_page(result) if api.result_is_ok(result) else {'list': [], 'total': None}
+    p = cliargs.parser('models')
+    cliargs.flag_or_positional(p, '--keyword')
+    p.add_argument('--source', choices=('community', 'official'), default='community')
+    p.add_argument('--type', dest='model_types', type=cliargs.comma_list, action='extend', default=[])
+    p.add_argument('--base-model', dest='base_models', type=cliargs.comma_list, action='extend', default=[])
+    p.add_argument('--sort', type=resolve_sort, choices=sorted(SUPPORTED_SORTS))
+    p.add_argument('--limit', type=cliargs.positive_int, default=20)
+    args = p.parse_args(rest)
+    sort = args.sort or resolve_sort(None, remote_source=args.source)
+    rows, total = api.collect_rows(
+        lambda page, size: api.list_page(list_models(args.keyword or None, source=args.source, model_types=args.model_types,
+                                                     base_models=args.base_models, sort=sort, page=page, page_size=size), 'models'),
+        args.limit, 100)
     payload: dict[str, Any] = {
-        'source': options['source'],
-        'query': {'keyword': options['keyword'] or None, 'model_types': options['model_types'],
-                  'base_models': options['base_models'], 'sort': sort, 'page': options['page'], 'page_size': options['page_size']},
-        'count': min(len(page['list']), options['limit']),
-        'total': page['total'],
-        'results': summarize_models(page['list'])[: options['limit']],
+        'source': args.source,
+        'query': {'keyword': args.keyword or None, 'model_types': args.model_types,
+                  'base_models': args.base_models, 'sort': sort, 'limit': args.limit},
+        'count': len(rows),
+        'total': total,
+        'results': summarize_models(rows),
     }
-    if not api.result_is_ok(result):
-        payload['error'] = 'REMOTE_REQUEST_FAILED'
-        payload['message'] = api.request_error_message(result)
-        payload['http_status'] = result.get('status')
-        payload['reply_markdown'] = build_list_markdown(payload)
-        print(json.dumps(payload, ensure_ascii=False, indent=2), file=sys.stderr)
-        raise SystemExit(1)
-
-    if options['source'] == 'official':
-        payload['note'] = f"--source official is the small official list ({page['total']} models in total), not the whole model catalog; use the default community source for the full catalog."
+    if args.source == 'official':
+        payload['note'] = f"--source official is the small official list ({total} models in total), not the whole model catalog; use the default community source for the full catalog."
     payload['reply_markdown'] = build_list_markdown(payload)
-    print(json.dumps(payload, ensure_ascii=False, indent=2) if options['reply_format'] == 'json' else payload['reply_markdown'])
+    print(json.dumps(payload, ensure_ascii=False, indent=2) if args.reply_format == 'json' else payload['reply_markdown'])
 
 
 def cmd_model_detail(rest: list[str]) -> None:
-    options = _parse_list_args(rest)
-    target = options['keyword']
-    if not target:
-        print('Usage: cli.py model-detail <model ID or link> [--api-key KEY] [--reply-format json]', file=sys.stderr)
-        raise SystemExit(2)
-    model_id = resolve_target(target, 'model-detail')[1]
-    key = api.require_api_key(options['api_key'])
+    p = cliargs.parser('model-detail')
+    p.add_argument('target', type=accepting('model-detail'))
+    args = p.parse_args(rest)
+    model_id = args.target.id
+    key = api.require_api_key(args.api_key)
 
     result = model_detail(key, model_id)
     payload: dict[str, Any] = {'model_id': model_id}
@@ -353,19 +278,21 @@ def cmd_model_detail(rest: list[str]) -> None:
     model['description'] = data.get('user_description')
     payload['model'] = model
     payload['reply_markdown'] = build_detail_markdown(payload)
-    print(json.dumps(payload, ensure_ascii=False, indent=2) if options['reply_format'] == 'json' else payload['reply_markdown'])
+    print(json.dumps(payload, ensure_ascii=False, indent=2) if args.reply_format == 'json' else payload['reply_markdown'])
 
 
 def cmd_model_types(rest: list[str]) -> None:
-    options = _parse_list_args(rest)
-    result = list_models(None, source=options['source'], sort='Most Used', page=1, page_size=100)
+    p = cliargs.parser('model-types')
+    p.add_argument('--source', choices=('community', 'official'), default='community')
+    args = p.parse_args(rest)
+    result = list_models(None, source=args.source, sort='Most Used', page=1, page_size=100)
     page = extract_page(result)
     if not api.result_is_ok(result):
         print(json.dumps({'error': 'REMOTE_REQUEST_FAILED', 'message': api.request_error_message(result)}, ensure_ascii=False, indent=2), file=sys.stderr)
         raise SystemExit(1)
     counts = Counter(str(item.get('type') or 'Unknown') for item in page['list'])
     payload = {
-        'source': options['source'],
+        'source': args.source,
         'sampled': len(page['list']),
         'types': [{'type': t, 'count': c} for t, c in counts.most_common()],
         'known_types': KNOWN_TYPES,
@@ -373,4 +300,4 @@ def cmd_model_types(rest: list[str]) -> None:
     }
     payload['reply_markdown'] = ('**Model types (sample of %d)**\n\n' % payload['sampled']) + '\n'.join(
         f"- {item['type']} ({item['count']})" for item in payload['types'])
-    print(json.dumps(payload, ensure_ascii=False, indent=2) if options['reply_format'] == 'json' else payload['reply_markdown'])
+    print(json.dumps(payload, ensure_ascii=False, indent=2) if args.reply_format == 'json' else payload['reply_markdown'])
