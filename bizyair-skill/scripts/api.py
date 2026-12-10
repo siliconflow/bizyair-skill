@@ -256,26 +256,6 @@ def safe_request_json(method: str, url: str, api_key: str, *, params: dict[str, 
     except Exception as e:
         return {'ok': False, 'status': None, 'error': {'message': str(e)}}
 
-def extract_remote_target_id(raw: str | None) -> str | None:
-    text = str(raw or '').strip()
-    if not text:
-        return None
-    if text.isdigit():
-        return text
-    match = re.fullmatch(r'(?:app|webapp|application|workflow)[_-]?(\d+)', text, re.IGNORECASE)
-    if match:
-        return match.group(1)
-    match = re.search(r'[?&](?:id|app_id|webapp_id|bizy_model_id|model_id)=(\d+)', text, re.IGNORECASE)
-    if match:
-        return match.group(1)
-    match = re.search(r'/(?:app|webapp|application|workflow)/(\d+)(?=[/?#]|$)', text, re.IGNORECASE)
-    if match:
-        return match.group(1)
-    match = re.search(r'/(\d{3,})(?=[/?#]|$)', text)
-    if match:
-        return match.group(1)
-    return None
-
 def diagnose_remote_numeric_id(api_key: str | None, raw_id: str) -> dict[str, Any]:
     result: dict[str, Any] = {'input_id': str(raw_id), 'is_numeric': str(raw_id).isdigit(), 'matched_remote_bizy_model': None, 'matched_webapp': None, 'matched_local_web_app': None, 'suspected_id_kind': None, 'guidance': []}
     if not str(raw_id).isdigit():

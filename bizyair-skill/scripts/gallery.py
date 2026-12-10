@@ -13,6 +13,7 @@ from typing import Any
 import api
 import common
 import paths
+from target import resolve_target
 
 META_BASE = 'https://meta.bizyair.ai'
 CREATIONS_URL = META_BASE + '/v1/creations'
@@ -258,9 +259,7 @@ APP_WORKS_URL = CREATIONS_URL + '/bizy_model_version/{version_id}'
 
 
 def resolve_app_version(api_key: str, target: str | int) -> dict[str, Any]:
-    target_id = api.extract_remote_target_id(str(target or ''))
-    if target_id is None:
-        return {'ok': False, 'error': 'INVALID_TARGET', 'message': f'Cannot recognize this app input: {target}'}
+    target_id = resolve_target(str(target or ''), 'gallery-app-works')[1]
     webapp = api.fetch_remote_webapp_detail(api_key, target_id)
     data = api.extract_result_data(webapp) or {}
     if api.result_is_ok(webapp) and data.get('id'):
@@ -1124,8 +1123,8 @@ def cmd_gallery_detail(rest: list[str]) -> None:
     if not target:
         print('Usage: cli.py gallery-detail <work ID or link> [--api-key KEY] [--reply-format json]', file=sys.stderr)
         raise SystemExit(2)
+    work_id = resolve_target(target, 'gallery-detail')[1]
     key = api.require_api_key(options['api_key'])
-    work_id = api.extract_remote_target_id(target) or target
 
     result = work_detail(key, work_id)
     payload: dict[str, Any] = {'work_id': work_id}
@@ -1152,8 +1151,8 @@ def _single_work_command(rest: list[str], *, action: str) -> None:
     if not target:
         print(f'Usage: cli.py {action} <work ID or link> [--api-key KEY] [--reply-format json]', file=sys.stderr)
         raise SystemExit(2)
+    work_id = resolve_target(target, action)[1]
     key = api.require_api_key(options['api_key'])
-    work_id = api.extract_remote_target_id(target) or target
 
     if action == 'gallery-like':
         result = like_work(key, work_id)

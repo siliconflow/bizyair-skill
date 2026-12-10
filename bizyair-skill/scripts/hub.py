@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 import json
-import re
 import sys
 from collections import Counter
 from typing import Any
 
 import api
 import common
+from target import resolve_target
 from remote import SUPPORTED_SORTS, resolve_list_sort as resolve_sort
 from common import (
     COMMUNITY_APP_URL as APP_PAGE_URL, COMMUNITY_URL,
@@ -334,11 +334,8 @@ def cmd_model_detail(rest: list[str]) -> None:
     if not target:
         print('Usage: cli.py model-detail <model ID or link> [--api-key KEY] [--reply-format json]', file=sys.stderr)
         raise SystemExit(2)
-    if re.search(r'/(?:app|webapp|application)/\d', target, re.IGNORECASE):
-        print('This is an application page link (it carries a version ID, not a model ID); look up applications with `info`.', file=sys.stderr)
-        raise SystemExit(2)
+    model_id = resolve_target(target, 'model-detail')[1]
     key = api.require_api_key(options['api_key'])
-    model_id = api.extract_remote_target_id(target) or target
 
     result = model_detail(key, model_id)
     payload: dict[str, Any] = {'model_id': model_id}

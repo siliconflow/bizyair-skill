@@ -6,6 +6,7 @@ from typing import Any
 
 import api
 from common import DETAIL_URL, OUTPUTS_URL
+from target import resolve_target
 
 STATUS_LABELS = {
     'Queuing': 'Queuing',
@@ -41,27 +42,16 @@ def _positionals(rest: list[str], *, value_flags: set[str]) -> list[str]:
     return positionals
 
 
-def _require_bare_id(request_id: str | None, usage: str) -> str:
-    if not request_id:
-        print(usage, file=sys.stderr)
-        raise SystemExit(2)
-    if '/' in request_id:
-        print(json.dumps({
-            'ok': False,
-            'error': 'INVALID_REQUEST_ID',
-            'message': f'Pass the bare request ID, not a link or path: {request_id}. The ID is the last path segment of the link.',
-        }, ensure_ascii=False), file=sys.stderr)
-        raise SystemExit(2)
-    return request_id
-
-
 def cmd_status(rest: list[str]) -> None:
     positionals = _positionals(rest, value_flags={'--reply-format', '--api-key'})
     request_id = positionals[0] if positionals else None
     reply_format = 'json'
     if '--reply-format' in rest:
         reply_format = rest[rest.index('--reply-format') + 1]
-    request_id = _require_bare_id(request_id, 'Usage: cli.py status <request_id> [--reply-format json|markdown]')
+    if not request_id:
+        print('Usage: cli.py status <request_id> [--reply-format json|markdown]', file=sys.stderr)
+        raise SystemExit(2)
+    request_id = resolve_target(request_id, 'status')[1]
 
     result = _request(_option(rest, '--api-key'), DETAIL_URL.format(request_id=request_id))
     data = api.extract_result_data(result) if api.result_is_ok(result) else {}
@@ -109,7 +99,10 @@ def cmd_outputs(rest: list[str]) -> None:
             index += 2
             continue
         index += 1
-    request_id = _require_bare_id(request_id, 'Usage: cli.py outputs <request_id> [-o dir] [--reply-format json|markdown]')
+    if not request_id:
+        print('Usage: cli.py outputs <request_id> [-o dir] [--reply-format json|markdown]', file=sys.stderr)
+        raise SystemExit(2)
+    request_id = resolve_target(request_id, 'outputs')[1]
 
     result = _request(_option(rest, '--api-key'), OUTPUTS_URL.format(request_id=request_id))
     data = api.extract_result_data(result) if api.result_is_ok(result) else {}

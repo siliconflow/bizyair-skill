@@ -8,21 +8,6 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 
 DISPATCH_SCRIPT = SCRIPT_DIR / 'dispatch.py'
 
-MODEL_MAP = {
-    'bpro-t2i': 'bpro-t2i', 'fkmax-t2i': 'fkmax-t2i', 'seedream5-t2i': 'seedream5-t2i', 'o2-t2i': 'o2-t2i', 'b2-t2i': 'b2-t2i',
-    'v31pro-t2v': 'v31pro-t2v', 'happyhorse-t2v': 'happyhorse-t2v', 'kling30-t2v': 'kling30-t2v', 'wan27-t2v': 'wan27-t2v', 'seedance2-t2v': 'seedance2-t2v',
-    '\u901a\u4e49\u5343\u95ee': 'bpro-t2i', '\u901a\u4e49\u5343\u95ee image 2.1': 'bpro-t2i', 'qwen image': 'bpro-t2i', 'qwen image 2.1': 'bpro-t2i', 'qwen-image-2.1': 'bpro-t2i', 'qwen': 'bpro-t2i',
-    'flux 3': 'fkmax-t2i', 'flux3': 'fkmax-t2i', 'flux-3': 'fkmax-t2i', 'flux': 'fkmax-t2i',
-    'seedream 5.0 flash': 'seedream5-t2i', 'seedream 5.0': 'seedream5-t2i', 'seedream flash': 'seedream5-t2i', 'seedream': 'seedream5-t2i', '\u5373\u68a6': 'seedream5-t2i',
-    'nano banana': 'o2-t2i', 'nano banana 2.1': 'o2-t2i', 'nano-banana-2.1': 'o2-t2i',
-    'gpt image': 'b2-t2i', 'gpt image 2.5': 'b2-t2i', 'gpt image 2.5 sunburst': 'b2-t2i', 'gpt-image-2.5': 'b2-t2i', 'sunburst': 'b2-t2i',
-    'flux 3 video': 'v31pro-t2v', 'flux 3 \u89c6\u9891': 'v31pro-t2v',
-    'happy horse': 'happyhorse-t2v', 'happy horse 1.1': 'happyhorse-t2v', 'happyhorse': 'happyhorse-t2v', 'happyhorse 1.1': 'happyhorse-t2v', '\u5feb\u4e50\u9a6c': 'happyhorse-t2v',
-    '\u53ef\u7075': 'kling30-t2v', '\u53ef\u7075 3.0 pro': 'kling30-t2v', '\u53ef\u70753.0': 'kling30-t2v', 'kling 3.0 pro': 'kling30-t2v', 'kling 3.0': 'kling30-t2v', 'kling': 'kling30-t2v',
-    '\u4e07\u76f8': 'wan27-t2v', '\u4e07\u76f8 2.7': 'wan27-t2v', 'wan 2.7': 'wan27-t2v', 'wan2.7': 'wan27-t2v', 'wan': 'wan27-t2v',
-    'seedance': 'seedance2-t2v', 'seedance 2.0': 'seedance2-t2v',
-}
-
 def _load_routes_config():
     config_dir = SCRIPT_DIR.parent / 'config'
     data = json.loads((config_dir / 'routes.json').read_text(encoding='utf-8'))
@@ -59,13 +44,6 @@ CONFIGURED_MAX_BATCH_TASKS_FALLBACK = 5
 
 SYSTEM_MAX_BATCH_TASKS = 10
 
-def resolve_model(model: str | None) -> str:
-    if model:
-        normalized = model.strip()
-        return MODEL_MAP.get(normalized) or MODEL_MAP.get(normalized.lower()) or normalized
-    return 'bpro-t2i'
-
-
 def _menu_options(entries: list[tuple[str, str]], *, modality: str) -> list[dict[str, Any]]:
     options: list[dict[str, Any]] = []
     for display_number, scene_key in entries:
@@ -100,14 +78,6 @@ def build_image_menu_message() -> str:
 
 def build_video_menu_message() -> str:
     return f'{VIDEO_SCENE_MENU}\nJust reply 1-7; if you name a model or number explicitly, we follow that instead.'
-
-def is_modelzoo_endpoint(value: str | None) -> bool:
-    text = str(value or '').strip()
-    if not text or '://' in text or text.startswith('/') or text.endswith('/'):
-        return False
-    if 'bizyair.ai/' in text or text.startswith(('www.', 'community/', 'models/', 'app/')):
-        return False
-    return '/' in text
 
 MODEL_EMOJI = {'bpro-t2i': '📷', 'fkmax-t2i': '🖼️', 'seedream5-t2i': '🌈', 'o2-t2i': '🎨', 'b2-t2i': '⚡', 'v31pro-t2v': '🎬', 'happyhorse-t2v': '🐎', 'kling30-t2v': '🐉', 'wan27-t2v': '🌊', 'seedance2-t2v': '💃'}
 

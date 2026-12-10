@@ -245,8 +245,3 @@ def object_page_url(object_type: str | None, object_id: Any, *, version_id: Any=
         page_id = version_id if version_id not in (None, '') else object_id
         return COMMUNITY_APP_URL.format(id=page_id)
     return COMMUNITY_WORKFLOW_URL.format(id=object_id)
-
-
-WORKFLOW_LINK_NOT_SUPPORTED_MESSAGE = 'That is a ComfyUI workflow link (comfy-ui?id=xxx), and such links cannot be run directly yet.\n\nIf you want to run this workflow, find its matching AI app version in the BizyAir community and send me the AI app link instead.\n\nAn AI app link looks like this: ' + COMMUNITY_APP_URL.format(id='xxxxx')
-
-

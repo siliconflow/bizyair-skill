@@ -20,6 +20,7 @@ import common
 import dispatch_common
 import modelzoo
 import run_report
+from target import resolve_target
 from dispatch_common import (
     CONFIGURED_MAX_BATCH_CONCURRENCY_FALLBACK,
     CONFIGURED_MAX_BATCH_TASKS_FALLBACK, ROUTE_TABLE,
@@ -141,7 +142,7 @@ def parse_batch_payload_or_exit(raw: str) -> tuple[list[dict], int | None]:
 
 def task_target(base_args: argparse.Namespace, task: dict) -> str:
     scene = task.get('scene') or base_args.scene
-    return dispatch_common.resolve_model(SCENE_NUMBER_MAP.get(scene, scene) if scene else task.get('model') or base_args.model)
+    return SCENE_NUMBER_MAP.get(scene, scene) if scene else task.get('model') or base_args.model or 'bpro-t2i'
 
 def task_command(target: str, task: dict, *, task_index: int, phase: str) -> list[str]:
     prompt = task.get('prompt')
@@ -149,7 +150,7 @@ def task_command(target: str, task: dict, *, task_index: int, phase: str) -> lis
     params = listify_task_value(task.get('param'))
     image_urls = listify_task_value(task.get('image_urls'))
     media = [arg for kind in ('image', 'audio', 'video') for path in listify_task_value(task.get(kind)) for arg in (f'--{kind}', path)]
-    if target in ROUTE_TABLE or dispatch_common.is_modelzoo_endpoint(target):
+    if target in ROUTE_TABLE or resolve_target(target, phase.replace('_', '-'))[0] == 'endpoint':
         pairs = ([f'prompt={prompt}'] if prompt else []) + [f'{name}={value}' for name, value in values.items()] + (['seed=-1'] if task.get('random_seed') and 'seed' not in values else []) + params
         endpoint = ROUTE_TABLE[target]['endpoint'] if target in ROUTE_TABLE else target
         return ['modelzoo-run', endpoint, *(arg for pair in pairs for arg in ('--param', pair)), *media, *(arg for url in image_urls for arg in ('--image-url', url))]

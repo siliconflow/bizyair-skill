@@ -75,6 +75,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import common
+from target import resolve_target
 
 DEFAULT_VALUE_LIMIT = 4000
 
@@ -353,6 +354,7 @@ def _modelzoo_detail(rest: list[str]):
     if not endpoint:
         print("Usage: cli.py modelzoo-detail <endpoint> [--full]")
         sys.exit(2)
+    resolve_target(endpoint, "modelzoo-detail")
 
     key = _get_key(rest)
     result = _api.require_ok(modelzoo.get_detail(key, endpoint), 'modelzoo-detail')
@@ -369,6 +371,7 @@ def _modelzoo_price(rest: list[str]):
     if not endpoint:
         print("Usage: cli.py modelzoo-price <endpoint> [--full]")
         sys.exit(2)
+    resolve_target(endpoint, "modelzoo-price")
 
     key = _get_key(rest)
     data = _api.extract_result_data(_api.require_ok(modelzoo.get_price(key, endpoint), 'modelzoo-price'))
@@ -471,9 +474,7 @@ def _modelzoo_status(rest: list[str]):
     if not request_id:
         print("Usage: cli.py modelzoo-status <request_id> [-o DIR] [--full]")
         sys.exit(2)
-    if "/" in request_id:
-        print(json.dumps({"error": "INVALID_REQUEST_ID", "message": f"Pass the bare request ID, not a link: {request_id!r}; nothing was sent."}, ensure_ascii=False), file=sys.stderr)
-        sys.exit(2)
+    request_id = resolve_target(request_id, "modelzoo-status")[1]
 
     key = _get_key(rest)
     result = _api.require_ok(modelzoo.query_task(key, request_id), 'modelzoo-status')

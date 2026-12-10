@@ -8,6 +8,7 @@ import search
 import common
 import run_report
 from common import WALLET_URL
+from target import resolve_target
 
 def _wallet_request(key: str, *, attempts: int = 3) -> dict:
     resp = {}
@@ -242,31 +243,20 @@ def cmd_search(query: str, *, api_key_arg: str | None=None, remote_source: str='
     api.finish_remote_result(resp, payload, action='search')
 
 def cmd_info(app_id: str, *, api_key_arg: str | None=None, include_workflow: bool=False):
-    resolved = remote.resolve_info_target(app_id)
-    if not resolved.get('ok'):
-        print(json.dumps(resolved, ensure_ascii=False, indent=2), file=sys.stderr)
-        sys.exit(2)
-    out = remote.build_remote_info_output(str(resolved['resolved_object_id']), api_key_arg=api_key_arg, include_workflow=include_workflow)
-    ensure_remote_info_found(out, str(resolved['resolved_object_id']))
+    object_id = resolve_target(app_id, 'info')[1]
+    out = remote.build_remote_info_output(object_id, api_key_arg=api_key_arg, include_workflow=include_workflow)
+    ensure_remote_info_found(out, object_id)
     print(json.dumps(out, ensure_ascii=False, indent=2))
 
 def cmd_info_from_link(target: str, *, api_key_arg: str | None=None, include_workflow: bool=True, debug: bool=False):
-    resolved = remote.resolve_info_target(target)
-    if not resolved.get('ok'):
-        print(json.dumps(resolved, ensure_ascii=False, indent=2), file=sys.stderr)
-        sys.exit(2)
-    if resolved.get('input_kind') == 'workflow_link':
-        print(json.dumps({'error': 'WORKFLOW_LINK_NOT_SUPPORTED', 'input_kind': 'workflow_link', 'input_value': resolved.get('input_value'), 'draft_id': resolved.get('resolved_object_id'), 'message': common.WORKFLOW_LINK_NOT_SUPPORTED_MESSAGE}, ensure_ascii=False, indent=2))
-        sys.exit(2)
-    original_object_id = str(resolved['resolved_object_id'])
-    final_object_id = original_object_id
-    out = remote.build_remote_info_output(final_object_id, api_key_arg=api_key_arg, include_workflow=include_workflow)
-    ensure_remote_info_found(out, final_object_id)
+    kind, object_id = resolve_target(target, 'info')
+    out = remote.build_remote_info_output(object_id, api_key_arg=api_key_arg, include_workflow=include_workflow)
+    ensure_remote_info_found(out, object_id)
     out_for_print = out if debug else _strip_info_debug_payload(out)
     identity = ((out.get('summary') or {}).get('identity') or {}) if isinstance(out, dict) else {}
-    page_url = common.object_page_url(identity.get('type'), final_object_id, version_id=identity.get('web_app_id') or identity.get('version_id'))
-    execution_object_id = str(identity.get('version_id') or identity.get('bizy_model_version_id') or final_object_id) if str(identity.get('type') or '') == 'Application' else str(final_object_id)
-    print(json.dumps({'source': 'remote-info-from-link', 'page_url': page_url, 'page_object_id': str(identity.get('web_app_id') or identity.get('version_id') or final_object_id) if str(identity.get('type') or '') == 'Application' else str(final_object_id), 'execution_object_id': execution_object_id, 'input_kind': resolved.get('input_kind'), 'input_value': resolved.get('input_value'), 'normalized_url': resolved.get('normalized_url'), 'original_object_id': original_object_id, 'resolved_object_id': final_object_id, 'result': out_for_print}, ensure_ascii=False, indent=2))
+    page_url = common.object_page_url(identity.get('type'), object_id, version_id=identity.get('web_app_id') or identity.get('version_id'))
+    execution_object_id = str(identity.get('version_id') or identity.get('bizy_model_version_id') or object_id) if str(identity.get('type') or '') == 'Application' else object_id
+    print(json.dumps({'source': 'remote-info-from-link', 'page_url': page_url, 'page_object_id': str(identity.get('web_app_id') or identity.get('version_id') or object_id) if str(identity.get('type') or '') == 'Application' else object_id, 'execution_object_id': execution_object_id, 'input_kind': kind, 'input_value': target, 'original_object_id': object_id, 'resolved_object_id': object_id, 'result': out_for_print}, ensure_ascii=False, indent=2))
 
 
 def _strip_info_debug_payload(out: dict[str, Any]) -> dict[str, Any]:
@@ -286,23 +276,19 @@ def _strip_info_debug_payload(out: dict[str, Any]) -> dict[str, Any]:
         trimmed['summary'] = _scrub(summary)
     return trimmed
 
-def plan_app(target: str, args: argparse.Namespace) -> dict[str, Any]:
-    resolved = remote.resolve_remote_prefill_target(target)
-    if not resolved.get('ok'):
-        return {'target': resolved, 'issues': [{**{k: v for k, v in resolved.items() if k != 'ok'}, 'param': 'target'}], 'runnable': False}
-    app_id = str(resolved['resolved_object_id'])
+def plan_app(target: str, args: argparse.Namespace, command: str='run') -> dict[str, Any]:
+    app_id = resolve_target(target, command)[1]
     info = remote.build_remote_info_output(app_id, api_key_arg=args.api_key)
     ensure_remote_info_found(info, app_id)
     raw = info.get('raw') or {}
     execution_target = raw.get('execution_target') or {}
     webapp = api.extract_result_data(execution_target.get('webapp_detail') or raw.get('webapp_detail'))
     issues = raw_param_issues(args) + remote.app_input_issues(remote.app_input_nodes(webapp), args)
-    return {'target': resolved, 'id': app_id, 'info': info, 'webapp': webapp, 'issues': issues, 'runnable': bool(execution_target.get('supported') and webapp.get('id'))}
+    return {'id': app_id, 'info': info, 'webapp': webapp, 'issues': issues, 'runnable': bool(execution_target.get('supported') and webapp.get('id'))}
 
 def app_card(plan: dict[str, Any], args: argparse.Namespace) -> str:
-    target = plan['target']
     price = run_report.price_facts(app=True, rates=run_report.gpu_rates(api.resolve_api_key(args.api_key)))
-    return remote.build_remote_prefilled_card(plan['info'].get('summary') or {}, args, input_kind=target.get('input_kind'), original_object_id=target.get('original_object_id'), resolved_object_id=target.get('resolved_object_id'), draft_resolution=target.get('draft_resolution'), webapp_detail_data=plan['webapp'], price=price)
+    return remote.build_remote_prefilled_card(plan['info'].get('summary') or {}, args, resolved_object_id=plan['id'], webapp_detail_data=plan['webapp'], price=price)
 
 def require_runnable(plan: dict[str, Any], **context: Any) -> None:
     if plan['runnable']:
@@ -312,7 +298,7 @@ def require_runnable(plan: dict[str, Any], **context: Any) -> None:
     sys.exit(1)
 
 def cmd_prefill_card(target: str, args: argparse.Namespace):
-    plan = plan_app(target, args)
+    plan = plan_app(target, args, 'prefill')
     common.exit_on_issues(plan['issues'])
     print(app_card(plan, args))
 
@@ -477,6 +463,7 @@ def main():
         cmd_info(args.info, api_key_arg=args.api_key, include_workflow=args.with_workflow)
         return
     if args.app:
+        resolve_target(args.app, 'run')
         if not args.confirm_run:
             cmd_prefill_card(args.app, args)
             sys.exit(3)

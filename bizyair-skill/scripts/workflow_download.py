@@ -18,6 +18,7 @@ import api
 import common
 import paths
 import remote
+from target import resolve_target
 
 SUPPORTED_OBJECT_TYPES = {"Workflow", "Application"}
 DEFAULT_FORMAT = "comfyui-ui"
@@ -212,30 +213,7 @@ def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     key = api.require_api_key(args.api_key)
 
-    resolved = remote.resolve_info_target(args.target)
-    if not resolved.get("ok"):
-        error = str(resolved.get("error") or "")
-        message = resolved.get("message") or "Cannot recognize this input."
-        if error in {"UNSUPPORTED_INFO_TARGET", "EMPTY_INFO_TARGET", "INFO_TARGET_ID_NOT_FOUND"}:
-            message = "Provide a BizyAir community Workflow / AI app link, or a bare numeric ID."
-        elif error == "UNSUPPORTED_INFO_HOST":
-            message = "Only bizyair.ai links are supported."
-        _fail(
-            "WORKFLOW_TARGET_UNRECOGNIZED",
-            message,
-            accepted_forms=[
-                "57862",
-                "https://www.bizyair.ai/community/models/publicity/56853",
-                "https://www.bizyair.ai/community/app/57862",
-            ],
-        )
-    if resolved.get("input_kind") == "workflow_link":
-        _fail(
-            "WORKFLOW_LINK_NOT_SUPPORTED",
-            "A draft link like comfy-ui?id=... has no public API that can restore the workflow; use a community Workflow or AI app link instead.",
-        )
-
-    object_id = str(resolved["resolved_object_id"])
+    object_id = resolve_target(args.target, "download-workflow")[1]
     detail, detail_resp = _fetch_detail(key, object_id, required=False)
 
     id_collision = None

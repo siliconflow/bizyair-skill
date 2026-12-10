@@ -17,6 +17,7 @@ from common import (
 import api
 import capabilities
 import run_report
+from target import resolve_target
 
 
 class ParamError(ValueError):
@@ -349,6 +350,7 @@ def parse_run_args(rest: list[str]) -> dict[str, Any]:
     if not endpoint:
         print(RUN_USAGE)
         sys.exit(2)
+    resolve_target(endpoint, "modelzoo-run")
     run: dict[str, Any] = {"endpoint": endpoint, "params": {}, "media": {kind: [] for kind in MEDIA_FLAGS.values()},
                            "output": None, "image_mode": "auto", "confirm": False, "issues": []}
     image_urls: list[str] = []

@@ -1,5 +1,5 @@
 from __future__ import annotations
-import argparse, json, re, sys, urllib.parse
+import argparse, json, sys
 from typing import Any
 
 import api
@@ -7,7 +7,7 @@ import contract
 import common
 import run_report
 from common import (
-    BIZYAIR_INFO_HOSTS, COMMUNITY_URL, OFFICIAL_URL,
+    COMMUNITY_URL, OFFICIAL_URL,
 )
 
 SUPPORTED_REMOTE_TYPES = {
@@ -282,11 +282,11 @@ def format_app_field_line(row: dict[str, Any]) -> str:
         parts.append(options)
     return '- ' + ' | '.join(parts)
 
-def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespace, *, input_kind: str | None=None, original_object_id: str | None=None, resolved_object_id: str | None=None, draft_resolution: dict[str, Any] | None=None, webapp_detail_data: dict[str, Any] | None=None, price: dict[str, Any] | None=None) -> str:
+def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespace, *, resolved_object_id: str | None=None, webapp_detail_data: dict[str, Any] | None=None, price: dict[str, Any] | None=None) -> str:
     identity = summary.get('identity') or {}
     execution_support = summary.get('execution_support') or {}
     supported = bool(execution_support.get('supported'))
-    name = identity.get('name') or f"BizyAir {remote_identity_label(identity)} {resolved_object_id or original_object_id or ''}".strip()
+    name = identity.get('name') or f"BizyAir {remote_identity_label(identity)} {resolved_object_id or ''}".strip()
     lines = [f'🧾 **{name} — confirmation card**']
     if supported:
         lines.append('I have prefilled everything confirmable from this request; please check it.')
@@ -305,8 +305,6 @@ def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespac
         lines.append(f'- **ID**: `{display_object_id}`')
     if resolved_object_id and display_object_id and str(resolved_object_id) != str(display_object_id):
         lines.append(f'- **Input ID**: `{resolved_object_id}` (model hub asset ID; execution/page use the version ID above)')
-    if input_kind == 'workflow_link' and draft_resolution and draft_resolution.get('matched') and original_object_id and resolved_object_id and (original_object_id != resolved_object_id):
-        lines.append(f'- **Page restore**: workflow page ID `{original_object_id}` resolved to public object `{resolved_object_id}`')
     collision = summary.get('id_collision')
     if collision:
         lines.append(f"- **ID collision**: `{collision.get('requested_id')}` is both this app version and a model hub asset (`{(collision.get('model') or {}).get('name')}`); this card is the app. To see the asset, run `model-detail {collision.get('requested_id')}`.")
@@ -332,41 +330,6 @@ def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespac
     else:
         lines.append('For this kind of object I am stopping at the parameter layer; if you want to push further, I can help complete this card.')
     return '\n'.join(lines)
-
-def resolve_info_target(target: str) -> dict[str, Any]:
-    raw = str(target or '').strip()
-    if not raw:
-        return {'ok': False, 'error': 'EMPTY_INFO_TARGET', 'message': 'Please provide a BizyAir app/workflow link or numeric id'}
-    if raw.isdigit():
-        return {'ok': True, 'input_kind': 'raw_id', 'input_value': raw, 'resolved_object_id': raw}
-    normalized = raw
-    if '://' not in normalized and any(normalized.startswith(h + '/') for h in BIZYAIR_INFO_HOSTS):
-        normalized = f'https://{normalized}'
-    parsed = urllib.parse.urlparse(normalized)
-    if not parsed.scheme or not parsed.netloc:
-        trailing_digits = re.search('(\\d+)(?:/)?$', raw)
-        if trailing_digits:
-            resolved = trailing_digits.group(1)
-            return {'ok': True, 'input_kind': 'path_like_id', 'input_value': raw, 'resolved_object_id': resolved}
-        return {'ok': False, 'error': 'UNSUPPORTED_INFO_TARGET', 'message': 'Unsupported info target format', 'input_value': raw}
-    host = parsed.netloc.lower().split(':', 1)[0]
-    if host not in BIZYAIR_INFO_HOSTS:
-        return {'ok': False, 'error': 'UNSUPPORTED_INFO_HOST', 'message': f'Only BizyAir links are supported for --info-from-link (hosts: {", ".join(sorted(BIZYAIR_INFO_HOSTS))})', 'input_value': raw, 'host': host}
-    segments = [seg for seg in (parsed.path or '').split('/') if seg]
-    if len(segments) >= 2 and segments[0] == 'creation' and segments[1].isdigit():
-        return {'ok': False, 'error': 'UNSUPPORTED_INFO_TARGET', 'input_kind': 'creation_link', 'input_value': raw, 'normalized_url': normalized, 'resolved_object_id': segments[1], 'message': 'This is a work link from the work gallery, not an AI app / Workflow; use gallery-detail to view works.'}
-    query = urllib.parse.parse_qs(parsed.query or '')
-    query_id = (query.get('id') or [None])[0]
-    if len(segments) >= 3 and segments[0] == 'community' and (segments[1] == 'app') and segments[2].isdigit():
-        return {'ok': True, 'input_kind': 'app_link', 'input_value': raw, 'normalized_url': normalized, 'resolved_object_id': segments[2]}
-    if segments and segments[0] == 'comfy-ui' and query_id and str(query_id).isdigit():
-        return {'ok': True, 'input_kind': 'workflow_link', 'input_value': raw, 'normalized_url': normalized, 'resolved_object_id': str(query_id)}
-    if query_id and str(query_id).isdigit():
-        return {'ok': True, 'input_kind': 'bizyair_link_with_query_id', 'input_value': raw, 'normalized_url': normalized, 'resolved_object_id': str(query_id)}
-    for segment in reversed(segments):
-        if segment.isdigit():
-            return {'ok': True, 'input_kind': 'bizyair_link_with_path_id', 'input_value': raw, 'normalized_url': normalized, 'resolved_object_id': segment}
-    return {'ok': False, 'error': 'INFO_TARGET_ID_NOT_FOUND', 'message': 'Could not extract a BizyAir object id from the provided link', 'input_value': raw}
 
 def webapp_is_application(webapp_detail: dict[str, Any] | None) -> bool:
     data = api.extract_result_data(webapp_detail)
@@ -500,16 +463,6 @@ def build_remote_info_output(app_id: str, *, api_key_arg: str | None=None, inclu
     if include_workflow:
         out['raw']['resolved_workflow'] = workflow_raw
     return out
-
-def resolve_remote_prefill_target(target: str, *, api_key_arg: str | None=None) -> dict[str, Any]:
-    resolved = resolve_info_target(target)
-    if not resolved.get('ok'):
-        return resolved
-    if resolved.get('input_kind') == 'workflow_link':
-        return {'ok': False, 'error': 'WORKFLOW_LINK_NOT_SUPPORTED', 'input_kind': 'workflow_link', 'input_value': resolved.get('input_value'), 'draft_id': resolved.get('resolved_object_id'), 'message': common.WORKFLOW_LINK_NOT_SUPPORTED_MESSAGE}
-    original_object_id = str(resolved['resolved_object_id'])
-    final_object_id = original_object_id
-    return {'ok': True, 'input_kind': resolved.get('input_kind'), 'input_value': resolved.get('input_value'), 'normalized_url': resolved.get('normalized_url'), 'original_object_id': original_object_id, 'resolved_object_id': final_object_id, 'draft_resolution': None}
 
 def match_remote_field_override(field_name: Any, args: argparse.Namespace) -> tuple[str, Any] | None:
     if not str(field_name or '').strip():
