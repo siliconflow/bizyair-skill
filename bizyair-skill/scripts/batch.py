@@ -1,5 +1,5 @@
 from __future__ import annotations
-import argparse, json, os, secrets, subprocess, sys, time, traceback
+import argparse, json, os, secrets, shlex, subprocess, sys, time, traceback
 from contextlib import contextmanager
 from pathlib import Path
 from paths import (
@@ -234,7 +234,7 @@ def build_batch_run_reply(tasks: list[dict], batch_dir: str | None = None) -> st
     lines.append('I will follow up on each task result separately rather than merging them into one.')
     if batch_dir:
         lines.append('')
-        lines.append(f'Next: `batch-status {batch_dir}`. Do not rerun batch-run: it resubmits and recharges every task.')
+        lines.append(status_next_line(batch_dir))
     return '\n'.join(lines).strip()
 
 def resolve_batch_concurrency(base_args: argparse.Namespace, requested: int | None, task_count: int) -> tuple[int, int, dict]:
@@ -531,7 +531,7 @@ def build_batch_status_reply(tasks: list[dict], batch_dir: str | None) -> str:
         files = ', '.join(f'`{f}`' for f in item.get('saved_files') or [])
         lines.append(f"- **{item.get('label')}**: {item.get('status')}" + (f", saved {files}" if files else ''))
     if active and batch_dir:
-        lines += ['', f'Next: `batch-status {batch_dir}`. Do not rerun batch-run: it resubmits and recharges every task.']
+        lines += ['', status_next_line(batch_dir)]
     return '\n'.join(lines)
 
 def build_batch_status_summary(status_path: Path, payload: dict) -> dict:
@@ -740,6 +740,9 @@ def handle_batch_worker(worker_file: str) -> None:
     payload['finished_at'] = int(time.time())
     write_batch_status_file(status_path, payload)
     append_supervisor_log(supervisor_log, 'worker finished')
+
+def status_next_line(batch_dir) -> str:
+    return f'Next: `batch-status {shlex.quote(str(batch_dir))}`. Do not rerun batch-run: it resubmits and recharges every task.'
 
 def enforce_batch_gates(base_args: argparse.Namespace, tasks: list[dict], requested_concurrency: int | None, *, phase: str) -> tuple[int, int, dict]:
     enforce_task_output_paths(tasks, phase=phase)
