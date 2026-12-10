@@ -11,20 +11,6 @@ from common import (
     COMMUNITY_URL, OFFICIAL_URL,
 )
 
-SUPPORTED_REMOTE_TYPES = {
-    'Application', 'Workflow', 'MCP', 'Checkpoint', 'LoRA', 'VAE', 'UNet',
-    'CLIP', 'CLIP Vision', 'ControlNet', 'Upscaler', 'Embedding', 'Other',
-}
-
-REMOTE_TYPE_ALIASES = {
-    'image': 'Application', 'application': 'Application', 'app': 'Application',
-    'video': 'Workflow', 'workflow': 'Workflow', 'mcp': 'MCP',
-    'model': 'Checkpoint', 'checkpoint': 'Checkpoint', 'lora': 'LoRA',
-    'vae': 'VAE', 'unet': 'UNet', 'clip': 'CLIP', 'clip vision': 'CLIP Vision',
-    'controlnet': 'ControlNet', 'upscaler': 'Upscaler', 'embedding': 'Embedding',
-    'other': 'Other',
-}
-
 SUPPORTED_SORTS = {'Most Used', 'Recently', 'Most Liked', 'Auto'}
 SORT_ALIASES = {
     'recent': 'Recently', 'recently': 'Recently', 'new': 'Recently', 'latest': 'Recently',
@@ -47,12 +33,6 @@ def list_parser(command: str, *, default_limit: int) -> argparse.ArgumentParser:
     p.add_argument('--base-models')
     p.add_argument('--limit', type=cliargs.positive_int, default=default_limit)
     return p
-
-def resolve_remote_type(value: str | None) -> str | None:
-    if value is None or not str(value).strip():
-        return None
-    raw = str(value).strip()
-    return REMOTE_TYPE_ALIASES.get(common.normalized_text(raw), raw)
 
 def remote_list_endpoint(remote_source: str) -> str:
     return OFFICIAL_URL if common.normalized_text(remote_source) == 'official' else COMMUNITY_URL

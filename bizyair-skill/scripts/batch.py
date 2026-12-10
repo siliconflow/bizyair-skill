@@ -196,23 +196,9 @@ def request_id_from_log(log_path: str | None) -> str | None:
     ids = [line.split('REQUEST_ID:', 1)[1].strip() for line in lines if line.startswith('REQUEST_ID:')]
     return ids[-1] if ids else None
 
-def resolve_task_run_manifest_path(output_path: str | None) -> Path | None:
-    if not output_path:
-        return None
-    candidate = Path(output_path)
-    if candidate.is_dir() or not candidate.suffix:
-        manifest_path = candidate / 'run.json'
-        if manifest_path.exists():
-            return manifest_path
-        nested = sorted(candidate.glob('*/run.json'), key=lambda p: p.stat().st_mtime)
-        return nested[-1] if nested else None
-    sidecar = candidate.with_name(candidate.name + '.run.json')
-    return sidecar if sidecar.exists() else None
-
-
-def inspect_task_run_manifest(output_path: str | None) -> tuple[dict | None, str | None, str | None]:
-    manifest_path = resolve_task_run_manifest_path(output_path)
-    if manifest_path is None:
+def inspect_task_run_manifest(output_path: str | None, request_id: str | None) -> tuple[dict | None, str | None, str | None]:
+    manifest_path = api.output_destination(output_path).manifest(request_id) if output_path and request_id else None
+    if manifest_path is None or not manifest_path.exists():
         return None, 'run_manifest_missing', 'run.json was not found under the task output path'
     try:
         raw = manifest_path.read_text(encoding='utf-8')
@@ -538,11 +524,14 @@ def resolve_batch_status_path(target: str | None) -> Path | None:
         return candidate / BATCH_STATUS_FILENAME
     return candidate
 
-def build_batch_ended_reply(tasks: list[dict]) -> str:
-    lines = ['This batch has ended.', '']
+def build_batch_status_reply(tasks: list[dict], batch_dir: str | None) -> str:
+    active = any(task.get('status') in ('queued', 'running') for task in tasks)
+    lines = ['This batch is still in progress.' if active else 'This batch has ended.', '']
     for item in tasks:
         files = ', '.join(f'`{f}`' for f in item.get('saved_files') or [])
         lines.append(f"- **{item.get('label')}**: {item.get('status')}" + (f", saved {files}" if files else ''))
+    if active and batch_dir:
+        lines += ['', f'Next: `batch-status {batch_dir}`. Do not rerun batch-run: it resubmits and recharges every task.']
     return '\n'.join(lines)
 
 def build_batch_status_summary(status_path: Path, payload: dict) -> dict:
@@ -561,7 +550,7 @@ def build_batch_status_summary(status_path: Path, payload: dict) -> dict:
         'worker_error': payload.get('worker_error'),
         'task_count': payload.get('task_count') if payload.get('task_count') is not None else len(tasks),
         'task_status_counts': task_status_counts,
-        'reply_markdown': payload.get('reply_markdown') if not tasks or any(t.get('status') in ('queued', 'running') for t in tasks) else build_batch_ended_reply(tasks),
+        'reply_markdown': build_batch_status_reply(tasks, payload.get('batch_dir')),
         'tasks': [
             {
                 'index': task.get('index'),
@@ -578,7 +567,7 @@ def build_batch_status_summary(status_path: Path, payload: dict) -> dict:
         ],
     }
 
-def handle_batch_status(target: str | None) -> None:
+def handle_batch_status(target: str | None, reply_format: str) -> None:
     status_path = resolve_batch_status_path(target)
     if status_path is None:
         print(json.dumps({
@@ -595,7 +584,8 @@ def handle_batch_status(target: str | None) -> None:
             'status_path': str(status_path),
         }, ensure_ascii=False, indent=2), file=sys.stderr)
         sys.exit(2)
-    print(json.dumps(build_batch_status_summary(status_path, payload), ensure_ascii=False, indent=2))
+    summary = build_batch_status_summary(status_path, payload)
+    print(json.dumps(summary, ensure_ascii=False, indent=2) if reply_format == 'json' else summary['reply_markdown'])
     tasks = [t for t in payload.get('tasks') or [] if isinstance(t, dict)]
     if tasks and all(t.get('status') in ('completed', 'failed') for t in tasks):
         key = api.resolve_api_key(None)
@@ -714,7 +704,7 @@ def handle_batch_worker(worker_file: str) -> None:
                 if ret != 0:
                     task['status'] = 'failed'
                 else:
-                    manifest, manifest_error, manifest_detail = inspect_task_run_manifest(task.get('output_path'))
+                    manifest, manifest_error, manifest_detail = inspect_task_run_manifest(task.get('output_path'), task['request_id'])
                     if manifest_error:
                         task['status'] = 'failed'
                         task['failure_reason'] = manifest_error
@@ -794,14 +784,11 @@ def handle_batch_run(base_args: argparse.Namespace) -> None:
     payload_tasks = []
     for (entry, task) in zip(planned, tasks):
         index = entry['index']
-        output_path = Path(task.get('output') or batch_output_dir / f'task-{index:02d}-output')
-        if not output_path.suffix:
-            output_path.mkdir(parents=True, exist_ok=True)
-        output_path = output_path.resolve()
+        output_path = Path(task.get('output') or batch_output_dir / f'task-{index:02d}-output').resolve()
         command = [sys.executable, str(CLI_SCRIPT), *entry['command'], '-o', str(output_path), '--confirm-run']
         payload_tasks.append({**entry, 'status': 'queued', 'log_path': str((batch_dir / f'task-{index:02d}.log').resolve()), 'output_path': str(output_path), 'command': command})
     reply_markdown = f"These tasks are queued for batch execution as separate tasks.\n\n- Configured task limit: {policy['max_tasks']}\n- Task count this time: {len(payload_tasks)}\n- Configured concurrency limit: {policy['max_concurrency']}\n- Concurrency you requested: {requested_concurrency}\n- Effective concurrency limit: {effective_concurrency}\n\n" + build_batch_run_reply(payload_tasks, str(batch_dir.resolve()))
-    payload = {'mode': 'batch_run', 'version': 2, 'task_count': len(payload_tasks), 'requested_concurrency': requested_concurrency, 'effective_concurrency': effective_concurrency, 'configured_max_concurrency': policy['max_concurrency'], 'system_max_concurrency': policy['system_max_concurrency'], 'configured_max_tasks': policy['max_tasks'], 'system_max_tasks': policy['system_max_tasks'], 'batch_dir': str(batch_dir.resolve()), 'batch_output_dir': str(batch_output_dir.resolve()), 'status_path': str(status_path.resolve()), 'supervisor_log': str(supervisor_log.resolve()), 'worker_heartbeat_path': str(heartbeat_path.resolve()), 'scheduler_status': 'queued', 'balance_before_credits': _batch_balance(base_args.api_key), 'reply_markdown': reply_markdown, 'tasks': payload_tasks}
+    payload = {'mode': 'batch_run', 'version': 2, 'task_count': len(payload_tasks), 'requested_concurrency': requested_concurrency, 'effective_concurrency': effective_concurrency, 'configured_max_concurrency': policy['max_concurrency'], 'system_max_concurrency': policy['system_max_concurrency'], 'configured_max_tasks': policy['max_tasks'], 'system_max_tasks': policy['system_max_tasks'], 'batch_dir': str(batch_dir.resolve()), 'batch_output_dir': str(batch_output_dir.resolve()), 'status_path': str(status_path.resolve()), 'supervisor_log': str(supervisor_log.resolve()), 'worker_heartbeat_path': str(heartbeat_path.resolve()), 'scheduler_status': 'queued', 'balance_before_credits': _batch_balance(base_args.api_key), 'tasks': payload_tasks}
     write_batch_status_file(status_path, payload)
     write_json_file_atomic(worker_file, payload)
     worker_env = dict(os.environ)
@@ -835,6 +822,5 @@ def handle_batch_run(base_args: argparse.Namespace) -> None:
         'watchdog_pid': watchdog_pid,
         'watchdog_status': watchdog_status,
         'watchdog_log': str(watchdog_log.resolve()),
-        'reply_markdown': reply_markdown,
     })
-    print(json.dumps(build_public_batch_payload(payload), ensure_ascii=False, indent=2))
+    print(json.dumps({**build_public_batch_payload(payload), 'reply_markdown': reply_markdown}, ensure_ascii=False, indent=2))

@@ -3,11 +3,12 @@ import argparse, base64, functools, hashlib, hmac, json, mimetypes, os, random, 
 from email.utils import formatdate
 from pathlib import Path
 from paths import load_config_json, resolve_output_root
-from typing import Any, Callable
+from typing import Any, Callable, NamedTuple
 
 import remote
 import search
 import common
+from target import number
 import oss_multipart
 from common import (
     BIZY_MODEL_DETAIL_URL, CREATE_URL, DEFAULT_TIMEOUT, DETAIL_URL,
@@ -40,7 +41,7 @@ def is_placeholder_api_key(value: str | None) -> bool:
     token = re.sub(r'[\s_-]+', '_', lowered)
     return token.startswith('your_') and 'key' in token
 
-def normalize_model_types(value: str | list[str] | tuple[str, ...] | None) -> list[str]:
+def comma_values(value: str | list[str] | tuple[str, ...] | None) -> list[str]:
     if not value:
         return []
     if isinstance(value, str):
@@ -54,17 +55,15 @@ def normalize_model_types(value: str | list[str] | tuple[str, ...] | None) -> li
             result.append(text)
     return result
 
-def fetch_remote_models(*, remote_source: str='community', page: int=1, page_size: int=10, keyword: str | None=None, sort: str | None=None, model_types: str | list[str] | tuple[str, ...] | None=None, base_models: str | None=None) -> dict[str, Any]:
+def fetch_remote_models(*, remote_source: str='community', page: int=1, page_size: int=10, keyword: str | None=None, sort: str | None=None, model_types: str | list[str] | tuple[str, ...] | None=None, base_models: str | list[str] | None=None) -> dict[str, Any]:
     resolved_sort = sort or ('Auto' if common.normalized_text(remote_source) == 'official' else 'Most Used')
     params: list[tuple[str, Any]] = [('current', page), ('page_size', page_size), ('sort', resolved_sort)]
     if keyword is not None:
         params.append(('keyword', keyword))
-    for model_type in normalize_model_types(model_types):
+    for model_type in comma_values(model_types):
         params.append(('model_types', model_type))
-    if base_models:
-        params.append(('base_models', base_models))
-    if common.normalized_text(remote_source) == 'official':
-        params.append(('mode', 'official'))
+    for base_model in comma_values(base_models):
+        params.append(('base_models', base_model))
     return safe_request_json_public('GET', remote.remote_list_endpoint(remote_source), params=params)
 
 def collect_rows(fetch_page: Callable[[int, int], tuple[list[Any], int | None]], limit: int | None, max_page_size: int) -> tuple[list[Any], int | None]:
@@ -255,8 +254,8 @@ def safe_request_json(method: str, url: str, api_key: str, *, params: dict[str, 
         return {'ok': False, 'status': None, 'error': {'message': str(e)}}
 
 def diagnose_remote_numeric_id(api_key: str | None, raw_id: str) -> dict[str, Any]:
-    result: dict[str, Any] = {'input_id': str(raw_id), 'is_numeric': str(raw_id).isdigit(), 'matched_remote_bizy_model': None, 'matched_webapp': None, 'matched_local_web_app': None, 'suspected_id_kind': None, 'guidance': []}
-    if not str(raw_id).isdigit():
+    result: dict[str, Any] = {'input_id': str(raw_id), 'is_numeric': bool(number(raw_id)), 'matched_remote_bizy_model': None, 'matched_webapp': None, 'matched_local_web_app': None, 'suspected_id_kind': None, 'guidance': []}
+    if not number(raw_id):
         result['suspected_id_kind'] = 'non_numeric'
         result['guidance'] = ['I checked and the ID you gave is not purely numeric, so the system cannot pinpoint it directly.', 'The safest way is to send me the full page link, or tell me a bit more about what it does, and I will look it up for you~']
         return result
@@ -540,22 +539,18 @@ def create_model(api_key: str, *, name: str, model_type: str, versions: list[dic
     })
 
 
-def model_exists(api_key: str, name: str, model_type: str) -> bool | None:
+def model_exists(api_key: str, name: str, model_type: str) -> bool:
     resp = safe_request_json('GET', common.MODEL_EXISTS_URL, api_key, params={'name': name, 'type': model_type})
     if result_is_ok(resp):
         return True
-    error = resp.get('error') if isinstance(resp, dict) else None
-    code = (error or {}).get('code')
-    if code == 20224 or resp.get('status') == 404:
+    error = resp.get('error')
+    if resp.get('status') == 404 or (isinstance(error, dict) and error.get('code') == 20224):
         return False
-    return None
+    require_ok(resp, 'model-exists')
 
 
 def fetch_base_models(api_key: str) -> list[str]:
-    resp = safe_request_json('GET', common.BASE_MODEL_DICT_URL, api_key)
-    data = extract_result_data(resp)
-    if not isinstance(data, dict):
-        return []
+    data = extract_result_data(require_ok(safe_request_json('GET', common.BASE_MODEL_DICT_URL, api_key), 'base-model-dictionary'))
     models = []
     for item in data.get('base_models') or []:
         value = item.get('value') if isinstance(item, dict) else item
@@ -665,124 +660,79 @@ def download_file(url: str, output_path: str, *, preferred_ext: str | None=None)
         raise last_exc
     raise RuntimeError(f'Download failed: {url}')
 
-def resolve_indexed_output_path(output_path: str | None, *, index: int, total: int, preferred_ext: str | None=None) -> str:
-    default_output_root = resolve_output_root()
-    if total <= 1:
-        if output_path:
-            candidate = Path(output_path)
-            if candidate.is_dir() or not candidate.suffix:
-                inferred_ext = normalize_output_extension(preferred_ext) or '.bin'
-                return str((candidate / f'result{inferred_ext}').resolve())
-            return output_path
-        inferred_ext = normalize_output_extension(preferred_ext) or '.bin'
-        return str((default_output_root / f'result{inferred_ext}').resolve())
-    if output_path:
-        base_path = Path(output_path)
-        if base_path.is_dir() or not base_path.suffix:
-            base_path = base_path / 'result'
-    else:
-        base_path = default_output_root / 'result'
-    preferred = normalize_output_extension(preferred_ext)
-    suffix = preferred or base_path.suffix
-    if base_path.suffix:
-        base_name = base_path.stem
-        return str(base_path.with_name(f'{base_name}-{index:02d}{suffix or base_path.suffix}').resolve())
-    return str(base_path.with_name(f"{base_path.name}-{index:02d}{suffix or ''}").resolve())
+OUTPUT_FILE_EXTENSIONS = frozenset({'.png', '.jpg', '.jpeg', '.webp', '.gif', '.mp4', '.mov', '.webm', '.mkv', '.m4v', '.mp3', '.wav', '.flac', '.m4a', '.ogg', '.txt', '.json'})
 
-def task_output_dir(output_path: str | None, request_id: str | None) -> str | None:
-    raw = str(output_path).strip() if output_path else ''
-    if not raw:
-        return None
-    candidate = Path(raw).expanduser()
-    token = re.sub(r'[^0-9A-Za-z._-]+', '-', str(request_id or '')).strip('-')
-    if (candidate.suffix and not candidate.is_dir()) or not token:
-        return str(candidate)
-    return str((candidate / token).resolve())
+class Output(NamedTuple):
+    path: Path
+    is_file: bool
+
+    def folder(self, request_id: str | None) -> Path:
+        token = re.sub(r'[^0-9A-Za-z._-]+', '-', str(request_id or '')).strip('-')
+        return self.path.parent if self.is_file else self.path / token if token else self.path
+
+    def manifest(self, request_id: str | None) -> Path:
+        return self.path.with_name(self.path.name + '.run.json') if self.is_file else self.folder(request_id) / 'run.json'
+
+def output_destination(text: str) -> Output:
+    path = Path(text).expanduser().resolve()
+    named_file = not text.endswith(('/', os.sep)) and not path.is_dir() and path.suffix.lower() in OUTPUT_FILE_EXTENSIONS
+    return Output(path, named_file)
 
 def new_run_dir(slug: str | None, request_id: str | None=None) -> Path:
-    from paths import resolve_output_root
     token = re.sub(r'[^0-9A-Za-z._-]+', '-', str(request_id or '')).strip('-') or str(time.time_ns())
     run_dir = (resolve_output_root() / f"{time.strftime('%Y%m%d-%H%M%S')}-{slug or 'run'}-{token}").resolve()
     run_dir.mkdir(parents=True, exist_ok=True)
     return run_dir
 
+def flatten_outputs(outputs: list[dict[str, Any]] | dict[str, Any] | None) -> tuple[list[dict[str, Any]], list[str]]:
+    if isinstance(outputs, dict):
+        media = [{'media_type': kind, 'object_url': str(url), 'output_ext': normalize_output_extension(Path(urllib.parse.urlparse(str(url)).path).suffix)}
+                 for kind in ('images', 'videos', 'audios') for url in outputs.get(kind) or []]
+        return media, [str(text) for text in outputs.get('texts') or []]
+    return [item for item in outputs or [] if isinstance(item, dict)], []
 
-def download_outputs(outputs: list[dict[str, Any]], output_path: str | None) -> list[str]:
-    saved_paths: list[str] = []
-    total = len(outputs)
-    for (index, item) in enumerate(outputs, start=1):
-        object_url = item.get('object_url')
-        if not object_url:
-            raise ValueError(f'output #{index} missing object_url')
-        target_path = resolve_indexed_output_path(output_path, index=index, total=total, preferred_ext=item.get('output_ext'))
-        saved_paths.append(download_file(object_url, target_path, preferred_ext=item.get('output_ext')))
-    return saved_paths
-
-def download_outputs_safe(outputs: list[dict[str, Any]], output_path: str | None) -> tuple[list[dict[str, Any]], list[str], list[dict[str, Any]]]:
-    saved_outputs: list[dict[str, Any]] = []
-    saved_paths: list[str] = []
-    download_errors: list[dict[str, Any]] = []
-    total = len(outputs)
-    for (index, item) in enumerate(outputs, start=1):
-        object_url = item.get('object_url')
-        if not object_url:
-            download_errors.append({'index': index, 'url': None, 'error': 'missing object_url'})
-            continue
-        try:
-            target_path = resolve_indexed_output_path(output_path, index=index, total=total, preferred_ext=item.get('output_ext'))
-            saved_paths.append(download_file(object_url, target_path, preferred_ext=item.get('output_ext')))
-            saved_outputs.append(item)
-        except Exception as exc:
-            download_errors.append({'index': index, 'url': object_url, 'error': str(exc)})
-    return saved_outputs, saved_paths, download_errors
-
-def run_manifest_file(output_path: str | None, run_dir: str | Path) -> Path:
-    raw = str(output_path).strip() if output_path else ''
-    if raw:
-        candidate = Path(raw).expanduser().resolve()
-        if candidate.suffix and not candidate.is_dir():
-            return candidate.with_name(candidate.name + '.run.json')
-        return (candidate / 'run.json').resolve()
-    return (Path(run_dir) / 'run.json').resolve()
-
-def write_run_manifest(output_path: str | None, *, request_id: str | None, outputs: list[dict[str, Any]], saved_files: list[str], download_errors: list[dict[str, Any]] | None=None, slug: str | None=None, prompt: str | None=None, params: dict[str, Any] | None=None) -> dict[str, Any]:
-    raw_output = str(output_path).strip() if output_path else ''
-    if raw_output:
-        candidate = Path(raw_output).expanduser().resolve()
-        if candidate.is_dir():
-            run_dir = candidate
-        elif candidate.suffix:
-            run_dir = candidate.parent
+def save_outputs(outputs: list[dict[str, Any]] | dict[str, Any] | None, out: Output | None, request_id: str | None, *, slug: str | None=None, endpoint: str | None=None, prompt: str | None=None, params: dict[str, Any] | None=None) -> dict[str, Any]:
+    folder = out.folder(request_id) if out else new_run_dir(slug, request_id)
+    manifest_path = out.manifest(request_id) if out else folder / 'run.json'
+    items, texts = flatten_outputs(outputs)
+    saved: list[dict[str, Any]] = []
+    errors: list[dict[str, Any]] = []
+    for index, item in enumerate(items, start=1):
+        ext = normalize_output_extension(item.get('output_ext')) or ''
+        if out and out.is_file:
+            target = out.path if len(items) == 1 else out.path.with_name(f'{out.path.stem}-{index:02d}{ext or out.path.suffix}')
         else:
-            run_dir = candidate
-    elif saved_files:
-        run_dir = Path(saved_files[0]).expanduser().resolve().parent
-    else:
-        from paths import resolve_output_root
-        run_dir = resolve_output_root()
-    run_dir.mkdir(parents=True, exist_ok=True)
+            target = folder / (f'result{ext}' if len(items) == 1 else f'result-{index:02d}{ext}')
+        try:
+            if not item.get('object_url'):
+                raise ValueError('missing object_url')
+            saved.append({'file': download_file(item['object_url'], str(target), preferred_ext=item.get('output_ext')), 'output': item})
+        except Exception as exc:
+            errors.append({'index': index, 'media_type': item.get('media_type'), 'url': item.get('object_url'), 'error': str(exc)})
+    prefix = f'{out.path.stem}-text' if out and out.is_file else 'text'
+    for index, text in enumerate(texts, start=1):
+        text_path = folder / f'{prefix}-{index:02d}.txt'
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            text_path.write_text(text, encoding='utf-8')
+            saved.append({'file': str(text_path.resolve()), 'output': {'media_type': 'texts'}})
+        except Exception as exc:
+            errors.append({'index': index, 'media_type': 'texts', 'error': str(exc)})
     manifest: dict[str, Any] = {
-        'slug': slug,
-        'request_id': request_id,
-        'status': 'Success',
-        'saved_at': int(time.time()),
-        'output_path': str(run_dir),
-        'outputs': outputs or [],
-        'saved_files': saved_files or [],
-        'download_errors': download_errors or [],
-        'prompt': prompt,
-        'params': params or {},
+        'slug': slug, 'endpoint': endpoint, 'request_id': request_id, 'status': 'Success', 'saved_at': int(time.time()),
+        'output_path': str(folder), 'outputs': outputs or [], 'saved_files': [entry['file'] for entry in saved],
+        'download_errors': errors, 'prompt': prompt, 'params': params or {}, 'manifest_path': str(manifest_path),
     }
-    manifest_path = run_manifest_file(output_path, run_dir)
-    manifest['manifest_path'] = str(manifest_path.resolve())
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-    return manifest
+    return {**manifest, 'saved': saved}
 
-def emit_downloaded_outputs(outputs: list[dict[str, Any]], saved_paths: list[str]) -> None:
+def emit_downloaded_outputs(manifest: dict[str, Any]) -> None:
     video_exts = ('.mp4', '.mov', '.webm', '.mkv', '.m4v')
-    print(f'OUTPUT_COUNT:{len(saved_paths)}')
-    for (index, saved) in enumerate(saved_paths, start=1):
-        output_meta = outputs[index - 1] if index - 1 < len(outputs) else {}
+    saved_entries = manifest['saved']
+    print(f'OUTPUT_COUNT:{len(saved_entries)}')
+    for (index, entry) in enumerate(saved_entries, start=1):
+        saved, output_meta = entry['file'], entry['output']
         object_url = output_meta.get('object_url') or ''
         print(f'OUTPUT_FILE:{saved}')
         if object_url:

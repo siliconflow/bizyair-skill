@@ -9,10 +9,10 @@ from typing import Any
 
 import api
 import cliargs
+from target import number
 import common
 import oss_multipart
 
-MODEL_TYPES = ('Checkpoint', 'VAE', 'UNet', 'LoRA', 'Controlnet', 'CLIP', 'Upscaler', 'Detection', 'Other')
 
 MODEL_FILE_EXTS = {'.safetensors', '.ckpt', '.pt', '.pth', '.bin', '.sft'}
 
@@ -26,7 +26,7 @@ MAX_INTRO_CHARS = 5000
 MAX_MODEL_BYTES = 200 * 1024 * 1024 * 1024
 DEFAULT_UPLOAD_CONCURRENCY = 6
 
-MODEL_TYPE_HELP = ', '.join(MODEL_TYPES)
+MODEL_TYPE_HELP = ', '.join(common.PUBLISHABLE_MODEL_TYPES)
 
 
 def _fmt_size(size: Any) -> str:
@@ -44,7 +44,7 @@ def _fmt_size(size: Any) -> str:
 def _parse_args(rest: list[str]) -> dict[str, Any]:
     p = cliargs.parser('model-publish')
     p.add_argument('--name', '-n')
-    p.add_argument('--type', '-t')
+    p.add_argument('--type', '-t', type=cliargs.model_type(common.PUBLISHABLE_MODEL_TYPES))
     p.add_argument('--file', '-p', dest='files', action='append', default=[])
     p.add_argument('--base-model', '-b', dest='base_models', action='append', default=[])
     p.add_argument('--version', '-v', dest='versions', action='append', default=[])
@@ -106,9 +106,6 @@ def _validate(options: dict[str, Any], versions: list[dict[str, Any]]) -> None:
     model_type = str(options.get('type') or '').strip()
     if not model_type:
         print(f'Missing --type: the model type is required ({MODEL_TYPE_HELP})', file=sys.stderr)
-        raise SystemExit(2)
-    if model_type not in MODEL_TYPES:
-        print(f'Unsupported --type: {model_type}\nSupported: {MODEL_TYPE_HELP}', file=sys.stderr)
         raise SystemExit(2)
     for item in versions:
         file_path = item['file']
@@ -194,12 +191,7 @@ def _plan_card(options: dict[str, Any], versions: list[dict[str, Any]], *, note:
 
 
 def _base_model_warning(api_key: str, versions: list[dict[str, Any]]) -> str | None:
-    try:
-        allowed = api.fetch_base_models(api_key)
-    except Exception:
-        return None
-    if not allowed:
-        return None
+    allowed = api.fetch_base_models(api_key)
     unknown = []
     for item in versions:
         if item['base_model'] not in allowed and item['base_model'] not in unknown:
@@ -371,15 +363,10 @@ def cmd_model_publish(rest: list[str]) -> None:
             print(f'[{index}/{len(versions)}] Computing signature for {Path(item["resolved_file"]).name} ...', file=sys.stderr)
             signature = api.model_file_signature(item['resolved_file'])
             item['sign'] = signature['sign']
-        try:
-            exists = api.model_exists(api_key, str(options['name']).strip(), str(options['type']).strip())
-        except Exception:
-            exists = None
+        exists = api.model_exists(api_key, str(options['name']).strip(), str(options['type']).strip())
         card = _plan_card(options, versions, note='--dry-run: local validation, signature computation and two read-only platform checks (base-model dictionary + duplicate name); no files are uploaded and no model is created.')
         card['dry_run'] = True
         card['name_exists'] = exists
-        if exists is None:
-            card['name_check'] = 'could not run: the name lookup failed, so name_exists is unknown'
         if warning:
             card['base_model_warning'] = warning
         print(json.dumps(card, ensure_ascii=False, indent=2))
@@ -392,9 +379,6 @@ def cmd_model_publish(rest: list[str]) -> None:
     name = str(options['name']).strip()
     model_type = str(options['type']).strip()
     exists = api.model_exists(api_key, name, model_type)
-    if exists is None:
-        print(f'Could not check whether a model named {name} ({model_type}) already exists, so nothing was uploaded. Rerun the same command; if it keeps failing, check the network and the API key.', file=sys.stderr)
-        raise SystemExit(1)
     if exists:
         print(f'A model with the same name already exists: {name} ({model_type}). Pick another --name, or have the user delete the old model on bizyair.ai first.', file=sys.stderr)
         raise SystemExit(1)
@@ -437,7 +421,7 @@ def cmd_model_publish(rest: list[str]) -> None:
     data = api.extract_result_data(create_resp) or {}
     model_id = data.get('id')
     version_ids = data.get('version_ids') or []
-    page_url = common.MY_MODEL_PAGE_URL.format(id=model_id) if model_id else None
+    page_url = common.MY_MODEL_PAGE_URL.format(id=model_id) if number(model_id) else None
 
     result: dict[str, Any] = {
         'ok': True,

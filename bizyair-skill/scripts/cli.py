@@ -242,7 +242,7 @@ def _modelzoo_price(rest: list[str]):
     endpoint = args.target.id
     key = _api.require_api_key(args.api_key)
     data = _api.extract_result_data(_api.require_ok(modelzoo.get_price(key, endpoint), 'modelzoo-price'))
-    detail = _api.extract_result_data(modelzoo.get_detail(key, endpoint))
+    detail = _api.extract_result_data(_api.require_ok(modelzoo.get_detail(key, endpoint), 'modelzoo-detail'))
     facts = run_report.price_facts(price_data=data, min_credits=detail.get("min_credits"))
     if args.reply_format == 'json':
         _dump_json({'endpoint': endpoint, 'price': facts, 'price_table': data}, value_limit=None if args.full else DEFAULT_VALUE_LIMIT)
@@ -307,11 +307,12 @@ def _modelzoo_run(rest: list[str]):
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=2) as pool:
         after_future = pool.submit(run_report.balance, key) if track_cost else None
-        manifest = modelzoo.save_task_outputs(
+        manifest = _api.save_outputs(
             outputs,
             output,
+            request_id,
+            slug=endpoint,
             endpoint=endpoint,
-            request_id=request_id,
             prompt=plan["normalized"].get("prompt"),
             params=payload,
         ) if ok else {}
@@ -321,7 +322,7 @@ def _modelzoo_run(rest: list[str]):
         status=status, model=detail_data.get("display_name") or endpoint, id=endpoint, request_id=request_id,
         millis=(final.get("cost_times") or {}).get("total_cost_time"), message=final.get("message"),
         error_code=final.get("error_code"), before=balance_before, after=balance_after, batch_child=not track_cost,
-        next=f"modelzoo-status {request_id} -o {output or '<dir>'}")))
+        next=f"modelzoo-status {request_id} -o {output.path if output else '<dir>'}")))
     if ok:
         for media_type in ("texts", "images", "videos", "audios"):
             for url in outputs.get(media_type) or []:
@@ -341,14 +342,14 @@ def _modelzoo_status(rest: list[str]):
     import api as _api
 
     p = _endpoint_parser('modelzoo-status')
-    p.add_argument('-o', '--output')
+    p.add_argument('-o', '--output', type=_api.output_destination)
     args = p.parse_args(rest)
     request_id = args.target.id
     key = _api.require_api_key(args.api_key)
     result = _api.require_ok(modelzoo.query_task(key, request_id), 'modelzoo-status')
     data = (result.get("data") or {}).get("data") or result.get("data") or {}
     if args.output and data.get("status") == "Success":
-        manifest = modelzoo.save_task_outputs(data.get("outputs"), args.output, request_id=request_id)
+        manifest = _api.save_outputs(data.get("outputs"), args.output, request_id)
         data = {**data, **{k: manifest[k] for k in ("saved_files", "manifest_path", "download_errors")}}
     _dump_json(data, value_limit=None if args.full else DEFAULT_VALUE_LIMIT)
     if data.get("download_errors"):

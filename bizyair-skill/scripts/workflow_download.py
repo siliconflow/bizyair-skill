@@ -90,14 +90,8 @@ def _resolve_output_path(
     if not output_arg:
         return (paths.resolve_output_root() / "workflows" / filename).resolve()
 
-    expanded = Path(os.path.expandvars(os.path.expanduser(str(output_arg)))).resolve()
-    if expanded.exists() and expanded.is_dir():
-        return (expanded / filename).resolve()
-    if str(output_arg).endswith(("/", os.sep)):
-        return (expanded / filename).resolve()
-    if expanded.suffix.lower() == ".json":
-        return expanded
-    return (expanded / filename).resolve()
+    out = api.output_destination(os.path.expandvars(str(output_arg)))
+    return out.path if out.is_file else (out.path / filename).resolve()
 
 
 def _allocate_path(path: Path, *, force: bool) -> Path:

@@ -12,8 +12,8 @@ from typing import Any
 import api
 import cliargs
 import common
-import publish
 import run_report
+from target import number
 
 INSTALL_COMMAND = 'curl -fsSL https://storage.bizyair.ai/cli-community/install.sh | sh'
 BINARY_NAME = 'bizyair-community'
@@ -84,7 +84,7 @@ def _parse_args(rest: list[str]) -> dict[str, Any]:
     cliargs.flag_or_positional(p, '--source-url')
     p.add_argument('--source', choices=sorted(SOURCES))
     p.add_argument('--name', '-n', '--model-name', dest='name')
-    p.add_argument('--type', '-t')
+    p.add_argument('--type', '-t', type=cliargs.model_type(common.PUBLISHABLE_MODEL_TYPES))
     p.add_argument('--base-model', '-b')
     p.add_argument('--cover-model')
     p.add_argument('--max-description-length', type=cliargs.positive_int, default=DEFAULT_MAX_DESCRIPTION)
@@ -100,9 +100,6 @@ def _parse_args(rest: list[str]) -> dict[str, Any]:
 
 
 def validate(options: dict[str, Any]) -> str:
-    if options['type'] and options['type'] not in publish.MODEL_TYPES:
-        print(f'--type must be one of: {publish.MODEL_TYPE_HELP} (got {options["type"]})', file=sys.stderr)
-        raise SystemExit(2)
     url = str(options['source_url'] or '').strip()
     if not url:
         print('Missing --source-url (a Civitai / HuggingFace / ModelScope link)', file=sys.stderr)
@@ -169,19 +166,16 @@ def parse_output(lines: list[str]) -> dict[str, Any]:
             name = head.split('"', 1)[0]
             info['model_name'] = name or info['model_name']
             for token in text.replace('(', ' ').replace(')', ' ').split():
-                if token.isdigit():
+                if number(token):
                     info['version_count'] = int(token)
         if 'published model id=' in lower:
             info['published'] = True
             tail = text.split('id=', 1)[1]
             id_part = tail.split()[0].rstrip(',')
-            try:
-                info['model_id'] = int(id_part)
-            except ValueError:
-                info['model_id'] = id_part
+            info['model_id'] = int(id_part) if number(id_part) else id_part
             if 'version_ids=' in tail:
                 ids_part = tail.split('version_ids=', 1)[1].split()[0]
-                info['version_ids'] = [int(piece) for piece in ids_part.split(',') if piece.strip().isdigit()]
+                info['version_ids'] = [int(piece) for piece in ids_part.split(',') if number(piece)]
         if 'already published, skipping' in lower:
             info['skipped'] = True
         if lower.startswith('error') or ' failed' in lower:
@@ -268,8 +262,6 @@ def error_hints(log_tail: list[str]) -> list[str]:
         hints.append('Cannot infer the base model: add `--base-model "FLUX.1 D"` (must be a platform dictionary value; look it up with the dictionary command outside `cli.py info`).')
     if 'no cover images' in text:
         hints.append('The source site has no usable cover: add `--generate-covers` (this calls a text-to-image model and consumes credits).')
-    if 'invalid --type' in text:
-        hints.append('Type spelling must match the platform enum: `Controlnet`, not `ControlNet`.')
     if 'api key is invalid' in text or ' 401' in text:
         hints.append('Invalid API key: check `config.json` or `--api-key`; reposting needs a key with publish permission.')
     if 'already published' in text:
@@ -326,7 +318,7 @@ def cmd_model_repost(rest: list[str]) -> None:
         'version_ids': info.get('version_ids') or [],
         'version_count': info.get('version_count'),
     }
-    if model['id'] is not None and str(model['id']).isdigit():
+    if number(model['id']):
         model['page_url'] = common.MY_MODEL_PAGE_URL.format(id=model['id'])
 
     payload: dict[str, Any] = {

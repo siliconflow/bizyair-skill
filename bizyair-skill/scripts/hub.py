@@ -12,8 +12,8 @@ import common
 from target import accepting
 from remote import SUPPORTED_SORTS, resolve_list_sort as resolve_sort
 from common import (
-    COMMUNITY_APP_URL as APP_PAGE_URL, COMMUNITY_URL,
-    COMMUNITY_WORKFLOW_URL as MODEL_PAGE_URL, MY_MODEL_PAGE_URL, OFFICIAL_URL,
+    COMMUNITY_APP_URL as APP_PAGE_URL,
+    COMMUNITY_WORKFLOW_URL as MODEL_PAGE_URL, MY_MODEL_PAGE_URL,
 )
 
 META_BASE = 'https://meta.bizyair.ai'
@@ -22,37 +22,7 @@ DETAIL_URL = MODELS_URL + '/{model_id}/detail'
 USER_MODELS_URL = META_BASE + '/v1/userspace/{user_id}/bizy_models'
 
 
-KNOWN_TYPES = [
-    'Checkpoint', 'LoRA', 'VAE', 'UNet', 'CLIP', 'Controlnet',
-    'Upscaler', 'Detection', 'Workflow', 'Application', 'Other',
-]
-
 MAX_MARKDOWN_IMAGES = 6
-
-
-def normalize_split(value: Any) -> list[str]:
-    if isinstance(value, (list, tuple)):
-        parts = [str(v) for v in value]
-    else:
-        parts = str(value or '').replace('，', ',').split(',')
-    return [p.strip() for p in parts if p.strip()]
-
-
-def list_models(keyword: str | None=None, *, source: str='community', model_types: Any=None, base_models: Any=None, sort: str | None=None, page: int=1, page_size: int=20) -> dict[str, Any]:
-    url = OFFICIAL_URL if common.normalized_text(source) == 'official' else COMMUNITY_URL
-    params: list[tuple[str, Any]] = [
-        ('current', page),
-        ('page_size', page_size),
-        ('sort', resolve_sort(sort, remote_source=source)),
-    ]
-    keyword = str(keyword or '').strip()
-    if keyword:
-        params.append(('keyword', keyword))
-    for model_type in normalize_split(model_types):
-        params.append(('model_types', model_type))
-    for base_model in normalize_split(base_models):
-        params.append(('base_models', base_model))
-    return api.safe_request_json_public('GET', url, params=params)
 
 
 def model_detail(api_key: str, model_id: str | int) -> dict[str, Any]:
@@ -231,15 +201,14 @@ def cmd_models(rest: list[str]) -> None:
     p = cliargs.parser('models')
     cliargs.flag_or_positional(p, '--keyword')
     p.add_argument('--source', choices=('community', 'official'), default='community')
-    p.add_argument('--type', dest='model_types', type=cliargs.comma_list, action='extend', default=[])
+    p.add_argument('--type', dest='model_types', type=cliargs.model_type_list, action='extend', default=[])
     p.add_argument('--base-model', dest='base_models', type=cliargs.comma_list, action='extend', default=[])
     p.add_argument('--sort', type=resolve_sort, choices=sorted(SUPPORTED_SORTS))
     p.add_argument('--limit', type=cliargs.positive_int, default=20)
     args = p.parse_args(rest)
     sort = args.sort or resolve_sort(None, remote_source=args.source)
     rows, total = api.collect_rows(
-        lambda page, size: api.list_page(list_models(args.keyword or None, source=args.source, model_types=args.model_types,
-                                                     base_models=args.base_models, sort=sort, page=page, page_size=size), 'models'),
+        lambda page, size: api.list_page(api.fetch_remote_models(remote_source=args.source, page=page, page_size=size, keyword=args.keyword or None, sort=sort, model_types=args.model_types, base_models=args.base_models), 'models'),
         args.limit, 100)
     payload: dict[str, Any] = {
         'source': args.source,
@@ -285,7 +254,7 @@ def cmd_model_types(rest: list[str]) -> None:
     p = cliargs.parser('model-types')
     p.add_argument('--source', choices=('community', 'official'), default='community')
     args = p.parse_args(rest)
-    result = list_models(None, source=args.source, sort='Most Used', page=1, page_size=100)
+    result = api.fetch_remote_models(remote_source=args.source, page=1, page_size=100, sort='Most Used')
     page = extract_page(result)
     if not api.result_is_ok(result):
         print(json.dumps({'error': 'REMOTE_REQUEST_FAILED', 'message': api.request_error_message(result)}, ensure_ascii=False, indent=2), file=sys.stderr)
@@ -295,7 +264,7 @@ def cmd_model_types(rest: list[str]) -> None:
         'source': args.source,
         'sampled': len(page['list']),
         'types': [{'type': t, 'count': c} for t, c in counts.most_common()],
-        'known_types': KNOWN_TYPES,
+        'known_types': list(common.MODEL_TYPES),
         'note': 'Types come from a sample (first page, 100 rows), not a full enumeration; pass a concrete type to --type.',
     }
     payload['reply_markdown'] = ('**Model types (sample of %d)**\n\n' % payload['sampled']) + '\n'.join(

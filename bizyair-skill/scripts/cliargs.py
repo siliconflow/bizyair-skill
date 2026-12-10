@@ -1,6 +1,7 @@
 from __future__ import annotations
 import argparse
 from pathlib import Path
+from common import MODEL_TYPES
 
 
 def parser(command: str, *, reply_format: bool=True) -> argparse.ArgumentParser:
@@ -30,6 +31,19 @@ def utf8_text(path: str) -> str:
 
 def comma_list(text: str) -> list[str]:
     return [part.strip() for part in text.replace('，', ',').split(',') if part.strip()]
+
+
+def model_type(allowed: tuple[str, ...]=MODEL_TYPES):
+    def parse(text: str) -> str:
+        found = {kind.lower(): kind for kind in allowed}.get(text.strip().lower())
+        if not found:
+            raise argparse.ArgumentTypeError(f'unknown model type {text!r}; use one of: {", ".join(allowed)}')
+        return found
+    return parse
+
+
+def model_type_list(text: str) -> list[str]:
+    return [model_type()(part) for part in comma_list(text)]
 
 
 def flag_or_positional(p: argparse.ArgumentParser, flag: str) -> None:

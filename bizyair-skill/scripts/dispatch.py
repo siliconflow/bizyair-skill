@@ -44,9 +44,10 @@ def cmd_batch(rest: list[str], *, command: str) -> None:
 
 
 def cmd_batch_status(rest: list[str]) -> None:
-    p = cliargs.parser('batch-status', reply_format=False)
+    p = cliargs.parser('batch-status')
     p.add_argument('target', nargs='?', help='A batch directory or batch-status.json; omit to use the latest batch')
-    batch.handle_batch_status(p.parse_args(rest).target)
+    args = p.parse_args(rest)
+    batch.handle_batch_status(args.target, args.reply_format)
 
 
 def main():

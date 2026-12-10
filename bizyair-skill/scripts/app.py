@@ -181,7 +181,7 @@ def cmd_wallet(rest: list[str]):
         print('\n'.join(filter(None, (summary, verdict))))
 
 def _modality_option(p: argparse.ArgumentParser) -> None:
-    p.add_argument('--modality', type=remote.resolve_remote_type, choices=sorted(remote.SUPPORTED_REMOTE_TYPES))
+    p.add_argument('--modality', type=cliargs.model_type())
 
 def _remote_rows(args: argparse.Namespace, *, keyword: str, sort: str, action: str) -> tuple[list[dict[str, Any]], int | None]:
     def fetch(page: int, size: int) -> tuple[list[dict[str, Any]], int | None]:
@@ -263,7 +263,7 @@ def run_parser(command: str) -> argparse.ArgumentParser:
             p.add_argument(flag, type=int if attr in remote.INT_FLAGS else str)
     p.add_argument('--param', action='append', help='Extra raw input_values override: key=value')
     if command == 'run':
-        p.add_argument('-o', '--output')
+        p.add_argument('-o', '--output', type=api.output_destination)
         p.add_argument('--sync', action='store_true', help='Use sync mode instead of async polling mode')
         p.add_argument('--confirm-run', action='store_true')
     return p
@@ -332,28 +332,18 @@ def submit_run(plan: dict[str, Any], args: argparse.Namespace):
                 before=balance_before, after=run_report.balance(api_key) if track_cost else None, batch_child=not track_cost)))
             print(json.dumps({'error': 'NO_OUTPUTS', 'detail': outputs_resp}, ensure_ascii=False), file=sys.stderr)
             sys.exit(1)
-        args.output = api.task_output_dir(args.output, request_id) or str(api.new_run_dir(app_id, request_id))
-        saved_outputs, saved_paths, download_errors = api.download_outputs_safe(outputs, args.output)
         try:
-            api.write_run_manifest(
-                args.output,
-                request_id=request_id,
-                outputs=outputs,
-                saved_files=saved_paths,
-                download_errors=download_errors,
-                slug=app_id,
-                prompt=args.prompt,
-                params=attempt.get('payload') or {},
-            )
+            manifest = api.save_outputs(outputs, args.output, request_id, slug=app_id, prompt=args.prompt, params=attempt.get('payload') or {})
         except Exception as exc:
-            print(json.dumps({'error': 'RUN_MANIFEST_WRITE_FAILED', 'message': str(exc), 'output': args.output, 'request_id': request_id}, ensure_ascii=False), file=sys.stderr)
+            print(json.dumps({'error': 'RUN_MANIFEST_WRITE_FAILED', 'message': str(exc), 'output': str(args.output.path) if args.output else None, 'request_id': request_id}, ensure_ascii=False), file=sys.stderr)
             sys.exit(1)
         durations = [o['cost_time'] for o in outputs if isinstance(o.get('cost_time'), (int, float))]
         millis = (outputs_resp.get('task', {}).get('cost_times') or {}).get('total_cost_time') or (max(durations) if durations else None)
         print(run_report.result_line(run_report.result_facts(
             status='Success', model=app_name, id=app_id, request_id=request_id, millis=millis,
             before=balance_before, after=run_report.balance(api_key) if track_cost else None, batch_child=not track_cost)))
-        api.emit_downloaded_outputs(saved_outputs, saved_paths)
+        api.emit_downloaded_outputs(manifest)
+        download_errors = manifest['download_errors']
         if download_errors:
             print(json.dumps({'warning': 'DOWNLOAD_ERRORS', 'request_id': request_id, 'download_errors': download_errors, 'message': 'The task succeeded; some outputs could not be downloaded. They are recorded in run.json and the original URLs remain available.'}, ensure_ascii=False), file=sys.stderr)
         return

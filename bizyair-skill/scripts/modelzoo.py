@@ -5,7 +5,6 @@ import sys
 import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 from typing import Any
 
 from common import (
@@ -349,7 +348,7 @@ def run_parser():
         p.add_argument(flag, action="append", default=[])
     p.add_argument("--image-url", dest="image_urls", action="append")
     p.add_argument("--image-mode", choices=("auto", "base64", "oss"), default="auto")
-    p.add_argument("-o", "--output")
+    p.add_argument("-o", "--output", type=api.output_destination)
     p.add_argument("--confirm-run", dest="confirm", action="store_true")
     return p
 
@@ -567,111 +566,6 @@ def poll_until_done(api_key: str, request_id: str) -> dict[str, Any]:
     return {"status": "Timeout", "request_id": request_id}
 
 
-def _output_extension(url: str) -> str | None:
-    suffix = Path(urllib.parse.urlparse(str(url)).path).suffix.lower()
-    if suffix and len(suffix) <= 8:
-        return suffix
-    return None
-
-
-def flatten_outputs(outputs: dict[str, Any] | None) -> list[dict[str, Any]]:
-    flattened: list[dict[str, Any]] = []
-    for media_type in ("images", "videos", "audios"):
-        for url in ((outputs or {}).get(media_type) or []):
-            flattened.append({
-                "media_type": media_type,
-                "object_url": str(url),
-                "output_ext": _output_extension(str(url)),
-            })
-    return flattened
-
-
-def save_task_outputs(
-    outputs: dict[str, Any] | None,
-    output_path: str | None = None,
-    *,
-    slug: str | None = None,
-    endpoint: str | None = None,
-    request_id: str | None = None,
-    prompt: str | None = None,
-    params: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-
-    output_path = api.task_output_dir(output_path, request_id)
-    raw_output = str(output_path).strip() if output_path else ""
-    if raw_output:
-        candidate = Path(raw_output).expanduser().resolve()
-        if candidate.is_dir():
-            run_dir = candidate
-            download_base = str(candidate)
-        elif candidate.suffix:
-            run_dir = candidate.parent
-            download_base = str(candidate)
-        else:
-            run_dir = candidate
-            download_base = str(candidate)
-    else:
-        run_dir = api.new_run_dir(slug or 'modelzoo', request_id)
-        download_base = str(run_dir)
-    run_dir.mkdir(parents=True, exist_ok=True)
-
-    saved_files: list[str] = []
-    download_errors: list[dict[str, Any]] = []
-
-    media_items = flatten_outputs(outputs)
-    for index, item in enumerate(media_items, start=1):
-        try:
-            target_path = api.resolve_indexed_output_path(
-                download_base,
-                index=index,
-                total=len(media_items),
-                preferred_ext=item.get("output_ext"),
-            )
-            saved_files.append(api.download_file(item["object_url"], target_path, preferred_ext=item.get("output_ext")))
-        except Exception as exc:
-            download_errors.append({
-                "index": index,
-                "media_type": item.get("media_type"),
-                "url": item.get("object_url"),
-                "error": str(exc),
-            })
-
-    text_prefix = f"{Path(raw_output).stem}-text" if raw_output and Path(raw_output).suffix and not Path(raw_output).is_dir() else 'text'
-    for index, text in enumerate(((outputs or {}).get("texts") or []), start=1):
-        text_path = run_dir / f"{text_prefix}-{index:02d}.txt"
-        try:
-            text_path.write_text(str(text), encoding="utf-8")
-            saved_files.append(str(text_path.resolve()))
-        except Exception as exc:
-            download_errors.append({
-                "index": index,
-                "media_type": "texts",
-                "error": str(exc),
-            })
-
-    manifest: dict[str, Any] = {
-        "slug": slug,
-        "endpoint": endpoint,
-        "request_id": request_id,
-        "status": "Success",
-        "saved_at": int(time.time()),
-        "output_path": str(run_dir),
-        "outputs": outputs or {},
-        "saved_files": saved_files,
-        "download_errors": download_errors,
-        "prompt": prompt,
-        "params": params or {},
-    }
-    manifest_path = api.run_manifest_file(output_path, run_dir)
-    manifest["manifest_path"] = str(manifest_path.resolve())
-    try:
-        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    except Exception as exc:
-        download_errors.append({"media_type": "manifest", "error": str(exc)})
-
-    return manifest
-
-
 def infer_modality_hint(item: dict[str, Any]) -> tuple[str, str]:
     category = item.get("category") or ""
     cat_low = category.lower()
@@ -770,7 +664,7 @@ def build_modelzoo_reply_markdown(candidates: list[dict[str, Any]], *, modality:
     heading = f"🎯 **Endpoints found in ModelZoo (sorted for {target_label} intent)**"
     if cap_label:
         heading += f" | recognized as: {cap_label}"
-    intro = "ModelZoo calls the underlying model API directly: explicit parameters and stable per-run billing. Candidates below (the tag is a modality hint; reorder or ignore cross-modality ones according to user intent):"
+    intro = "ModelZoo calls the underlying model API directly: explicit parameters. Candidates below (the tag is a modality hint; reorder or ignore cross-modality ones according to user intent):"
     lines = [heading, "", intro, ""]
     for index, item in enumerate(candidates, start=1):
         title = item.get("display_name") or item.get("endpoint") or f"endpoint {index}"
@@ -804,7 +698,6 @@ def build_modelzoo_reply_markdown(candidates: list[dict[str, Any]], *, modality:
                 lines.append(cover)
             else:
                 lines.append(f"- **{label_text}**: ![{title}]({cover})")
-        lines.append("- **Can it run directly**: ✅ yes, it can start once the parameters are confirmed")
         if item.get("endpoint"):
             lines.append(f"- **endpoint**: `{item['endpoint']}`")
             lines.append(

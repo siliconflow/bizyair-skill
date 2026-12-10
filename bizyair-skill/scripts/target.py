@@ -37,9 +37,14 @@ class Target(NamedTuple):
     id: str
 
 
+def number(value: object) -> str | None:
+    text = str(value if value is not None else '').strip()
+    return text if re.fullmatch('[0-9]+', text) else None
+
+
 def parse_target(raw: str) -> Target:
     text = str(raw or '').strip()
-    if re.fullmatch('[0-9]+', text):
+    if number(text):
         return Target('number', text)
     linked = '://' in text or text.split('/', 1)[0] in BIZYAIR_INFO_HOSTS
     if linked:

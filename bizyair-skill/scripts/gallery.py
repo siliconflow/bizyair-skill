@@ -15,7 +15,7 @@ import api
 import cliargs
 import common
 import paths
-from target import accepting
+from target import accepting, number
 
 META_BASE = 'https://meta.bizyair.ai'
 CREATIONS_URL = META_BASE + '/v1/creations'
@@ -190,10 +190,6 @@ def _norm_model_text(value: Any) -> str:
     return re.sub(r'[^a-z0-9]+', '', str(value or '').lower())
 
 
-def _is_numeric_id(value: str) -> bool:
-    return str(value or '').strip().isdigit()
-
-
 def _match_one_text(candidate: str, query: str) -> bool:
     norm_candidate = _norm_model_text(candidate)
     norm_query = _norm_model_text(query)
@@ -216,7 +212,7 @@ def match_resource(resources: dict[str, Any] | None, query: str) -> str | None:
     webapp = resources.get('webapp') or {}
     models = [m for m in (resources.get('models') or []) if isinstance(m, dict)]
     candidates = ([webapp] if isinstance(webapp, dict) and webapp else []) + models
-    if _is_numeric_id(query):
+    if number(query):
         for resource in candidates:
             if query in _resource_ids(resource):
                 return str(resource.get('name') or resource.get('id') or '')
@@ -848,7 +844,7 @@ def build_my_generated_markdown(payload: dict[str, Any]) -> str:
         lines.append(f"Query failed: {payload.get('message') or 'unknown error'}")
         return '\n'.join(lines)
     if not results:
-        lines.append('No works under this filter. Try `--status all`, add `--type PLAYGROUND` for ModelZoo outputs, or loosen `--type`.')
+        lines.append('No works under this filter. Try `--status all` or loosen `--type`.')
         return '\n'.join(lines)
     for index, item in enumerate(results, start=1):
         if item.get('status') == 'published':

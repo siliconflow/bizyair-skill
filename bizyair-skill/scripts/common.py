@@ -33,6 +33,10 @@ WALLET_URL = 'https://api.bizyair.ai/v1/wallet'
 
 CREDITS_PER_USD = Decimal('1000')
 
+MODEL_TYPES = ('Checkpoint', 'LoRA', 'VAE', 'UNet', 'CLIP', 'Controlnet', 'Upscaler', 'Detection', 'Workflow', 'Application', 'Other')
+
+PUBLISHABLE_MODEL_TYPES = tuple(kind for kind in MODEL_TYPES if kind not in ('Workflow', 'Application'))
+
 WEBAPP_DETAIL_URL_TEMPLATE = 'https://meta.bizyair.ai/v1/webapp/{webapp_id}/detail'
 
 BIZY_MODEL_DETAIL_URL = 'https://meta.bizyair.ai/v1/bizy_models'

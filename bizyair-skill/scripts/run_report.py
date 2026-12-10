@@ -100,6 +100,26 @@ def price_facts(*, estimate_credits: str | None = None, price_data: dict | None 
     return {"basis": "price_table", "tables": tables} if tables else {"basis": "unknown"}
 
 
+BALANCE_NOTE = "balance_change_usd = balance after minus before; it includes other charges in the same window and leaves out ones posted later; this run's price is PRICE"
+
+
+def balance_window(before, after) -> tuple[dict, list[str]]:
+    facts: dict = {}
+    notes: list[str] = []
+    if before is None or after is None:
+        notes.append("balance_unreadable")
+    else:
+        facts["balance_change_usd"] = _usd(after - before)
+    if before is not None:
+        facts["balance_before_usd"] = _usd(before)
+    if after is not None:
+        facts["balance_usd"] = _usd(after)
+        if after < 0:
+            notes.append("overdrawn")
+    facts["balance_note"] = BALANCE_NOTE
+    return facts, notes
+
+
 def result_facts(*, status, model: str, id: str, request_id, millis=None, message=None, error_code=None,
                  before=None, after=None, batch_child: bool = False, next=None) -> dict:
     facts: dict = {"status": status, "model": model, "id": id}
@@ -119,39 +139,17 @@ def result_facts(*, status, model: str, id: str, request_id, millis=None, messag
             notes.append("timeout_may_still_charge")
             if next:
                 facts["next"] = next
-        elif before is None or after is None:
-            notes.append("balance_unreadable")
-        elif before == after and status == "Success":
-            notes.append("balance_unchanged")
-        elif before - after >= 0:
-            facts["charged_usd"] = _usd(before - after)
-        else:
-            notes.append("balance_rose_during_run")
-        if before is not None:
-            facts["balance_before_usd"] = _usd(before)
-        if after is not None:
-            facts["balance_usd"] = _usd(after)
-            if after < 0:
-                notes.append("overdrawn")
+        window, window_notes = balance_window(before, after)
+        facts.update(window)
+        notes += window_notes
     if notes:
         facts["notes"] = notes
     return facts
 
 
 def batch_facts(*, tasks: int, succeeded: int, before=None, after=None) -> dict:
-    facts: dict = {"status": "BatchDone", "tasks": tasks, "succeeded": succeeded}
-    notes: list[str] = []
-    if before is None or after is None:
-        notes.append("balance_unreadable")
-    elif before == after and succeeded:
-        notes.append("balance_unchanged")
-    elif before >= after:
-        facts["charged_usd"] = _usd(before - after)
-    else:
-        notes.append("balance_rose_during_run")
-    if after is not None:
-        facts["balance_usd"] = _usd(after)
-        if after < 0:
-            notes.append("overdrawn")
-    facts["notes"] = notes + ["other_tasks_may_overlap"]
+    window, notes = balance_window(before, after)
+    facts: dict = {"status": "BatchDone", "tasks": tasks, "succeeded": succeeded, **window}
+    if notes:
+        facts["notes"] = notes
     return facts

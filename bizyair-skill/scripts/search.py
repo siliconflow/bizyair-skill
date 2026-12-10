@@ -4,6 +4,7 @@ from typing import Any
 
 import api
 import common
+from target import number
 from common import SEARCH_MAX_ROUNDS, SEARCH_MIN_ROUNDS
 
 APP_SEARCH_MODEL_TYPES = ('Application', 'Workflow')
@@ -235,14 +236,6 @@ def candidate_link(item: dict[str, Any]) -> str:
         return common.COMMUNITY_APP_URL.format(id=item.get('id'))
     return ''
 
-def candidate_execution_hint(item: dict[str, Any]) -> str:
-    kind = common.normalized_text(item.get('type'))
-    if kind == 'workflow':
-        return '⚠️ The match is a workflow; whether it can run directly still needs confirmation'
-    if item.get('available') is False:
-        return '⚠️ For now, keep looking at the information and parameters'
-    return '✅ Can run directly'
-
 def build_candidate_reply_markdown(candidates: list[dict[str, Any]], *, modality: str | None=None, request_failed: bool=False) -> str:
     if not candidates:
         if request_failed:
@@ -258,7 +251,7 @@ def build_candidate_reply_markdown(candidates: list[dict[str, Any]], *, modality
         cover_md = candidate_cover_markdown(item)
         if cover_md:
             lines.append(f'- **Cover image**: {cover_md}')
-        lines.append(f'- **Can it run directly**: {candidate_execution_hint(item)}')
+        lines.append(f"- **Type**: {item.get('type')}" + (f" · available: {item['available']}" if 'available' in item else ''))
         link = candidate_link(item)
         if link:
             lines.append(f'- **Link**: {link}')
@@ -301,8 +294,8 @@ def deduplicate_app_workflow_pairs(items: list[dict[str, Any]]) -> list[dict[str
 
     items_with_int_id: list[tuple[int, dict[str, Any]]] = []
     for it in items:
-        raw_id = str(it.get('id') or '').strip()
-        if raw_id.isdigit():
+        raw_id = number(it.get('id'))
+        if raw_id:
             items_with_int_id.append((int(raw_id), it))
     for i, (id_a, item_a) in enumerate(items_with_int_id):
         if str(id_a) in drop:

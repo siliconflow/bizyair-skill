@@ -63,7 +63,7 @@ def cmd_status(rest: list[str]) -> None:
 
 def cmd_outputs(rest: list[str]) -> None:
     p = _task_parser('outputs')
-    p.add_argument('-o', '--output')
+    p.add_argument('-o', '--output', type=api.output_destination)
     args = p.parse_args(rest)
     request_id = args.target.id
     output_dir = args.output
@@ -86,11 +86,15 @@ def cmd_outputs(rest: list[str]) -> None:
             detail = _request(args.api_key, DETAIL_URL.format(request_id=request_id))
             if api.result_is_ok(detail):
                 payload['expired_at'] = ((api.extract_result_data(detail) or {}).get('expired_at'))
-        if output_dir:
+        if output_dir and outputs:
             try:
-                payload['saved_files'] = api.download_outputs(outputs, api.task_output_dir(output_dir, request_id))
+                manifest = api.save_outputs(outputs, output_dir, request_id)
+                payload['saved_files'] = manifest['saved_files']
+                if manifest['download_errors']:
+                    payload['download_error'] = '; '.join(str(error['error']) for error in manifest['download_errors'])
             except Exception as exc:
                 payload['download_error'] = str(exc)
+            if payload.get('download_error'):
                 payload['hint'] = 'The task itself succeeded and the output URLs still work. Fix the directory and rerun outputs; never rerun the task.'
 
     lines = [f"Task `{request_id}` outputs: {len(outputs)}"]

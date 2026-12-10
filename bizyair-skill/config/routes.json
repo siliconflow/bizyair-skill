@@ -1,47 +1,67 @@
 {
-  "_comment": "Fixed model routing table for the international site (bizyair.ai). All backends go through ModelZoo (endpoint field). Add new models here and in menus.json; slug must match scene_number_map.",
+  "_comment": "Fixed model routing table for the international site (bizyair.ai). All backends go through ModelZoo (endpoint field); the menus are generated from this file. Add new models here; slug must match scene_number_map.",
   "image": {
     "bpro-t2i": {
       "endpoint": "qwen-image-2-1-official/text-to-image",
-      "name": "Qwen Image 2.1"
+      "name": "Qwen Image 2.1",
+      "emoji": "📷",
+      "blurb": "A reliable general text-to-image choice."
     },
     "fkmax-t2i": {
       "endpoint": "flux-3-official/text-to-image",
-      "name": "FLUX 3"
+      "name": "FLUX 3",
+      "emoji": "🖼️",
+      "blurb": "Strong visual quality and text rendering."
     },
     "seedream5-t2i": {
       "endpoint": "seedream-5-0-flash-official/text-to-image",
-      "name": "Seedream 5.0 Flash"
+      "name": "Seedream 5.0 Flash",
+      "emoji": "🌈",
+      "blurb": "Great for posters, key visuals and product campaigns."
     },
     "o2-t2i": {
       "endpoint": "nano-banana-2-1-official/text-to-image",
-      "name": "Nano Banana 2.1"
+      "name": "Nano Banana 2.1",
+      "emoji": "🎨",
+      "blurb": "Cost-effective and versatile across styles."
     },
     "b2-t2i": {
       "endpoint": "gpt-image-2-5-sunburst-official/text-to-image",
-      "name": "GPT Image 2.5 Sunburst"
+      "name": "GPT Image 2.5 Sunburst",
+      "emoji": "⚡",
+      "blurb": "Faster pace; good for a first direction pass."
     }
   },
   "video": {
     "v31pro-t2v": {
       "endpoint": "flux-3-official/text-to-video",
-      "name": "FLUX 3 Video"
+      "name": "FLUX 3 Video",
+      "emoji": "🎬",
+      "blurb": "Cinematic, strong camera language and presence."
     },
     "happyhorse-t2v": {
       "endpoint": "happy-horse-1-1-official/text-to-video",
-      "name": "Happy Horse 1.1"
+      "name": "Happy Horse 1.1",
+      "emoji": "🐎",
+      "blurb": "Fast output and comfortable value."
     },
     "kling30-t2v": {
       "endpoint": "kling-3-0-pro-channel/text-to-video",
-      "name": "Kling 3.0 Pro"
+      "name": "Kling 3.0 Pro",
+      "emoji": "🐉",
+      "blurb": "Motion, action and impact."
     },
     "wan27-t2v": {
       "endpoint": "wan-2-7-official/text-to-video",
-      "name": "Wan 2.7"
+      "name": "Wan 2.7",
+      "emoji": "🌊",
+      "blurb": "Strong Chinese understanding, audio sync and multi-shot sequencing."
     },
     "seedance2-t2v": {
       "endpoint": "seedance-2-0-official/text-to-video",
-      "name": "Seedance 2.0"
+      "name": "Seedance 2.0",
+      "emoji": "💃",
+      "blurb": "Character motion, dance and consistency."
     }
   },
   "scene_number_map": {

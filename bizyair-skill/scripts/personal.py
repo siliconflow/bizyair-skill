@@ -209,16 +209,18 @@ def grid_sort(value: str | None) -> str:
     return gallery.resolve_sort(value)
 
 
+def _shown_total(source: dict[str, Any]) -> Any:
+    return 'not returned by the API' if source.get('total') is None else source['total']
+
+
 def build_list_markdown(payload: dict[str, Any]) -> str:
     title = 'My published content' if payload.get('scope') == 'my-published' else 'My forked content'
     sources = payload.get('sources') or {}
     bits = []
     if sources.get('creations', {}).get('requested'):
-        total = sources['creations'].get('total')
-        bits.append(f"Works {total if total is not None else '?'}")
+        bits.append(f"Works {_shown_total(sources['creations'])}")
     if sources.get('assets', {}).get('requested'):
-        total = sources['assets'].get('total')
-        bits.append(f"Models/AI apps/workflows {total if total is not None else '?'}")
+        bits.append(f"Models/AI apps/workflows {_shown_total(sources['assets'])}")
     lines = [f"**{title}**" + (' · ' + ' · '.join(bits) if bits else ''), '']
     groups = payload.get('groups') or {}
     emitted = False
