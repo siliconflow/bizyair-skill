@@ -17,9 +17,9 @@ Use this for the user's own profile, what they published, favorited, forked or g
 
 | Command | Flags |
 |---|---|
-| `my-profile published`, `forked` | `--kind` (`creation`, `app`, `workflow`, `model`, `all`; comma-separated; default `all`), `--keyword`, `--sort`, `--page`, `--limit` (items per group, 1 to 100, default 10). |
-| `my-profile generated` | `--status` (`all` default, `published`, `unpublished`), `--type` (comma-separated `WEBAPP`, `API`; default both), `--page`, `--page-size` (1 to 50, default 20), `--limit` (1 to 100, default 20). |
-| `notifications` | `--page`, `--page-size` (1 to 100, default 20), `--limit` (1 to 100, default 20). |
+| `my-profile published`, `forked` | `--kind` (`creation`, `app`, `workflow`, `model`, `all`; comma-separated; default `all`), `--keyword`, `--sort`, `--limit` (default 10, counted separately for works and for apps, workflows and models together). |
+| `my-profile generated` | `--status` (`all` default, `published`, `unpublished`), `--type` (comma-separated `WEBAPP`, `API`; default both), `--limit` (outputs to return, default 20). |
+| `notifications` | `--limit` (notifications to return, default 20). |
 | all of the above | `--api-key`, `--reply-format` (`markdown` default, `json`). |
 
 ## Edit the profile

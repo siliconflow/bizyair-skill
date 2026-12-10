@@ -19,21 +19,21 @@ Run `cli.py check` before the user's first task in a session. The key is read fr
 
 | The user wants | Command | Note |
 |---|---|---|
-| Balance | `cli.py wallet` | Give the `summary` line (1,000 credits = $1). A balance shown as `—` means the field is missing, not zero. |
+| Balance | `cli.py wallet` | Prints one summary line, plus a verdict line when the balance is negative or unreadable. Give the user the summary (1,000 credits = $1). A balance shown as `—` means the field is missing, not zero. |
 | Top-up and gift records | `cli.py credits` | Amount, date and expiry per record. Give the expiry. |
 | Current membership level | `cli.py plan` | Level, balance, gift-credit expiry, and the top-up still needed for the next tier. Add `--with-tiers` for the tier table. |
 | All membership tiers | `cli.py plan-tiers` | Each tier's top-up threshold in USD, with the current one marked. |
 
 ## Parameters
 
-Every command here takes `--api-key <key>` for one call and `--reply-format` (`markdown` default, `json`).
+Every command here takes `--api-key <key>` for one call. Every command except `check` takes `--reply-format` (`markdown` default, `json`).
 
 | Command | Flags |
 |---|---|
-| `check`, `wallet` | `--api-key` only. |
+| `check` | `--api-key` only. Prints JSON. |
 | `plan` | `--with-tiers`. |
-| `plan-tiers` | none beyond the common ones. |
-| `credits` | `--page`, `--page-size` (1 to 100, default 20), `--limit` (1 to 100, default 20). |
+| `wallet`, `plan-tiers` | none beyond the common ones. |
+| `credits` | `--limit` (records to return, default 20). |
 
 ## Cannot do
 

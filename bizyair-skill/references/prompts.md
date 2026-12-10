@@ -4,7 +4,7 @@ Open this before a generation card (`modelzoo.md`, `apps.md`, `batch.md`) when y
 
 ## When to write one
 
-- The candidate says `prompt_required: false` (a dedicated tool such as background removal): skip the prompt.
+- The candidate says "no prompt needed" (`prompt_required: false` in JSON; a dedicated tool such as background removal): skip the prompt.
 - The user gave a detailed request, or asked to keep their wording: use it as it is, word for word.
 - The request is short (a few words, no visual detail): expand it as below.
 

@@ -17,7 +17,7 @@ Use this to copy a model from one of those sites to the user's own account throu
 | `--source-url` | Required. A civitai.com, huggingface.co, modelscope.cn or modelscope.ai link. |
 | `--source` | `civitai`, `huggingface` or `modelscope`. Taken from the link if omitted. |
 | `-n`, `--name` | Model name. |
-| `-t`, `--type` | Exact spelling: `Checkpoint`, `VAE`, `UNet`, `LoRA`, `Controlnet`, `CLIP`, `Upscaler`, `Detection`, `Other`. |
+| `-t`, `--type` | One of `Checkpoint`, `VAE`, `UNet`, `LoRA`, `Controlnet`, `CLIP`, `Upscaler`, `Detection`, `Other`, in any casing. |
 | `-b`, `--base-model` | A platform base-model value such as `FLUX.1 D` or `SDXL`. |
 | `--public` | Make it public. Default private. |
 | `--generate-covers` | Make covers with a text-to-image model when the source has none. The only flag that spends credits. |

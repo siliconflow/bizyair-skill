@@ -31,7 +31,7 @@ Every action is `python3 scripts/cli.py <command>`, run from this skill's direct
 | Set up or check the API key; balance, credits, membership | [references/account.md](references/account.md) |
 | See what they published, forked or generated; edit their public profile; notifications | [references/profile.md](references/profile.md) |
 
-`cli.py upload <local file>` uploads a file and returns its URL in `access_url`. Use it only when a value must be a URL and no command takes the local file; the generation commands take local files with `--image`, `--audio` and `--video`.
+`cli.py upload <local file>` uploads a file and prints its URL. Use it only when a value must be a URL and no command takes the local file; the generation commands take local files with `--image`, `--audio` and `--video`.
 
 ## Which way to generate
 
@@ -41,9 +41,10 @@ Every action is `python3 scripts/cli.py <command>`, run from this skill's direct
 
 ## Reading command output
 
-- Show `reply_markdown` as it is. A block marked as instructions for the agent is for you: follow it, do not show it.
+- Read commands print markdown by default. Show it as it is. With `--reply-format json` they print JSON instead; when it has a `reply_markdown`, show that as it is. A block marked as instructions for the agent is for you: follow it, do not show it.
 - Link items with the `page_url` the output gives. If there is none, give no link; never build one from an ID.
-- Exit codes: `0` done; `1` network, server or dependency failure; `2` bad input, nothing was sent; `3` a card was printed, nothing was submitted. `batch-prefill` prints its cards with exit `0`.
+- Exit codes: `0` done; `1` network, server or dependency failure; `2` bad input, nothing was sent; `3` a card was printed, nothing was submitted. `prefill` and `batch-prefill` print their cards with exit `0`.
+- `cli.py <command> --help` lists the command's options. An unknown option or a bad value exits `2` with the command's usage.
 - Never show the full API key, and do not repeat a key the user pasted. `check` prints a safe `key_prefix`.
 
 ## Spending the user's money
@@ -58,7 +59,7 @@ Every action is `python3 scripts/cli.py <command>`, run from this skill's direct
 Every generation command prints a `PRICE:` line on its card and a `RESULT:` line after the run. They are facts for you, not text for the user. Tell the user in plain words, using only those numbers.
 
 - Before the run: which model and what it will cost. `estimate` gives one number; with `usage_based: true` the final amount depends on usage, so say so. `price_table`, `runtime` (AI apps, charged per GPU minute) and `unknown` give no single number: say how it is charged and that the exact amount comes after the run.
-- After the run: whether it worked, what it cost and the balance left. Say so plainly when the balance is negative, when a timed-out run may still be charged, when the cost could not be measured, or when the balance had not changed yet (the charge may post later; `wallet` shows it). A batch is costed once, from `batch-status`. If another paid task ran at the same time, the measured cost may include it.
+- After the run: whether it worked, what it cost and the balance left. `balance_change_usd` is the balance after the run minus the balance before, so money spent is negative; `balance_usd` is the balance left. Say so plainly when the balance is negative (`overdrawn`), when a timed-out run may still be charged (`timeout_may_still_charge`), when the cost could not be measured (`balance_unreadable`), or when the balance had not changed yet (the charge may post later; `wallet` shows it). A batch is costed once, from `batch-status`. If another paid task ran at the same time, the measured cost may include it.
 
 Examples:
 

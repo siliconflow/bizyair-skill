@@ -16,7 +16,7 @@ Where to find the ID: `run` and `modelzoo-run` print `REQUEST_ID:` right after s
 
 ## What the status means
 
-`status` and `modelzoo-status` check once and do not wait. `status` exits 0 whenever the lookup works, also for a `Failed` task, so read the `status` field.
+`status` and `modelzoo-status` check once and do not wait. `status` exits 0 whenever the lookup works, also for a `Failed` task, so read the status it reports.
 
 | Status or result | What to do |
 |---|---|
@@ -30,8 +30,8 @@ Where to find the ID: `run` and `modelzoo-run` print `REQUEST_ID:` right after s
 ## Downloading
 
 - Download only with `-o` (`outputs -o` or `modelzoo-status -o`). Do not fetch the URLs yourself: the storage host refuses some plain clients.
-- `-o <directory>` saves into `<directory>/<request_id>/` and creates the folder if needed, so tasks never overwrite each other. `-o` with a file extension saves to that file.
-- Give the user the printed paths (`saved_files`).
+- `-o` takes a folder or a file name. A path that ends in a media extension (`.png .jpg .jpeg .webp .gif .mp4 .mov .webm .mkv .m4v .mp3 .wav .flac .m4a .ogg .txt .json`), has no trailing slash and is not an existing folder, is a file name: one output saves to it, several save as `<stem>-01<ext>`, `<stem>-02<ext>`, and `<file>.run.json` sits beside them. Any other path is a folder: outputs go into `<folder>/<request_id>/` with `run.json`, and the folder is created if needed, so tasks never overwrite each other.
+- Give the user the saved paths: `outputs` prints them after `Downloaded:`, and `modelzoo-status` lists them in `saved_files`. A file that fails to download is reported and the command exits 1; the other files are still saved.
 
 ## Cannot do
 

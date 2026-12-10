@@ -12,16 +12,14 @@ The gallery holds finished images and videos that people published on BizyAir. U
 | A model name or ID, across all apps | `cli.py gallery-search --model "<exact name or ID>"` |
 | One work | `cli.py gallery-detail <work ID or link>` |
 
-For more results, repeat with `--page 2`, `--page 3`.
+For more results, raise `--limit`.
 
 ## Options
 
 | Option | Commands | Meaning |
 |---|---|---|
 | `--sort` | all lists | `Recently` or `Recommend`. Default `Recently`; `gallery-app-works` defaults to `Recommend`. No other sort exists |
-| `--page` | all lists | Page number |
-| `--page-size` | `gallery`, `gallery-search` | 1-50, default 20 |
-| `--limit` | all lists | 1-100, default 20 |
+| `--limit` | all lists | Works returned, default 20 |
 | `--keyword` | `gallery`, `gallery-search` | Same as the positional keyword |
 | `--model` | `gallery-search` | Works made with a model or app. The name must equal the real name ignoring case, spaces and punctuation ("Qwen Image 2.1" does not match "Qwen Image 2.1 Turbo"), or be an exact numeric ID. Take exact names from `gallery-detail` (related resources) or `resource_labels` in earlier `--model` results |
 | `--max-scan` | `gallery-search --model` | Pages to scan, 1-20, default 2 |
