@@ -4,18 +4,18 @@
 
 <h1 align="center">BizyAir Skill</h1>
 
-<p align="center"><strong>Make pictures, videos, and voiceovers by talking to your agent.</strong></p>
-<p align="center">One sentence in. One confirmation. A finished file back.</p>
+<p align="center"><strong>Create images, videos, and audio with your agent in natural language.</strong></p>
+<p align="center">One prompt in. Transparent pricing. Finished files saved locally.</p>
 
 ---
 
-BizyAir turns your agent into a small creative studio. Describe what you want. It picks the right model,
-shows you what will run and what it costs when pricing is available, and starts only after you say yes.
-Then it waits for the result, saves the file, and brings it back.
+BizyAir turns your agent into a creative studio. Describe what you want in natural language. It selects a suitable
+model, fills in the parameters, shows transparent pricing in US dollars, waits for the result, and saves the finished
+file locally with a full run summary.
 
 No model shopping. No prompt engineering. No surprise reruns.
 
-## What's inside
+## Core capabilities
 
 | Area | What you can do |
 |---|---|
@@ -24,9 +24,10 @@ No model shopping. No prompt engineering. No surprise reruns.
 | Audio generation | Natural voiceovers, voice cloning, sound effects, and music |
 | Models, AI apps & workflows | Direct access to 300+ live models, community AI apps, ComfyUI workflows, and batch runs |
 
-Also supports balance and billing checks, browsing the works gallery, and publishing models. The catalog updates live, and the agent picks from what is online.
+Also supports balance and billing checks, browsing the works gallery, and publishing models. The catalog updates live,
+and the agent picks from what is online.
 
-## What you can ask for
+## Example prompts
 
 | You say | You get |
 |---|---|
@@ -36,11 +37,10 @@ Also supports balance and billing checks, browsing the works gallery, and publis
 | “Turn this still into a five-second cinematic clip.” | A short video. |
 | “Read this script in a warm, natural voice.” | A voiceover file. |
 | “Make a cyberpunk cat poster.” | An image from scratch. |
-| “What can I use for image style transfer?” | Model options first — then an offer to check AI apps and workflows. |
+| “What can I use for image style transfer?” | Live model options first, with an offer to check AI apps and workflows. |
 
-You are not locked into one model. Choose from a wide range of image and video models — or reach
-further into ModelZoo APIs, community AI apps, and workflows. Name the one you want, or describe the
-outcome and let the agent pick.
+You can name a specific model, or simply describe the outcome and let the agent choose across 300+ live models,
+community AI apps, and ComfyUI workflows.
 
 ## Many models, one skill
 
@@ -52,58 +52,45 @@ Choose from 300+ live models — including **Seedream 5.5**, **FLUX 3**, **Nano 
 **Midjourney V8.2**, **GPT Image 2.6**, **Kling 4.0**, **Veo 3.1**, **Wan 2.7**, **Seedance 2.0**, **Vidu Q4**,
 **PixVerse V6**, **MiniMax Voice**, and **Tripo 3D** — alongside community AI apps and ComfyUI workflows.
 
-Pick a name, or describe the outcome and let the agent choose.
-
-## See it in action
+## Workflow
 
 <p align="center">
-  <img src="bizyair-skill/assets/how-it-works.svg" alt="You ask, the agent picks, you confirm, and the result lands." width="100%">
+  <img src="bizyair-skill/assets/how-it-works.svg" alt="How BizyAir works: ask in natural language, see model and price, run in cloud, receive saved file." width="100%">
 </p>
 
-The only decision that costs money is the final yes. You stay in control of it.
+Clear pricing before money is spent, and one confirmation per run.
 
-## Why it feels different
+## Key highlights
 
-**It chooses for you.**  
-A vague request is enough. The agent maps it to a capability, chooses a model or app, and fills in the
-parameters. You can still ask for a different direction at any time.
+**Natural language in, full parameters out.**  
+Describe your goal in natural language. The agent selects a matching model or app, crafts the prompt, and fills in
+the parameters. You can steer the direction or iterate across versions at any time.
 
-**It shows the plan before it spends.**  
-You see a confirmation card with what will run and the parameters. For ModelZoo, the price is shown
-before submission. Nothing is charged while you are still deciding.
+**Intent-aware confirmation and transparent US dollar pricing.**  
+When your request is already clear and ready to execute, the agent states the chosen model and price and runs right
+away. When choices remain open (model, budget, style, or parameters) or you only ask for options and quotes, the agent
+shows a parameter card and waits for your confirmation before spending.
 
-**One yes means one run.**  
-The agent does not quietly rerun a paid task because it thinks the result could be better. If you want
-another version, ask for it — you will see a new confirmation first.
+**One confirmation, one run.**  
+The agent never silently reruns a paid task on its own. Each new revision saves as a separate versioned file so
+earlier results are preserved.
 
-**It brings back the file.**  
-The agent polls the task, downloads the output, and saves it locally. If the session is interrupted,
-the task can be resumed by request ID instead of being paid for twice.
+**Automatic download, run summary, and resumable tasks.**  
+The agent waits for completion, downloads outputs locally, and reports the model, prompt, parameters, elapsed time,
+and cost. If a session disconnects, the task can be resumed by request ID without paying twice.
 
-**It asks before widening the search.**  
-When you are exploring rather than ordering — “what services can do this?” — the agent checks ModelZoo
-first, then asks whether to look at AI apps and workflows too. Fast first answer, no missed options.
+## Batch generation
 
-## Batch mode, without the babysitting
+Need a full set of variations? Provide one brief and a list of prompts or input images using the same model or app.
 
-Need a set, not a single image? Give one brief and a list of variations — same app or model, different prompts
-or images. The skill turns it into a real batch instead of a copy-paste loop.
+- **Parallel execution** — submits multiple tasks together across models or AI apps, with higher concurrency for
+  BizyAir members.
+- **Isolated per-task results** — each task gets its own status and output folder; a single failure leaves completed
+  results intact, and inspecting or resuming a batch never re-charges finished tasks.
+- **Single approval card** — review one combined confirmation card before the batch starts, then check progress
+  whenever convenient.
 
-- **Batch across routes** — run multiple tasks at once with ModelZoo APIs or AI apps. BizyAir members
-  can enjoy higher concurrency.
-- **Long lists welcome** — keep the task list in a JSON file and pass `--batch-json-file` instead of
-  escaping a long inline payload.
-- **Every task has its own receipt** — request ID, status, `run.json`, and output folder.
-- **One failure does not erase the rest** — completed tasks stay completed; `batch-status` shows what is
-  queued, running, done, or failed.
-- **No double-paying for finished work** — inspect a batch and its files without rerunning what already
-  succeeded.
-- **Crash-aware state** — batch status is written atomically, with a watchdog for worker failures.
-
-You still see one batch confirmation card before anything runs. One approval covers the set; every task
-inside it remains individually visible.
-
-## Install in one sentence
+## Quick install
 
 Copy this to your agent:
 
@@ -114,57 +101,39 @@ Set `BIZYAIR_API_KEY` in your own shell or system environment (`export BIZYAIR_A
 macOS/Linux; `setx BIZYAIR_API_KEY "sk-..."` on Windows). Never store your API key inside the skill folder
 or paste it into a public chat.
 
-### Then just ask
+### First prompt
 
 Attach a photo and say:
 
 > Make the background a warm beige studio, keep the product exactly as it is.
 
-Or start from nothing:
+Or start from scratch:
 
 > Make a quiet editorial photo of a ceramic cup on a linen table, morning light, no text.
 
-## Ask first, run second
+## Requirements
 
-“What can I use for…?” is a question, not an order.
+- **BizyAir account and API key:** requires an account at [bizyair.ai](https://www.bizyair.ai) with `BIZYAIR_API_KEY`
+  set in your environment; usage is billed in US dollars (`$`).
+- **Python runtime:** Python 3.9+ (3.10+ recommended), standard library only with zero `pip install` dependencies.
+- **Compatible agent:** any AI agent capable of loading a skill folder and running local shell commands.
+- **Local storage:** outputs are saved locally; remote download URLs expire, so keep your downloaded files.
+- **No remote cancel:** the public API has no cancel endpoint; if a submit response is unclear, the agent checks task
+  status before retrying to prevent duplicate charges.
 
-The agent returns ModelZoo options first, then asks:
-
-> AI apps and Workflows may also support this. Want me to check them?
-
-You can reply **check apps**, **check workflows**, or **check both**. Nothing is searched in the
-background, and nothing is generated until you confirm.
-
-“Make me…” starts the execution path. Even then, the agent shows the plan before spending. “You decide”
-or “use the default” is permission to fill the card, not permission to run it.
-
-## Good to know
-
-- Works with BizyAir: [bizyair.ai](https://www.bizyair.ai).
-- You need a BizyAir API key, and generation uses your BizyAir credits.
-- Python 3.9+ is supported; 3.10+ is recommended. There is nothing to `pip install`.
-- It works with agents that can load a skill folder and run local commands.
-- Outputs are saved locally. Returned URLs expire, so keep the downloaded file.
-- The public API has no cancel endpoint. If a submit response is unclear, the agent checks the task
-  before trying again.
-- **No key:** menus, `browse`, `models`, `model-types`, `search`, `search-workflows`, `pick-image` / `pick-video`, `batch-status`.
-- **Key required:** task runs (`run`, `prefill`, `modelzoo-run`, batch), account reads/writes, `upload`, `status` / `outputs`, `download-workflow`.
-- **Public but skill-gated:** `gallery*` reads, `modelzoo-list/detail/price`, `pick-modelzoo-*`, `info`, `model-detail`, `app-md`, `modelzoo-md`. The platform serves these anonymously; the skill asks for a key as a safety default.
-- All skill-generated command output, menus, reports, and link labels are in English by default. Remote-provided names and labels are shown as the platform returns them. The agent may translate its own prose only when the user explicitly asks for another language.
-
-## For the technically curious
+## Developer reference
 
 <details>
-<summary>Commands, configuration, and the rules behind the agent</summary>
+<summary>Commands, configuration, key scope, and execution rules</summary>
 
-### A few commands
+### Common commands
 
 ```bash
-# Validate the install
+# Validate the install and BIZYAIR_API_KEY
 python3 scripts/cli.py check
 
-# Structured menu for automation (no conversational prompt in stdout)
-python3 scripts/cli.py image-menu --json
+# Show featured image models
+python3 scripts/cli.py image-menu
 
 # Find an endpoint, preview the card, then run after confirmation
 python3 scripts/cli.py pick-modelzoo-image "remove background"
@@ -172,7 +141,7 @@ python3 scripts/cli.py modelzoo-run <endpoint> --param image_urls="https://..."
 python3 scripts/cli.py modelzoo-run <endpoint> --param image_urls="https://..." --confirm-run
 
 # Inspect and run an AI app (card first, then --confirm-run)
-python3 scripts/cli.py info <id-or-url> --with-workflow
+python3 scripts/cli.py info <id-or-url>
 python3 scripts/cli.py run <id-or-url> --image ./input.jpg
 python3 scripts/cli.py run <id-or-url> --image ./input.jpg --confirm-run
 
@@ -206,16 +175,22 @@ Optional non-secret settings (such as `batch` limits or `client.lang`) can live 
 
 Other environment overrides include `BIZYAIR_OUTPUT_DIR` and `BIZYAIR_STATE_DIR`.
 Point requests at a staging or proxy host with `BIZYAIR_API_HOST`, `BIZYAIR_META_HOST`, `BIZYAIR_PRICING_HOST` and
-`BIZYAIR_FINANCE_HOST` (or `client.api_host`, `meta_host`, `pricing_host`, `finance_host`); `BIZYAIR_LANG` sets the request language.
-Batch settings are in [`references/batch.md`](bizyair-skill/references/batch.md).
+`BIZYAIR_FINANCE_HOST` (or `client.api_host`, `meta_host`, `pricing_host`, `finance_host`); `BIZYAIR_LANG` sets the
+request language. Long batch lists can be passed via `--batch-json-file` with atomic status writes and worker watchdog
+monitoring; see [`references/batch.md`](bizyair-skill/references/batch.md).
 
-### The rules that matter
+### Execution rules and key scope
 
-- One confirmation authorizes one submission, not a loop of paid attempts.
-- Automatic app-submit retry is disabled (`WEBAPP_RETRY_LIMIT=0`).
-- If a response is missing, check `status`, `modelzoo-status` or `batch-status` before resubmitting.
+- **No key:** menus, `browse`, `models`, `model-types`, `search`, `search-workflows`, `pick-image` / `pick-video`,
+  `batch-status`.
+- **Key required:** task runs (`run`, `prefill`, `modelzoo-run`, batch), account reads/writes, `upload`,
+  `status` / `outputs`, `download-workflow`.
+- **Public but skill-gated:** `gallery*` reads, `modelzoo-list/detail/price`, `pick-modelzoo-*`, `info`,
+  `model-detail`, `app-md`, `modelzoo-md` (the skill requires a key by default as a safety guard).
+- One confirmation authorizes one submission; automatic app-submit retry is disabled (`WEBAPP_RETRY_LIMIT=0`).
+- If a response is missing, check `status`, `modelzoo-status`, or `batch-status` before resubmitting.
 - AI-app search and workflow search are capped at one round per source.
-- Paid runs are never used as tests.
+- Command output, menus, and reports default to English while the agent replies in the user's language.
 
 For the module map read [`bizyair-skill/SKILL.md`](bizyair-skill/SKILL.md); every command is in the
 [`references/`](bizyair-skill/references/) folder.
@@ -225,4 +200,3 @@ For the module map read [`bizyair-skill/SKILL.md`](bizyair-skill/SKILL.md); ever
 ## License
 
 MIT
-
