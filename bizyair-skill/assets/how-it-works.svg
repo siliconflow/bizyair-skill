@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img" aria-label="How BizyAir works: you ask, the agent picks, you confirm, the result lands.">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-label="How BizyAir works: ask in plain words, see model and price, run in cloud, receive saved file.">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#090D1A"/>
@@ -18,68 +18,125 @@
     </linearGradient>
     <linearGradient id="accentD" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0" stop-color="#A3E635"/>
-      <stop offset="1" stop-color="#FACC15"/>
+      <stop offset="1" stop-color="#34D399"/>
     </linearGradient>
-    <filter id="shadow" x="-20%" y="-20%" width="140%" height="160%">
-      <feDropShadow dx="0" dy="10" stdDeviation="18" flood-color="#000000" flood-opacity="0.28"/>
+    <linearGradient id="miniThumb" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3B256B"/>
+      <stop offset="0.55" stop-color="#A84C7F"/>
+      <stop offset="1" stop-color="#FF9F6E"/>
+    </linearGradient>
+    <linearGradient id="miniVid" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#221E66"/>
+      <stop offset="0.5" stop-color="#2D5EB8"/>
+      <stop offset="1" stop-color="#19A5B8"/>
+    </linearGradient>
+    <filter id="shadow" x="-15%" y="-15%" width="130%" height="145%">
+      <feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#000000" flood-opacity="0.30"/>
     </filter>
   </defs>
 
-  <rect width="1200" height="320" rx="24" fill="url(#bg)"/>
-  <text x="64" y="52" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="25" font-weight="700">From a sentence to a finished file</text>
-  <text x="64" y="78" fill="#8EA0C2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">Four steps. You only need to say yes once.</text>
+  <rect width="1200" height="360" rx="24" fill="url(#bg)"/>
+  <text x="64" y="48" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="25" font-weight="700">From a sentence to a finished file</text>
+  <text x="64" y="74" fill="#8EA0C2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">Say what you want, review the model and price, confirm once, and get the file locally.</text>
 
   <g filter="url(#shadow)">
-    <g transform="translate(64 112)">
-      <rect width="244" height="160" rx="18" fill="#131C33" stroke="#FFFFFF" stroke-opacity="0.08"/>
-      <rect width="244" height="4" rx="2" fill="url(#accentA)"/>
-      <text x="20" y="34" fill="#FFB86B" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="1.6">STEP 01</text>
-      <circle cx="210" cy="30" r="17" fill="#FFFFFF" fill-opacity="0.06"/>
-      <path d="M201 30 H219 M213 23 L220 30 L213 37" fill="none" stroke="#FFB86B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="20" y="78" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="20" font-weight="650">You ask</text>
-      <text x="20" y="108" fill="#AAB8D2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">In plain language.</text>
-      <text x="20" y="128" fill="#AAB8D2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">No settings to learn.</text>
+    <g transform="translate(64 98)">
+      <rect width="246" height="222" rx="18" fill="#131C33" stroke="#FFB86B" stroke-opacity="0.24" stroke-width="1.2"/>
+      <circle cx="27" cy="27" r="11" fill="#FFB86B" fill-opacity="0.16" stroke="#FFB86B" stroke-opacity="0.45"/>
+      <text x="27" y="31" text-anchor="middle" fill="#FFD7A8" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="700">01</text>
+      <text x="46" y="31" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" letter-spacing="1.2">YOU ASK</text>
+
+      <g transform="translate(16 46)">
+        <rect width="214" height="122" rx="12" fill="#0C1427" stroke="#FFFFFF" stroke-opacity="0.06"/>
+        <rect x="12" y="12" width="106" height="24" rx="8" fill="#1A2644"/>
+        <rect x="17" y="16" width="16" height="16" rx="4" fill="url(#miniThumb)"/>
+        <text x="39" y="28" fill="#DCE6F7" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5">cat.png</text>
+
+        <rect x="12" y="44" width="190" height="64" rx="11" fill="#1B2A4D" stroke="#FFB86B" stroke-opacity="0.28"/>
+        <text x="24" y="68" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="550">“Turn this cat into a</text>
+        <text x="24" y="88" fill="#FFD7A8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600">5s sunset video”</text>
+      </g>
+
+      <text x="18" y="198" fill="#A6B7D6" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5">Plain language + optional file.</text>
     </g>
 
-    <g transform="translate(340 112)">
-      <rect width="244" height="160" rx="18" fill="#131C33" stroke="#FFFFFF" stroke-opacity="0.08"/>
-      <rect width="244" height="4" rx="2" fill="url(#accentB)"/>
-      <text x="20" y="34" fill="#8FA6FF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="1.6">STEP 02</text>
-      <circle cx="210" cy="30" r="17" fill="#FFFFFF" fill-opacity="0.06"/>
-      <path d="M210 20 L214 28 L222 32 L214 36 L210 44 L206 36 L198 32 L206 28 Z" fill="#8FA6FF"/>
-      <text x="20" y="78" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="20" font-weight="650">Agent picks</text>
-      <text x="20" y="108" fill="#AAB8D2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">The right model, app,</text>
-      <text x="20" y="128" fill="#AAB8D2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">or workflow.</text>
+    <g transform="translate(338 98)">
+      <rect width="246" height="222" rx="18" fill="#131C33" stroke="#7C5CFF" stroke-opacity="0.26" stroke-width="1.2"/>
+      <circle cx="27" cy="27" r="11" fill="#7C5CFF" fill-opacity="0.18" stroke="#8FA6FF" stroke-opacity="0.45"/>
+      <text x="27" y="31" text-anchor="middle" fill="#B6C6FF" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="700">02</text>
+      <text x="46" y="31" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" letter-spacing="1.2">PICKS &amp; QUOTES</text>
+
+      <g transform="translate(16 46)">
+        <rect width="214" height="122" rx="12" fill="#0C1427" stroke="#7C5CFF" stroke-opacity="0.28"/>
+        <g transform="translate(14 12)"><rect width="24" height="24" rx="6.7" fill="#FFFFFF"/><clipPath id="hiw-pix"><rect x="2.5" y="2.5" width="19.0" height="19.0" rx="4.7"/></clipPath><image href="data:image/png;base64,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" x="2.5" y="2.5" width="19.0" height="19.0" preserveAspectRatio="xMidYMid meet" clip-path="url(#hiw-pix)"/></g>
+        <text x="46" y="29" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="650">PixVerse V6</text>
+
+        <rect x="14" y="46" width="48" height="22" rx="6" fill="#182442"/>
+        <text x="38" y="61" text-anchor="middle" fill="#B8C8E6" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5">720p</text>
+        <rect x="68" y="46" width="34" height="22" rx="6" fill="#182442"/>
+        <text x="85" y="61" text-anchor="middle" fill="#B8C8E6" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5">5s</text>
+
+        <text x="200" y="62" text-anchor="end" fill="#5EEAD4" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="15.5" font-weight="750">$0.35</text>
+
+        <rect x="14" y="80" width="186" height="28" rx="9" fill="url(#accentC)"/>
+        <text x="107" y="99" text-anchor="middle" fill="#07121E" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="750">✓  Confirm &amp; Run</text>
+      </g>
+
+      <text x="18" y="198" fill="#A6B7D6" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5">See model, params &amp; cost first.</text>
     </g>
 
-    <g transform="translate(616 112)">
-      <rect width="244" height="160" rx="18" fill="#131C33" stroke="#FFFFFF" stroke-opacity="0.08"/>
-      <rect width="244" height="4" rx="2" fill="url(#accentC)"/>
-      <text x="20" y="34" fill="#5EEAD4" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="1.6">STEP 03</text>
-      <circle cx="210" cy="30" r="17" fill="#FFFFFF" fill-opacity="0.06"/>
-      <path d="M201 30 L207 36 L220 23" fill="none" stroke="#5EEAD4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="20" y="78" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="20" font-weight="650">You confirm</text>
-      <text x="20" y="108" fill="#AAB8D2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">See what will run,</text>
-      <text x="20" y="128" fill="#AAB8D2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">and what it costs.</text>
+    <g transform="translate(612 98)">
+      <rect width="246" height="222" rx="18" fill="#131C33" stroke="#22D3EE" stroke-opacity="0.24" stroke-width="1.2"/>
+      <circle cx="27" cy="27" r="11" fill="#22D3EE" fill-opacity="0.16" stroke="#22D3EE" stroke-opacity="0.45"/>
+      <text x="27" y="31" text-anchor="middle" fill="#7DD3FC" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="700">03</text>
+      <text x="46" y="31" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" letter-spacing="1.2">RUNS IN CLOUD</text>
+
+      <g transform="translate(16 46)">
+        <rect width="214" height="122" rx="12" fill="#0C1427" stroke="#22D3EE" stroke-opacity="0.24"/>
+        <rect x="14" y="16" width="150" height="24" rx="12" fill="#142C3D"/>
+        <circle cx="28" cy="28" r="4" fill="#22D3EE"/>
+        <text x="40" y="32" fill="#7DD3FC" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="650">Running on BizyAir</text>
+
+        <rect x="14" y="56" width="186" height="9" rx="4.5" fill="#1A2744"/>
+        <rect x="14" y="56" width="144" height="9" rx="4.5" fill="url(#accentC)"/>
+        <circle cx="158" cy="60.5" r="5.5" fill="#FFFFFF"/>
+
+        <text x="14" y="88" fill="#8EA0C2" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5">Auto-polling...</text>
+        <text x="200" y="88" text-anchor="end" fill="#DCE8FF" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="600">40.6s</text>
+        <text x="14" y="106" fill="#6B7FA3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5">Resumable if disconnected</text>
+      </g>
+
+      <text x="18" y="198" fill="#A6B7D6" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5">Agent polls until finished.</text>
     </g>
 
-    <g transform="translate(892 112)">
-      <rect width="244" height="160" rx="18" fill="#131C33" stroke="#FFFFFF" stroke-opacity="0.08"/>
-      <rect width="244" height="4" rx="2" fill="url(#accentD)"/>
-      <text x="20" y="34" fill="#D9F99D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="1.6">STEP 04</text>
-      <circle cx="210" cy="30" r="17" fill="#FFFFFF" fill-opacity="0.06"/>
-      <path d="M210 20 V37 M204 31 L210 38 L216 31 M202 44 H218" fill="none" stroke="#D9F99D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="20" y="78" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="20" font-weight="650">Result lands</text>
-      <text x="20" y="108" fill="#AAB8D2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">Saved to your device,</text>
-      <text x="20" y="128" fill="#AAB8D2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">ready to share.</text>
+    <g transform="translate(886 98)">
+      <rect width="250" height="222" rx="18" fill="#131C33" stroke="#34D399" stroke-opacity="0.26" stroke-width="1.2"/>
+      <circle cx="27" cy="27" r="11" fill="#34D399" fill-opacity="0.16" stroke="#34D399" stroke-opacity="0.45"/>
+      <text x="27" y="31" text-anchor="middle" fill="#86EFAC" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="700">04</text>
+      <text x="46" y="31" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" letter-spacing="1.2">FILE SAVED</text>
+
+      <g transform="translate(16 46)">
+        <rect width="218" height="122" rx="12" fill="#0C1427" stroke="#34D399" stroke-opacity="0.28"/>
+        <rect x="12" y="12" width="194" height="68" rx="9" fill="url(#miniVid)"/>
+        <circle cx="109" cy="46" r="16" fill="#090D1A" fill-opacity="0.58" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="1.4"/>
+        <path d="M105 39 L117 46 L105 53 Z" fill="#FFFFFF"/>
+        <rect x="164" y="18" width="36" height="16" rx="8" fill="#090D1A" fill-opacity="0.68"/>
+        <text x="182" y="29" text-anchor="middle" fill="#E6EEF9" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="9.5">00:05</text>
+
+        <text x="14" y="103" fill="#E6EEF9" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11.5" font-weight="600">sunset-cat.mp4</text>
+        <rect x="146" y="88" width="60" height="22" rx="11" fill="#34D399" fill-opacity="0.18"/>
+        <text x="176" y="103" text-anchor="middle" fill="#6EE7B7" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700">✓ Saved</text>
+      </g>
+
+      <text x="18" y="198" fill="#A6B7D6" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5">Downloaded with run summary.</text>
     </g>
   </g>
 
-  <g stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M312 192 H330 M324 186 L330 192 L324 198"/>
-    <path d="M588 192 H606 M600 186 L606 192 L600 198"/>
-    <path d="M864 192 H882 M876 186 L882 192 L876 198"/>
+  <g stroke="#FFFFFF" stroke-opacity="0.34" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M316 208 H332 M326 202 L332 208 L326 214"/>
+    <path d="M590 208 H606 M600 202 L606 208 L600 214"/>
+    <path d="M864 208 H880 M874 202 L880 208 L874 214"/>
   </g>
 
-  <text x="1136" y="300" text-anchor="end" fill="#FFFFFF" fill-opacity="0.32" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" letter-spacing="1.2">ONE YES = ONE RUN</text>
+  <text x="1136" y="344" text-anchor="end" fill="#FFFFFF" fill-opacity="0.30" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" letter-spacing="1.3">ONE CONFIRMATION · NO SURPRISE RERUNS</text>
 </svg>

@@ -19,17 +19,12 @@ No model shopping. No prompt engineering. No surprise reruns.
 
 | Area | What you can do |
 |---|---|
-| Images | Text-to-image, image-to-image, editing, background removal, canvas expansion, watermark removal |
-| Video | Text-to-video, image-to-video, first/last frame, audio-driven video, multi-shot sequences |
-| Audio | Voiceover, music and other audio through ModelZoo endpoints |
-| AI apps & workflows | Search community apps and workflows, run by link or ID, export public workflows as ComfyUI JSON |
-| ModelZoo | Search underlying model endpoints, inspect details and prices, run with explicit parameters |
-| Works gallery | Browse, search, view details, like, favorite, and find works by app or model |
-| Model hub | Browse and search LoRA, VAE, UNet and other assets; publish local models or repost from other sites |
-| Personal center & membership | Balance, API key, published / forked / generated records, notifications, credits, tier and profile |
-| Batch | Run many tasks together, with per-task status and resumable results |
+| Image generation | Text-to-image, image-to-image, editing, background removal, canvas expansion, watermark removal |
+| Video generation | Text-to-video, image-to-video, first/last frame, audio-driven and multi-shot video |
+| Audio generation | Natural voiceovers, voice cloning, sound effects, and music |
+| Models, AI apps & workflows | Direct access to 300+ live models, community AI apps, ComfyUI workflows, and batch runs |
 
-No endpoint counts or model rankings here — the catalog changes, and the agent picks from what is live.
+Also supports balance and billing checks, browsing the works gallery, and publishing models. The catalog updates live, and the agent picks from what is online.
 
 ## What you can ask for
 
@@ -50,12 +45,12 @@ outcome and let the agent pick.
 ## Many models, one skill
 
 <p align="center">
-  <img src="bizyair-skill/assets/model-shelf.svg" alt="Seedream 5.0 Flash, FLUX 3, Nano Banana 2.1, GPT Image 2.5 Sunburst, Kling 3.0 Pro, and Wan 2.7." width="100%">
+  <img src="bizyair-skill/assets/model-shelf.svg" alt="Seedream 5.5, FLUX 3, Nano Banana 3, Qwen Image 3.0, Midjourney V8.2, GPT Image 2.6, Kling 4.0, Veo 3.1, Wan 2.7, Seedance 2.0, Vidu Q4, PixVerse V6, MiniMax Voice, Tripo 3D, plus 300+ more models, AI apps, and workflows." width="100%">
 </p>
 
-We have many models to choose from, including **Seedream 5.0 Flash**, **FLUX 3**, **Nano Banana 2.1**,
-**GPT Image 2.5 Sunburst**, **Kling 3.0 Pro**, **Wan 2.7**, **Qwen Image 2.1**, **Seedance 2.0**, and
-**Happy Horse 1.1**. There are many more ModelZoo endpoints, AI apps, and workflows to choose from.
+Choose from 300+ live models — including **Seedream 5.5**, **FLUX 3**, **Nano Banana 3**, **Qwen Image 3.0**,
+**Midjourney V8.2**, **GPT Image 2.6**, **Kling 4.0**, **Veo 3.1**, **Wan 2.7**, **Seedance 2.0**, **Vidu Q4**,
+**PixVerse V6**, **MiniMax Voice**, and **Tripo 3D** — alongside community AI apps and ComfyUI workflows.
 
 Pick a name, or describe the outcome and let the agent choose.
 
