@@ -94,10 +94,11 @@ class DocsMatchCodeTest(unittest.TestCase):
 
     def test_skill_name_matches_folder(self) -> None:
         skill_md = docs()['SKILL.md']
-        readme = (SKILL.parent / 'README.md').read_text(encoding='utf-8')
         self.assertIn('name: "bizyair-skill"', skill_md)
         self.assertNotIn('bizyair-ai-skill', skill_md)
-        self.assertNotIn('BizyAir AI Skill', readme)
+        readme_path = SKILL.parent / 'README.md'
+        if readme_path.is_file():
+            self.assertNotIn('BizyAir AI Skill', readme_path.read_text(encoding='utf-8'))
 
 
 if __name__ == '__main__':

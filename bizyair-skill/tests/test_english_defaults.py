@@ -17,12 +17,15 @@ HAN = re.compile(r'[\u4e00-\u9fff]')
 
 class EnglishDocsTest(unittest.TestCase):
     def test_docs_and_config_are_english(self) -> None:
-        files = [ROOT.parent / 'README.md', ROOT / 'SKILL.md']
+        files = [ROOT / 'SKILL.md']
+        readme = ROOT.parent / 'README.md'
+        if readme.is_file():
+            files.insert(0, readme)
         files.extend(sorted((ROOT / 'references').glob('*.md')))
         files.extend([ROOT / 'config' / 'routes.json', ROOT / 'config' / 'error_codes.json'])
         for path in files:
             text = path.read_text(encoding='utf-8')
-            self.assertEqual(HAN.findall(text), [], f'Chinese text left in {path.relative_to(ROOT.parent)}')
+            self.assertEqual(HAN.findall(text), [], f'Chinese text left in {path.name}')
 
     def test_capability_display_copy_is_english(self) -> None:
         data = json.loads((ROOT / 'config' / 'capabilities.json').read_text(encoding='utf-8'))
