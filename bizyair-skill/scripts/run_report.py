@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from collections import Counter
 import json
 import os
+from pathlib import Path
 import re
 
 import common
@@ -153,3 +155,145 @@ def batch_facts(*, tasks: int, succeeded: int, before=None, after=None) -> dict:
     if notes:
         facts["notes"] = notes
     return facts
+
+
+def _short(value, limit: int = 300) -> str:
+    if isinstance(value, list):
+        text = ", ".join(str(item) for item in value)
+    else:
+        text = str(value)
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _format_signed_usd(value: float) -> str:
+    sign = "-" if value < 0 else "+" if value > 0 else ""
+    return f"{sign}${abs(value):.3f}"
+
+
+def _clean_media_item(item, local_names: dict[str, str] | None = None) -> str:
+    text = str(item or "").strip()
+    if not text:
+        return ""
+    if text.startswith("<local file: ") and text.endswith(">"):
+        return Path(text[13:-1]).name
+    if local_names and text in local_names:
+        return local_names[text]
+    if text.startswith("data:"):
+        return "(inline media)"
+    return text
+
+
+def modelzoo_summary_fields(detail_data: dict, payload: dict, display_payload: dict | None = None) -> tuple[str | None, list[tuple[str, object]], list[str]]:
+    display = display_payload or payload
+    fields = sorted(detail_data.get("input_params") or [], key=lambda f: f.get("sort") or 0)
+    by_name = {str(f["field_name"]): f for f in fields if f.get("field_name")}
+    order = [str(f["field_name"]) for f in fields if f.get("field_name") in payload]
+    order.extend(k for k in payload if k not in by_name)
+
+    prompt: str | None = None
+    params: list[tuple[str, object]] = []
+    inputs: list[str] = []
+    for name in order:
+        value = payload[name]
+        if value in (None, "", []):
+            continue
+        ft = str((by_name.get(name) or {}).get("field_type") or "").lower()
+        if ft in ("images", "audios", "videos"):
+            raw = display.get(name, value)
+            items = raw if isinstance(raw, list) else [raw]
+            inputs.extend(cleaned for cleaned in (_clean_media_item(i) for i in items) if cleaned)
+        elif prompt is None and (name == "prompt" or ft == "customtext"):
+            prompt = str(value)
+        else:
+            params.append((name, value))
+    return prompt, params, inputs
+
+
+def app_summary_fields(nodes: list[dict], input_values: dict, local_names: dict[str, str] | None = None) -> tuple[str | None, list[tuple[str, object]], list[str]]:
+    import contract
+
+    by_key = {str(n["variable_name"]): n for n in nodes if n.get("variable_name")}
+
+    def base_label(node: dict, fallback: str) -> str:
+        return str(node.get("field_label") or node.get("field_name") or fallback)
+
+    label_counts = Counter(base_label(by_key[k], k) for k in input_values if k in by_key)
+    text_keys = [k for k in input_values if k in by_key and contract.is_text_input_field(by_key[k].get("field_type"))]
+
+    prompt: str | None = None
+    params: list[tuple[str, object]] = []
+    inputs: list[str] = []
+    for key, value in input_values.items():
+        if value in (None, "", []):
+            continue
+        node = by_key.get(key) or {}
+        if contract.classify_remote_media_slot(node):
+            items = value if isinstance(value, list) else [value]
+            inputs.extend(cleaned for cleaned in (_clean_media_item(i, local_names) for i in items) if cleaned)
+            continue
+        is_prompt_key = key in text_keys and (
+            len(text_keys) == 1
+            or str(node.get("field_name") or "").lower() == "prompt"
+            or str(node.get("field_label") or "").lower() == "prompt"
+        )
+        if prompt is None and is_prompt_key:
+            prompt = str(value)
+            continue
+        label = base_label(node, key)
+        if label_counts[label] > 1 and node.get("node_name"):
+            label = f"{node['node_name']} · {label}"
+        params.append((label, value))
+    return prompt, params, inputs
+
+
+def summary_card(
+    *,
+    facts: dict,
+    prompt: str | None = None,
+    params: list[tuple[str, object]] | None = None,
+    inputs: list[str] | None = None,
+    saved_files: list[str] | None = None,
+    output_urls: list[str] | None = None,
+) -> str:
+    title = facts.get("model") or facts.get("id") or "Run"
+    lines = [f"**Run summary · {title}**"]
+    if facts.get("id"):
+        lines.append(f"- Model: `{facts['id']}`")
+    if prompt:
+        lines.append(f"- Prompt: `{_short(prompt, 500)}`")
+    if params:
+        pairs = " · ".join(f"`{k}={_short(v, 120)}`" for k, v in params)
+        lines.append(f"- Parameters: {pairs}")
+    if inputs:
+        lines.append(f"- Inputs: {', '.join(f'`{item}`' for item in inputs)}")
+
+    cost_bits: list[str] = []
+    if facts.get("seconds") is not None:
+        cost_bits.append(f"{facts['seconds']}s")
+    if facts.get("balance_change_usd") is not None:
+        change = _format_signed_usd(facts["balance_change_usd"])
+        if facts.get("balance_usd") is not None:
+            bal = _format_signed_usd(facts["balance_usd"]).lstrip("+")
+            cost_bits.append(f"balance change {change} (balance {bal})")
+        else:
+            cost_bits.append(f"balance change {change}")
+    elif facts.get("balance_usd") is not None:
+        bal = _format_signed_usd(facts["balance_usd"]).lstrip("+")
+        cost_bits.append(f"balance {bal}")
+    if cost_bits:
+        lines.append(f"- Time & cost: {' · '.join(cost_bits)}")
+
+    saved = [str(p) for p in (saved_files or []) if p]
+    urls = [str(u) for u in (output_urls or []) if u]
+    if saved:
+        for index, path in enumerate(saved):
+            url = urls[index] if index < len(urls) else ""
+            suffix = f" ({url})" if url else ""
+            lines.append(f"- Output: `{path}`{suffix}")
+        for url in urls[len(saved):]:
+            lines.append(f"- Output: {url}")
+    else:
+        for url in urls:
+            lines.append(f"- Output: {url}")
+    return "\n".join(lines)

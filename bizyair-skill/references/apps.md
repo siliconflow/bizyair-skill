@@ -15,7 +15,7 @@ A community AI app is a ready-made form you fill in and run. It is billed by GPU
    - A field whose value is `(empty)` has no input yet. If the app needs it, get it from the user, then print the card again.
    - The card lists every input field: its `--param` key, node name, label, type, value and options. A field you set says which flag set it, and a media field shows which file went into it.
 4. Submit. Tell the user the app and the rate range, then run the same command with `--confirm-run` added. It waits up to 15 minutes and downloads the outputs.
-5. Report from the `RESULT:` line and give the user the `OUTPUT_FILE:` paths.
+5. On success, show the printed run summary card (app, prompt, submitted parameters, inputs, time and cost, and saved `OUTPUT_FILE:` paths) as SKILL.md says; on failure or timeout, report from `RESULT:`.
 
 ## Input field rules
 

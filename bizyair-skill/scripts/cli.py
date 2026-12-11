@@ -318,19 +318,28 @@ def _modelzoo_run(rest: list[str]):
         ) if ok else {}
     balance_after = after_future.result() if after_future else None
 
-    print("\n" + run_report.result_line(run_report.result_facts(
+    facts = run_report.result_facts(
         status=status, model=detail_data.get("display_name") or endpoint, id=endpoint, request_id=request_id,
         millis=(final.get("cost_times") or {}).get("total_cost_time"), message=final.get("message"),
         error_code=final.get("error_code"), before=balance_before, after=balance_after, batch_child=not track_cost,
-        next=f"modelzoo-status {request_id} -o {output.path if output else '<dir>'}")))
+        next=f"modelzoo-status {request_id} -o {output.path if output else '<dir>'}")
+    print("\n" + run_report.result_line(facts))
     if ok:
+        output_urls = []
         for media_type in ("texts", "images", "videos", "audios"):
             for url in outputs.get(media_type) or []:
                 print(f"  [{media_type}] {url}")
+                if media_type != "texts":
+                    output_urls.append(url)
         for saved in manifest.get("saved_files") or []:
             print(f"  [saved] {saved}")
         if manifest.get("manifest_path"):
             print(f"  [manifest] {manifest['manifest_path']}")
+        prompt_text, param_pairs, input_names = run_report.modelzoo_summary_fields(detail_data, payload, plan.get("payload"))
+        print("\n" + run_report.summary_card(
+            facts=facts, prompt=prompt_text, params=param_pairs, inputs=input_names,
+            saved_files=manifest.get("saved_files") or [], output_urls=output_urls,
+        ))
         for error in manifest.get("download_errors") or []:
             print(f"  [download_error] {json.dumps(error, ensure_ascii=False)}", file=sys.stderr)
     else:

@@ -15,7 +15,7 @@ ModelZoo is BizyAir's pay-per-run model API: explicit parameters, covering image
 2. Write the prompt. Skip this for a candidate marked "no prompt needed" (`prompt_required: false` in JSON). Otherwise follow `prompts.md`.
 3. Make the card: `cli.py modelzoo-run <endpoint> --param prompt="<prompt>" [--image ./input.png] [--param <field>=<value>]`. It prints the card and exits 3; nothing is submitted. On `INVALID_PARAM` (exit 2), fix what `issues` lists and make the card again.
 4. Check the card. Fields you did not set hold the endpoint's example values, such as sample optional prompts: override what does not belong to this request. A required media field that still holds the example media stops step 3 with a `SAMPLE_MEDIA_URL` issue; ask the user for the file.
-5. Tell the user the model and the `PRICE:` quote. Run the same command with `--confirm-run`. Give the user the printed `[saved]` paths, then report as SKILL.md says.
+5. Tell the user the model and the `PRICE:` quote. Run the same command with `--confirm-run`. On success, show the printed run summary card (model, prompt, submitted parameters, inputs, time and cost, and saved outputs) as SKILL.md says.
 
 ## Parameters
 

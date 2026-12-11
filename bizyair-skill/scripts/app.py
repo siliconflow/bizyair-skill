@@ -1,5 +1,6 @@
 from __future__ import annotations
 import argparse, json, sys, time
+from pathlib import Path
 from typing import Any
 
 import api
@@ -336,10 +337,29 @@ def submit_run(plan: dict[str, Any], args: argparse.Namespace):
             sys.exit(1)
         durations = [o['cost_time'] for o in outputs if isinstance(o.get('cost_time'), (int, float))]
         millis = (outputs_resp.get('task', {}).get('cost_times') or {}).get('total_cost_time') or (max(durations) if durations else None)
-        print(run_report.result_line(run_report.result_facts(
+        facts = run_report.result_facts(
             status='Success', model=app_name, id=app_id, request_id=request_id, millis=millis,
-            before=balance_before, after=run_report.balance(api_key) if track_cost else None, batch_child=not track_cost)))
+            before=balance_before, after=run_report.balance(api_key) if track_cost else None, batch_child=not track_cost)
+        print(run_report.result_line(facts))
         api.emit_downloaded_outputs(manifest)
+        local_names = {
+            url: Path(local_path).name
+            for kind in remote.MEDIA_KINDS
+            for local_path, url in zip(getattr(args, kind, None) or [], media.get(kind) or [])
+        }
+        prompt_text, param_pairs, input_names = run_report.app_summary_fields(
+            remote.app_input_nodes(plan.get('webapp')),
+            (attempt.get('payload') or {}).get('input_values') or {},
+            local_names,
+        )
+        print('\n' + run_report.summary_card(
+            facts=facts,
+            prompt=prompt_text,
+            params=param_pairs,
+            inputs=input_names,
+            saved_files=manifest.get('saved_files') or [],
+            output_urls=[o.get('object_url') for o in outputs if o.get('object_url')],
+        ))
         download_errors = manifest['download_errors']
         if download_errors:
             print(json.dumps({'warning': 'DOWNLOAD_ERRORS', 'request_id': request_id, 'download_errors': download_errors, 'message': 'The task succeeded; some outputs could not be downloaded. They are recorded in run.json and the original URLs remain available.'}, ensure_ascii=False), file=sys.stderr)
