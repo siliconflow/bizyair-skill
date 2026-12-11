@@ -63,7 +63,7 @@ def _menu_message(modality: str) -> str:
     for option in _menu_options(modality):
         if option['type'] == 'model':
             lines.append(f"{option['number']}. {display_model_name(option['id'])}: {ROUTE_TABLE[option['id']]['blurb']}")
-    lines += ['', '[🧪 ModelZoo search · ✨ NEW]', '6. Call underlying model APIs directly: clear parameters; the default for vague or short requests.',
+    lines += ['', '[🧪 ModelZoo search · ✨ NEW]', '6. Search the full ModelZoo catalog by capability, budget, or specs.',
               '', '[🔎 AI app search]', '7. Use only when the user explicitly wants a community AI app / Workflow / a specific playbook; keyword search is slower and can miss.',
               '', 'Just reply 1-7; if you name a model or number explicitly, we follow that instead.']
     return '\n'.join(lines)

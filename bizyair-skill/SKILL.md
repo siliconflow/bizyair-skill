@@ -22,6 +22,7 @@ Every action is `python3 scripts/cli.py <command>`, run from this skill's direct
 | Find, open or run a community AI app, or anything sent as a bizyair.ai app link or ID | [references/apps.md](references/apps.md) |
 | Run several generations in one go | [references/batch.md](references/batch.md) |
 | Check, resume or download a task that was already submitted | [references/tasks.md](references/tasks.md) |
+| Recommend or compare models when the request leaves model choice open, or when the user asks for options | [references/model-selection.md](references/model-selection.md) |
 | Write the prompt for any generation (read together with the doc above) | [references/prompts.md](references/prompts.md) |
 | Find or export a ComfyUI workflow | [references/workflows.md](references/workflows.md) |
 | Browse or search the work gallery, open a work, like or favorite it | [references/gallery.md](references/gallery.md) |
@@ -44,7 +45,7 @@ BizyAir provides two execution paths for media generation, plus a batch runner t
 Routing rules:
 
 - Default to ModelZoo (`modelzoo.md`) for single-item generation and editing. Use an AI app (`apps.md`) only when the user names one, asks for an AI app, or sends a bizyair.ai app link or ID.
-- When the user names no model, pick the single best-fitting model yourself, preferring a dedicated tool first, and go straight to the card. Show the menu or candidate list only when the user asks to choose or asks for the menu.
+- ModelZoo endpoints span wide differences in cost, style, speed, and specialized capabilities, so judge how complete the user's intent is before spending. When key choices are still open (model, budget tier, style, or key output parameters), do not guess and submit: use your judgment on how to surface the decision in one turn (such as recommending 3 to 5 live models via `model-selection.md`, showing parameter cards, or both). When the user's intent is already clear (target is fixed, a single dedicated utility fits, or they asked you to pick and run directly), skip showing choices and proceed straight to execution.
 - When ModelZoo has no dedicated endpoint, try a general image-edit endpoint with a clear prompt first. If ModelZoo still cannot do the job, tell the user why and search AI apps once (`apps.md`). If that finds nothing, ask for another keyword or a link.
 - When the user wants multiple independent results in one go, use a batch (`batch.md`) instead of calling `modelzoo-run` or `run` in a loop.
 
@@ -58,8 +59,8 @@ Routing rules:
 
 ## Execution approval and billing
 
-- When the user asks to generate media, run an AI app or batch, publish or repost a model, or edit their profile, print the card first (exit 3), verify that the parameters and cost match the request, then run the same command with the confirmation flag (`--confirm-run`, `--confirm-publish`, or `--confirm`). Do not pause to ask "Shall I go ahead?": tell the user what is running and what it costs.
-- When the user has not asked to execute yet (such as asking for a price quote or comparing options), or when the card differs from their request (such as a different model or app than the one they named, or more runs), ask the user before adding the confirmation flag.
+- Decide whether to show the parameter card and pause based on user intent, rather than following a mechanical script. When the user's intent is already complete (the model, app, or dedicated utility is clear, parameters are clear or safely defaultable, and they asked to execute, publish, or edit their profile), print the card internally (exit 3) to verify parameters and cost, skip displaying the raw card, and run the same command with the confirmation flag (`--confirm-run`, `--confirm-publish`, or `--confirm`). Do not pause to ask "Shall I go ahead?": state in plain words what is running and what it costs.
+- Show the decision to the user and wait before adding the confirmation flag when key choices remain open (model, budget, style, or parameters such as aspect ratio, resolution, or prompt), when the user only asked for quotes or options without asking to execute, or when the card differs from their request (a different model or app than named, or more runs).
 - Do not resubmit because you dislike the result: show it and ask.
 - If a run timed out or its outcome is unclear, check it with `modelzoo-status`, `status` or `batch-status` (`tasks.md`) instead of running it again. A timed-out task may still finish and charge.
 
