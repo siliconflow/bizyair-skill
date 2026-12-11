@@ -35,7 +35,7 @@ For more results, raise `--limit`.
 1. Act only when the user explicitly asks and names the work by ID, link, or number from a list you showed. Never like or favorite on your own.
 2. Like: `cli.py gallery-like <work ID>`, once. Every call adds another like and it cannot be undone. Never repeat or retry it, even after an error.
 3. Favorite: `cli.py gallery-favorite <work ID>`. This forks a copy into the user's account, visible in `my-profile forked --kind creation` (see `profile.md`). Tell the user that, not that it is a bookmark. The original is unchanged, and the user's own works cannot be favorited.
-4. Unfavorite: `cli.py gallery-unfavorite <work ID>` deletes that forked copy.
+4. Unfavorite: `cli.py gallery-unfavorite <original work ID>` deletes that forked copy. Always pass the original work ID (the same ID passed to `gallery-favorite`), not the forked copy's ID.
 
 ## Limitations
 

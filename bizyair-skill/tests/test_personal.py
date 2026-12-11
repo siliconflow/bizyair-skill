@@ -124,6 +124,22 @@ class MarkdownTests(unittest.TestCase):
         self.assertIn('Works: 12 in total', text)
         self.assertIn('--limit', text)
 
+    def test_empty_forked_list_without_total_shows_zero(self) -> None:
+        routes = {
+            'https://meta.bizyair.ai/v1/user/info': envelope({'id': 'u1', 'nick_name': 'me'}),
+            'https://meta.bizyair.ai/v1/creations/my_fork': envelope({'list': []}),
+        }
+        res_md = run_cli(['my-profile', 'forked', '--kind', 'creation'], FakeNet(routes))
+        self.assertEqual(res_md.code, 0, res_md.err)
+        self.assertIn('Works 0', res_md.out)
+        self.assertNotIn('not returned by the API', res_md.out)
+
+        res_json = run_cli(['my-profile', 'forked', '--kind', 'creation', '--reply-format', 'json'], FakeNet(routes))
+        self.assertEqual(res_json.code, 0, res_json.err)
+        data = json.loads(res_json.out)
+        self.assertEqual(data['counts']['creations'], 0)
+        self.assertEqual(data['sources']['creations']['total'], 0)
+
 
 class ProfileSummaryTests(unittest.TestCase):
     def test_profile_and_share_link(self) -> None:

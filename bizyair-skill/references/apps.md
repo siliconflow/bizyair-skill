@@ -36,12 +36,12 @@ A community AI app is a ready-made form you fill in and run. It is billed by GPU
 | | `--sort` | "Most Used", Recently, "Most Liked" or Auto; default Recently |
 | | `--base-models`, `--remote-source community\|official` | Filters; default source community |
 | `browse` | same as `search` without a keyword | Lists objects with no keyword; `json` gives `results` in place of `candidates` |
-| `app-md` | `--save`, `--out <dir or file>` | Export community AI apps as Markdown, most used first, with execution IDs (up to 2000 rows; truncated if the catalog exceeds the page cap); `--save` also writes `APPS.md` |
+| `app-md` | `--save`, `--out <dir or file>` | Export community AI apps as Markdown, most used first, with execution IDs (up to 2000 rows; truncated if the catalog exceeds the page cap); `--save` or `--out` writes the file (default `APPS.md`) |
 | `info <link or ID>` | `--debug` | Adds the raw debug branch |
 | `run`, `prefill` | `--prompt`, `--param "key=value"` | See Input field rules |
 | | `--image`, `--audio`, `--video` | Local files |
 | | `--aspect-ratio`, `--resolution`, `--duration` (seconds), `--seed` or `--random-seed`, `--steps`, `--width`, `--height`, `--model-name` | Used only when the app has that field |
-| `run` | `-o <dir or file>` | Where to save outputs. A media file name such as `out.png` names the output file, and several outputs become `out-01.png`, `out-02.png`; any other path is a folder that gets a `<request_id>` folder inside. See `tasks.md` |
+| `run` | `-o <dir or file>` | Where to save outputs. A media file name such as `out.png` names the output file, and several outputs become `out-01.png`, `out-02.png`; any other path is a folder that gets a `<request_id>` folder inside. When iterating across revisions of the same asset, use incrementing version names (such as `clip-v1.mp4`, `clip-v2.mp4`) rather than overwriting earlier versions; `run.json` records `source_files` for lineage. See `tasks.md` |
 | `run` | `--sync` | Wait on the task instead of polling |
 | `run` | `--confirm-run` | Submit and charge |
 

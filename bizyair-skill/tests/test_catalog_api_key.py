@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -29,6 +31,25 @@ class CatalogApiKeyTest(unittest.TestCase):
         result = run_cli(['app-md', '--api-key=sk-custom'], net, env={'BIZYAIR_API_KEY': None})
         self.assertEqual(result.code, 0, result.err)
         self.assertIn('# BizyAir community AI apps', result.out)
+
+    def test_out_flag_saves_file_without_explicit_save(self) -> None:
+        routes = {
+            'https://meta.bizyair.ai/v1/bizy_models/community': envelope({'list': [], 'total': 0}),
+            'https://meta.bizyair.ai/v1/modelzoo/list': envelope({'list': [], 'total': 0}),
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            apps_out = Path(tmp) / 'apps.md'
+            res_apps = run_cli(['app-md', '--out', str(apps_out)], FakeNet(routes))
+            self.assertEqual(res_apps.code, 0, res_apps.err)
+            self.assertTrue(apps_out.is_file())
+            self.assertIn('# BizyAir community AI apps', apps_out.read_text(encoding='utf-8'))
+            self.assertEqual(json.loads(res_apps.out.strip().splitlines()[-1])['saved_to'], str(apps_out.resolve()))
+
+            mz_out = Path(tmp) / 'models.md'
+            res_mz = run_cli(['modelzoo-md', '--out', str(mz_out)], FakeNet(routes))
+            self.assertEqual(res_mz.code, 0, res_mz.err)
+            self.assertTrue(mz_out.is_file())
+            self.assertIn('# BizyAir ModelZoo catalog', mz_out.read_text(encoding='utf-8'))
 
 
 if __name__ == '__main__':

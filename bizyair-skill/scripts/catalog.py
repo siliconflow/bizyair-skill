@@ -104,7 +104,7 @@ def _cmd(rest: list[str], *, kind: str) -> None:
         text = apps_markdown(items, total, truncated)
         default_name = 'APPS.md'
     print(text)
-    if args.save:
+    if args.save or args.out:
         payload = {'saved_to': _save(text, args.out, default_name), 'count': len(items), 'total': total, 'truncated': truncated}
         print('\n' + json.dumps(payload, ensure_ascii=False))
 

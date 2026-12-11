@@ -13,6 +13,7 @@ Open this before a generation card (`modelzoo.md`, `apps.md`, `batch.md`) when y
 1. **Write like a cinematographer, not a tag list**: modern models are trained on rich natural-language captions. Describe concrete physical reality (subject, pose, material, spatial layout, light direction, and optical lens behavior) in clean English sentences.
 2. **Drop outdated quality buzzwords**: tokens such as `masterpiece, best quality, 8k, ultra-detailed, photorealistic, trending on artstation` often degrade modern models, producing waxy skin, over-sharpened halos, or synthetic HDR looks. Imply quality through physical specifics instead (`natural skin pores`, `fine wool weave`, `crisp catchlights`, `shot on 85mm lens at f/2.0`).
 3. **Keep visual consistency across details**: light direction, color temperature, shadows, clothing, and background must obey the same physical scene. Avoid contradictory adjectives (`harsh noon sunlight` mixed with `cozy dark studio`) or mixed visual styles (photo and anime).
+4. **Describe what should appear; keep `negative_prompt` separate**: write positive prompts affirmatively (`clean solid cream upper margin`, `plain matte backdrop`) rather than stacking negative phrases (`no text, no watermark, no hands`), which can activate those unwanted tokens in modern models. Fill `negative_prompt` only when the endpoint exposes that parameter, put exclusions only in `negative_prompt`, and never duplicate the same exclusions inside the positive `prompt`.
 
 ## Still image generation (T2I)
 
@@ -63,8 +64,8 @@ Treat video prompts as a **single-shot director's brief** (keep length proportio
 
 ## Audio and speech prompts
 
-- **Speech (TTS)**: write natural, speakable sentences (avoid tongue-twisters, abbreviations, or awkward symbols) sized to the target clip length (roughly 2.2-2.6 English words per second at normal pacing), and specify tone (`calm conversational tone`, `warm studio voice, clear articulation, no background noise`).
-- **Sound effects (SFX)**: specify the exact sound source, physical material, acoustic space, and cleanliness (`close-mic recording of dry autumn leaves rustling under slow footsteps on a quiet forest path, crisp high-frequency texture, zero human speech or background traffic`).
+- **Speech (TTS)**: write natural, speakable sentences (avoid tongue-twisters, abbreviations, or awkward symbols) sized to the target clip length (roughly 2.2-2.6 English words per second at normal pacing), and specify tone (`calm conversational tone`, `warm studio voice, clear articulation, clean isolated studio acoustics`).
+- **Sound effects (SFX)**: specify the exact sound source, physical material, acoustic space, and cleanliness (`close-mic recording of dry autumn leaves rustling under slow footsteps on a quiet secluded forest path, crisp foreground texture, clean outdoor ambience`).
 
 ## Prompt revision guidelines
 

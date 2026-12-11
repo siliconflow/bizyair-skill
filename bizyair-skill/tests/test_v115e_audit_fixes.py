@@ -99,6 +99,18 @@ class DefaultOutputTest(unittest.TestCase):
         self.assertIn('r1', one['manifest_path'])
         self.assertIn('r2', two['manifest_path'])
 
+    def test_save_outputs_records_resolved_source_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / 'poster-v1.png'
+            src.write_bytes(PNG)
+            out = api.output_destination(str(Path(tmp) / 'poster-v2.png'))
+            manifest = api.save_outputs({}, out, 'r-edit', slug='edit', source_files=[str(src)])
+            saved_manifest = json.loads(Path(manifest['manifest_path']).read_text(encoding='utf-8'))
+            self.assertEqual(saved_manifest['source_files'], [str(src.resolve())])
+
+            plain = api.save_outputs({}, api.output_destination(str(Path(tmp) / 'plain.png')), 'r-plain', slug='t2i')
+            self.assertNotIn('source_files', json.loads(Path(plain['manifest_path']).read_text(encoding='utf-8')))
+
 
 class HubPageLinkTest(unittest.TestCase):
     def test_app_without_version_has_no_page_link(self) -> None:
@@ -206,14 +218,26 @@ class PersonalDisplayTest(unittest.TestCase):
         payload = {
             'scope': 'my-published',
             'sources': {
-                'creations': {'requested': True, 'total': None, 'count': 0},
-                'assets': {'requested': True, 'total': None, 'count': 0},
+                'creations': {'requested': True, 'total': None, 'count': 2, 'error': None},
+                'assets': {'requested': True, 'total': None, 'count': 0, 'error': 'HTTP 500'},
             },
             'groups': {},
         }
         text = personal.build_list_markdown(payload)
         self.assertNotIn('None', text)
-        self.assertIn('not returned by the API', text)
+        self.assertIn('Works not returned by the API', text)
+        self.assertIn('Models/AI apps/workflows not returned by the API', text)
+
+        empty_ok = {
+            'scope': 'my-forked',
+            'sources': {
+                'creations': {'requested': True, 'total': None, 'count': 0, 'error': None},
+            },
+            'groups': {},
+        }
+        empty_text = personal.build_list_markdown(empty_ok)
+        self.assertIn('Works 0', empty_text)
+        self.assertNotIn('not returned by the API', empty_text)
 
     def test_generated_empty_state_mentions_no_works_without_playground_hint(self) -> None:
         text = gallery.build_my_generated_markdown({'query': {'status': 'all'}, 'counts': {}, 'results': []})

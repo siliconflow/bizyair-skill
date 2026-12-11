@@ -314,6 +314,7 @@ def _modelzoo_run(rest: list[str]):
     outputs = final.get("outputs") or {}
     ok = status == "Success"
 
+    local_inputs = [path for kind in ("images", "audios", "videos") for path in (plan["media"].get(kind) or [])]
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=2) as pool:
         after_future = pool.submit(run_report.balance, key) if track_cost else None
@@ -325,6 +326,7 @@ def _modelzoo_run(rest: list[str]):
             endpoint=endpoint,
             prompt=plan["normalized"].get("prompt"),
             params=payload,
+            source_files=local_inputs,
         ) if ok else {}
     balance_after = after_future.result() if after_future else None
 

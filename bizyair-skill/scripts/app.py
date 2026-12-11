@@ -330,8 +330,9 @@ def submit_run(plan: dict[str, Any], args: argparse.Namespace):
                 before=balance_before, after=run_report.balance(api_key) if track_cost else None, batch_child=not track_cost)))
             print(json.dumps({'error': 'NO_OUTPUTS', 'detail': outputs_resp}, ensure_ascii=False), file=sys.stderr)
             sys.exit(1)
+        local_inputs = [local_path for kind in remote.MEDIA_KINDS for local_path in (getattr(args, kind, None) or [])]
         try:
-            manifest = api.save_outputs(outputs, args.output, request_id, slug=app_id, prompt=args.prompt, params=attempt.get('payload') or {})
+            manifest = api.save_outputs(outputs, args.output, request_id, slug=app_id, prompt=args.prompt, params=attempt.get('payload') or {}, source_files=local_inputs)
         except Exception as exc:
             print(json.dumps({'error': 'RUN_MANIFEST_WRITE_FAILED', 'message': str(exc), 'output': str(args.output.path) if args.output else None, 'request_id': request_id}, ensure_ascii=False), file=sys.stderr)
             sys.exit(1)

@@ -48,6 +48,17 @@ class GalleryFixTest(unittest.TestCase):
         self.assertIn('Recently', result.err)
         self.assertIn('Recommend', result.err)
 
+    def test_gallery_unfavorite_help_and_favorite_note_name_original_work_id(self) -> None:
+        help_res = run_cli(['gallery-unfavorite', '--help'], FakeNet())
+        self.assertEqual(help_res.code, 0, help_res.err)
+        self.assertIn('Original work ID', help_res.out)
+
+        fav_net = FakeNet({'https://meta.bizyair.ai/v1/creations/538/fork': envelope({})})
+        fav_res = run_cli(['gallery-favorite', '538'], fav_net)
+        self.assertEqual(fav_res.code, 0, fav_res.err)
+        self.assertIn('gallery-unfavorite 538', fav_res.out)
+        self.assertIn('original work ID', fav_res.out)
+
 
 if __name__ == '__main__':
     unittest.main()

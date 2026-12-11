@@ -129,6 +129,8 @@ def _source_rows(fetch, limit: int) -> tuple[list[dict[str, Any]], int | None, s
         return items, total
 
     rows, total = api.collect_rows(page, limit, 50)
+    if error is None and not rows and total is None:
+        total = 0
     return rows, total, error
 
 
@@ -210,7 +212,11 @@ def grid_sort(value: str | None) -> str:
 
 
 def _shown_total(source: dict[str, Any]) -> Any:
-    return 'not returned by the API' if source.get('total') is None else source['total']
+    if source.get('total') is not None:
+        return source['total']
+    if not source.get('error') and source.get('count') == 0:
+        return 0
+    return 'not returned by the API'
 
 
 def build_list_markdown(payload: dict[str, Any]) -> str:

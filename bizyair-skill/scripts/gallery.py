@@ -960,7 +960,12 @@ def cmd_my_generated(rest: list[str]) -> None:
 
 def _work_parser(command: str):
     p = cliargs.parser(command)
-    p.add_argument('target', type=accepting(command))
+    target_help = (
+        'Original work ID or /creation/<id> link passed to gallery-favorite (not the forked copy ID)'
+        if command == 'gallery-unfavorite'
+        else 'Work ID or /creation/<id> link'
+    )
+    p.add_argument('target', type=accepting(command), help=target_help)
     return p
 
 
@@ -1026,7 +1031,7 @@ def _single_work_command(rest: list[str], *, action: str) -> None:
         if action == 'gallery-like':
             payload['reply_markdown'] += '\n\nNote: the like endpoint is additive, so liking repeatedly keeps raising the count; there is currently no available endpoint to unlike.'
         elif action == 'gallery-favorite':
-            payload['reply_markdown'] += '\n\nThe platform "favorite" forks a copy; see it with `my-profile forked`. Unfavoriting deletes that fork copy and leaves the original work untouched.'
+            payload['reply_markdown'] += f'\n\nThe platform "favorite" forks a copy; see it with `my-profile forked`. To remove that copy later, run `gallery-unfavorite {work_id}` with this original work ID (not the forked copy ID); the original work stays untouched.'
         elif action == 'gallery-unfavorite':
             payload['reply_markdown'] += '\n\nThe platform "unfavorite" deletes the copy forked when you favorited it (the original work is untouched).'
     else:

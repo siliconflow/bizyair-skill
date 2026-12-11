@@ -691,7 +691,7 @@ def flatten_outputs(outputs: list[dict[str, Any]] | dict[str, Any] | None) -> tu
         return media, [str(text) for text in outputs.get('texts') or []]
     return [item for item in outputs or [] if isinstance(item, dict)], []
 
-def save_outputs(outputs: list[dict[str, Any]] | dict[str, Any] | None, out: Output | None, request_id: str | None, *, slug: str | None=None, endpoint: str | None=None, prompt: str | None=None, params: dict[str, Any] | None=None) -> dict[str, Any]:
+def save_outputs(outputs: list[dict[str, Any]] | dict[str, Any] | None, out: Output | None, request_id: str | None, *, slug: str | None=None, endpoint: str | None=None, prompt: str | None=None, params: dict[str, Any] | None=None, source_files: list[str] | None=None) -> dict[str, Any]:
     folder = out.folder(request_id) if out else new_run_dir(slug, request_id)
     manifest_path = out.manifest(request_id) if out else folder / 'run.json'
     items, texts = flatten_outputs(outputs)
@@ -723,6 +723,9 @@ def save_outputs(outputs: list[dict[str, Any]] | dict[str, Any] | None, out: Out
         'output_path': str(folder), 'outputs': outputs or [], 'saved_files': [entry['file'] for entry in saved],
         'download_errors': errors, 'prompt': prompt, 'params': params or {}, 'manifest_path': str(manifest_path),
     }
+    resolved_sources = [str(Path(path).expanduser().resolve()) for path in (source_files or []) if path]
+    if resolved_sources:
+        manifest['source_files'] = resolved_sources
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     return {**manifest, 'saved': saved}
