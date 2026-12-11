@@ -338,7 +338,7 @@ def _build_markdown(options: dict[str, Any], result: dict[str, Any]) -> str:
     if page_url:
         lines.append(f'- My model page: {page_url}')
     lines.append('- After publishing it enters platform review; until approved it is visible only on your own model page and does not appear in community lists.')
-    lines.append('- Uploading model files does not consume credits (only generation tasks do).')
+    lines.append('- Uploading model files is free (only generation tasks charge your balance).')
     return '\n'.join(lines)
 
 

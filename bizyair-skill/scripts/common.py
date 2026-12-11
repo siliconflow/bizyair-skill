@@ -215,25 +215,12 @@ def credits_to_usd(value: Any) -> Decimal | None:
     return None if amount is None else amount / CREDITS_PER_USD
 
 
-def format_credits(value: Any) -> str | None:
-    amount = _decimal_amount(value)
-    return None if amount is None else f'{amount:,} credits'
-
-
 def format_usd(value: Any) -> str | None:
     amount = credits_to_usd(value)
     if amount is None:
         return None
     rounded = amount.quantize(Decimal('0.001'), rounding=ROUND_HALF_UP)
     return f"{'-' if rounded < 0 else ''}${abs(rounded):,}"
-
-
-def format_credits_and_usd(value: Any) -> str | None:
-    credits_text = format_credits(value)
-    usd_text = format_usd(value)
-    if credits_text is None:
-        return None
-    return f'{usd_text} ({credits_text})' if usd_text else credits_text
 
 def add_unique_key(items: list[str], value: str | None) -> None:
     text = str(value or '').strip()

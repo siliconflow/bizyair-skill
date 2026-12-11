@@ -49,11 +49,12 @@ def modelzoo_markdown(items: list[dict[str, Any]], total: Any, truncated: bool=F
         head += ' (truncated at the page cap)'
     lines = ['# BizyAir ModelZoo catalog', '', head, '']
     for category in sorted(groups):
-        lines += [f'## {category}', '', '| Endpoint | Name | Price (credits/run) | Version |', '|---|---|---:|---|']
+        lines += [f'## {category}', '', '| Endpoint | Name | Price (USD/run) | Version |', '|---|---|---:|---|']
         for item in sorted(groups[category], key=lambda x: str(x.get('endpoint') or '')):
+            price_usd = common.format_usd(item.get('min_credits')) if item.get('min_credits') is not None else '-'
             lines.append('| `{}` | {} | {} | {} |'.format(
                 _escape(item.get('endpoint')), _escape(item.get('display_name')),
-                _escape(item.get('min_credits') if item.get('min_credits') is not None else '-'), _escape(item.get('edition') or '-')))
+                _escape(price_usd or '-'), _escape(item.get('edition') or '-')))
         lines.append('')
     return '\n'.join(lines)
 

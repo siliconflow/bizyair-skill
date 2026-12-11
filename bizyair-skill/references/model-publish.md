@@ -1,6 +1,6 @@
 # Local model publishing
 
-Use this to upload local weight files and create a new model on the user's own account. It is private by default and costs no credits. Needs an API key. For a Civitai, Hugging Face or ModelScope link, go to `model-repost.md`.
+Use this to upload local weight files and create a new model on the user's own account. It is private by default and free. Needs an API key. For a Civitai, Hugging Face or ModelScope link, go to `model-repost.md`.
 
 ## Steps
 

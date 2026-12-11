@@ -28,7 +28,7 @@ Every action is `python3 scripts/cli.py <command>`, run from this skill's direct
 | Browse the model hub: LoRA, checkpoints, VAE and other models, and their versions | [references/model-hub.md](references/model-hub.md) |
 | Publish local model files | [references/model-publish.md](references/model-publish.md) |
 | Repost a model from Civitai, Hugging Face or ModelScope | [references/model-repost.md](references/model-repost.md) |
-| Set up or check the API key; balance, credits, membership | [references/account.md](references/account.md) |
+| Set up or check the API key; balance, top-up records, membership | [references/account.md](references/account.md) |
 | See what they published, forked or generated; edit their public profile; notifications | [references/profile.md](references/profile.md) |
 
 `cli.py upload <local file>` uploads a file and prints its URL. Use it only when a value must be a URL and no command takes the local file; the generation commands take local files with `--image`, `--audio` and `--video`.
@@ -65,7 +65,7 @@ Routing rules:
 
 ## Cost and result reporting
 
-Every generation command prints a `PRICE:` line on its card and a `RESULT:` line after the run. They are facts for you, not text for the user. Tell the user in plain words, using only those numbers.
+Every generation command prints a `PRICE:` line on its card and a `RESULT:` line after the run. They are facts for you, not text for the user. Tell the user in plain words, using only those numbers. Always report prices, charges, and balances to the user in US dollars (`$`), never in internal `credits`.
 
 - Before the run: which model and what it will cost. `estimate` gives one number; with `usage_based: true` the final amount depends on usage, so say so. `price_table`, `runtime` (AI apps, charged per GPU minute) and `unknown` give no single number: say how it is charged and that the exact amount comes after the run.
 - After the run: whether it worked, what it cost and the balance left. `balance_change_usd` is the balance after the run minus the balance before, so money spent is negative; `balance_usd` is the balance left. Say so plainly when the balance is negative (`overdrawn`), when a timed-out run may still be charged (`timeout_may_still_charge`), when the cost could not be measured (`balance_unreadable`), or when the balance had not changed yet (the charge may post later; `wallet` shows it). A batch is costed once, from `batch-status`. If another paid task ran at the same time, the measured cost may include it.

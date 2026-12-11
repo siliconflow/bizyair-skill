@@ -1,6 +1,6 @@
-# API key, balance, credits and membership
+# API key, balance, top-up records and membership
 
-Use this to check the API key and read the user's balance, credit records and membership level. Every command is read-only and free.
+Use this to check the API key and read the user's balance, top-up and gift records, and membership level. Every command is read-only and free.
 
 ## API key verification
 
@@ -19,9 +19,9 @@ Run `cli.py check` before the user's first task in a session. The key is read fr
 
 | The user wants | Command | Note |
 |---|---|---|
-| Balance | `cli.py wallet` | Prints one summary line, plus a verdict line when the balance is negative or unreadable. Give the user the summary (1,000 credits = $1). A balance shown as `—` means the field is missing, not zero. |
-| Top-up and gift records | `cli.py credits` | Amount, date and expiry per record. Give the expiry. |
-| Current membership level | `cli.py plan` | Level, balance, gift-credit expiry, and the top-up still needed for the next tier. Add `--with-tiers` for the tier table. |
+| Balance | `cli.py wallet` | Prints one summary line in US dollars (recharged + gift total), plus a verdict line when the balance is negative or unreadable. Give the user the summary in US dollars (never mention internal credits). A balance shown as `—` means the field is missing, not zero. |
+| Top-up and gift records | `cli.py credits` | Amount in US dollars, date and expiry per record. Give the expiry. |
+| Current membership level | `cli.py plan` | Level, balance in US dollars, gift-balance expiry, and the top-up still needed for the next tier. Add `--with-tiers` for the tier table. |
 | All membership tiers | `cli.py plan-tiers` | Each tier's top-up threshold in USD, with the current one marked. |
 
 ## Parameters

@@ -95,17 +95,19 @@ def summarize_profile(data: dict[str, Any]) -> dict[str, Any]:
 
 
 def summarize_plan(overview: dict[str, Any], tiers: dict[str, Any] | None=None) -> dict[str, Any]:
+    import app
     wallet = overview.get('wallet') or {}
     plan = overview.get('plan') or {}
     next_tier = overview.get('next_tier') or {}
+    charge_balance, gift_balance, total_balance = app._wallet_parts(wallet)
     summary: dict[str, Any] = {
         'level': plan.get('effective_level'),
         'level_name': plan.get('effective_display_name'),
         'auto_level': plan.get('auto_level'),
         'auto_level_name': plan.get('auto_display_name'),
-        'wallet_total_credits': wallet.get('total_balance'),
-        'wallet_gift_credits': wallet.get('gift_balance'),
-        'wallet_total_usd': common.format_usd(wallet.get('total_balance')),
+        'wallet_total_usd': common.format_usd(total_balance),
+        'wallet_recharged_usd': common.format_usd(charge_balance),
+        'wallet_gift_usd': common.format_usd(gift_balance),
         'gift_expire_at': wallet.get('next_gift_expire_at'),
         'credits_expire_days': wallet.get('credits_expire_days'),
         'gift_expire_days': wallet.get('gift_credits_expire_days'),
@@ -174,6 +176,9 @@ def summarize_credits(data: dict[str, Any]) -> dict[str, Any]:
             'total_amount': item.get('total_amount'),
             'gift_amount': item.get('gift_amount'),
             'recharge_amount': item.get('recharge_amount'),
+            'total_usd': common.format_usd(item.get('total_amount')),
+            'gift_usd': common.format_usd(item.get('gift_amount')),
+            'recharge_usd': common.format_usd(item.get('recharge_amount')),
             'created_at': item.get('created_at'),
             'expired_at': item.get('expired_at'),
         })
@@ -194,8 +199,8 @@ def build_plan_markdown(payload: dict[str, Any]) -> str:
     if plan.get('auto_level_name') and plan.get('auto_level_name') != plan.get('level_name'):
         lines.append(f"Auto level: {plan['auto_level_name']} (level {plan.get('auto_level')})")
     wallet_bits = []
-    if plan.get('wallet_total_credits') is not None:
-        wallet_bits.append(f"{plan.get('wallet_total_usd')} ({int(plan['wallet_total_credits']):,} credits)")
+    if plan.get('wallet_total_usd'):
+        wallet_bits.append(plan['wallet_total_usd'])
     if plan.get('credits_expire_days'):
         wallet_bits.append(f"recharged balance expires in {_fmt_days(plan['credits_expire_days'])}")
     if plan.get('gift_expire_days'):
@@ -247,19 +252,21 @@ def build_credits_markdown(payload: dict[str, Any]) -> str:
     if payload.get('error'):
         return f"Lookup failed: {payload.get('message') or 'unknown error'}"
     credits = payload.get('credits') or {}
-    lines = ['**Credits history**', '']
+    lines = ['**Top-up and gift history**', '']
     if credits.get('total') is not None:
         lines.append(f"Total records: {credits['total']}.")
     items = credits.get('items') or []
     if not items:
-        lines.append('No credit history records.')
+        lines.append('No top-up or gift records.')
         return '\n'.join(lines)
     for index, item in enumerate(items, start=1):
         bits = []
-        if item.get('total_amount') is not None:
-            bits.append(f"Total {int(item['total_amount']):,} credits")
-        if item.get('gift_amount') is not None:
-            bits.append(f"Gift {int(item['gift_amount']):,}")
+        total_usd = item.get('total_usd') or common.format_usd(item.get('total_amount'))
+        gift_usd = item.get('gift_usd') or common.format_usd(item.get('gift_amount'))
+        if total_usd is not None:
+            bits.append(f"Total {total_usd}")
+        if gift_usd is not None:
+            bits.append(f"Gift {gift_usd}")
         lines.append(f"{index}. {' · '.join(bits)}")
         if item.get('created_at'):
             lines.append(f"   Recharged at {item['created_at']}" + (f", expires {item['expired_at']}" if item.get('expired_at') else ''))

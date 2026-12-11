@@ -30,12 +30,15 @@ def _wallet_amount(data: dict, *keys: str):
             return value
     return None
 
-def _wallet_total(data: dict):
+def _wallet_parts(data: dict):
     charge = _wallet_amount(data, 'recharge_balance_amount', 'recharge_balance', 'charge_balance_amount', 'charge_balance')
     gift = _wallet_amount(data, 'gift_balance_amount', 'gift_balance')
     if charge is not None or gift is not None:
-        return (charge or 0) + (gift or 0)
-    return _wallet_amount(data, 'total_balance_amount', 'total_balance')
+        return charge, gift, (charge or 0) + (gift or 0)
+    return None, None, _wallet_amount(data, 'total_balance_amount', 'total_balance')
+
+def _wallet_total(data: dict):
+    return _wallet_parts(data)[2]
 
 def raw_param_issues(args: argparse.Namespace) -> list[dict[str, Any]]:
     issues = []
@@ -131,29 +134,24 @@ def cmd_wallet(rest: list[str]):
         sys.exit(1)
     source = api.get_key_source(api_key_arg)
     data = api.extract_result_data(resp)
-    total_amount = _wallet_total(data)
+    charge_display, gift_display, total_amount = _wallet_parts(data)
     if not isinstance(total_amount, (int, float)):
         verdict = 'Balance fields are incomplete; hold off on running tasks for now and retry later or check the endpoint response.'
     elif total_amount < 0:
         verdict = 'Account is overdrawn (negative balance); top up before running anything.'
     else:
         verdict = None
-    charge_display = _wallet_amount(data, 'recharge_balance', 'recharge_balance_amount', 'charge_balance', 'charge_balance_amount')
-    gift_display = _wallet_amount(data, 'gift_balance', 'gift_balance_amount')
     total_display = total_amount if isinstance(total_amount, (int, float)) else None
 
-    charge_credits = common.format_credits(charge_display)
-    gift_credits = common.format_credits(gift_display)
-    total_credits = common.format_credits(total_display)
     charge_usd = common.format_usd(charge_display)
     gift_usd = common.format_usd(gift_display)
     total_usd = common.format_usd(total_display)
-    charge_text = common.format_credits_and_usd(charge_display) or '—'
-    gift_text = common.format_credits_and_usd(gift_display) or '—'
-    total_text = common.format_credits_and_usd(total_display) or '—'
+    charge_text = charge_usd or '—'
+    gift_text = gift_usd or '—'
+    total_text = total_usd or '—'
     summary = (
-        f"Available balance {total_usd or '—'} ({total_credits or '—'}; "
-        f"charge {charge_credits or '—'}, gift {gift_credits or '—'})"
+        f"Available balance {total_text} "
+        f"(recharged {charge_text}, gift {gift_text})"
     )
     payload = {
         'status': 'ok',
@@ -168,8 +166,7 @@ def cmd_wallet(rest: list[str]):
             'charge_usd': charge_usd,
             'gift_usd': gift_usd,
             'total_usd': total_usd,
-            'unit': 'credits',
-            'credits_per_usd': int(common.CREDITS_PER_USD),
+            'unit': 'usd',
         },
         'summary': summary,
         **({'verdict': verdict} if verdict else {}),

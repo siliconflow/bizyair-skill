@@ -235,7 +235,7 @@ def _success_markdown(payload: dict[str, Any]) -> str:
     if model.get('page_url'):
         lines.append(f"- My model page: {model['page_url']}")
     lines.append('- After publishing it enters platform review; until approved it is visible only on your own model page and does not appear in community lists.')
-    lines.append('- Reposting and uploading do not consume credits (only generation tasks do).')
+    lines.append('- Reposting and uploading are free (only generation tasks charge your balance).')
     return '\n'.join(lines)
 
 
@@ -261,7 +261,7 @@ def error_hints(log_tail: list[str]) -> list[str]:
     if 'cannot infer base model' in text:
         hints.append('Cannot infer the base model: add `--base-model "FLUX.1 D"` (must be a platform dictionary value; look it up with the dictionary command outside `cli.py info`).')
     if 'no cover images' in text:
-        hints.append('The source site has no usable cover: add `--generate-covers` (this calls a text-to-image model and consumes credits).')
+        hints.append('The source site has no usable cover: add `--generate-covers` (this calls a text-to-image model and charges your balance).')
     if 'api key is invalid' in text or ' 401' in text:
         hints.append('Invalid API key: check `config.json` or `--api-key`; reposting needs a key with publish permission.')
     if 'already published' in text:
