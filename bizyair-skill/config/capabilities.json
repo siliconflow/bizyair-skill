@@ -47,7 +47,8 @@
         "image to image"
       ],
       "preferred_endpoints": [
-        "seedream-5-0-flash-official/image-to-image/edit",
+        "seedream-5-5-official/image-to-image/edit",
+        "nano-banana-3-official/image-to-image/edit",
         "qwen-image-2-1-official/image-to-image"
       ],
       "prompt_required": true,
@@ -140,7 +141,8 @@
         "qwen image edit"
       ],
       "preferred_endpoints": [
-        "seedream-5-0-flash-official/image-to-image/edit",
+        "seedream-5-5-official/image-to-image/edit",
+        "nano-banana-3-official/image-to-image/edit",
         "qwen-image-2-1-official/image-to-image"
       ],
       "prompt_required": true,

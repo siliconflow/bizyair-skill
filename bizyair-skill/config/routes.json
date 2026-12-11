@@ -14,54 +14,54 @@
       "blurb": "Strong visual quality and text rendering."
     },
     "seedream5-t2i": {
-      "endpoint": "seedream-5-0-flash-official/text-to-image",
-      "name": "Seedream 5.0 Flash",
+      "endpoint": "seedream-5-5-official/text-to-image",
+      "name": "Seedream 5.5",
       "emoji": "🌈",
-      "blurb": "Great for posters, key visuals and product campaigns."
+      "blurb": "Photographic realism, visual aesthetics and native transparent RGBA."
     },
     "o2-t2i": {
-      "endpoint": "nano-banana-2-1-official/text-to-image",
-      "name": "Nano Banana 2.1",
+      "endpoint": "nano-banana-3-official/text-to-image",
+      "name": "Nano Banana 3",
       "emoji": "🎨",
-      "blurb": "Cost-effective and versatile across styles."
+      "blurb": "Reasoning before generation, up to 8K, color and font control."
     },
     "b2-t2i": {
-      "endpoint": "gpt-image-2-5-sunburst-official/text-to-image",
-      "name": "GPT Image 2.5 Sunburst",
+      "endpoint": "gpt-image-2-6-flare-official/text-to-image",
+      "name": "GPT Image 2.6 Flare",
       "emoji": "⚡",
-      "blurb": "Faster pace; good for a first direction pass."
+      "blurb": "Fast all-round generation with natural lighting and complex layouts."
     }
   },
   "video": {
     "v31pro-t2v": {
-      "endpoint": "flux-3-official/text-to-video",
-      "name": "FLUX 3 Video",
+      "endpoint": "veo-3-1-official/text-to-video",
+      "name": "Veo 3.1",
       "emoji": "🎬",
-      "blurb": "Cinematic, strong camera language and presence."
+      "blurb": "Cinematic video with native synchronized audio up to 4K."
     },
     "happyhorse-t2v": {
-      "endpoint": "happy-horse-1-1-official/text-to-video",
-      "name": "Happy Horse 1.1",
+      "endpoint": "happywan-prime-official/text-to-video",
+      "name": "HappyWan Prime",
       "emoji": "🐎",
-      "blurb": "Fast output and comfortable value."
+      "blurb": "Fast all-in-one video with synchronized native audio and strong value."
     },
     "kling30-t2v": {
-      "endpoint": "kling-3-0-pro-channel/text-to-video",
-      "name": "Kling 3.0 Pro",
+      "endpoint": "kling-4-0-official/text-to-video",
+      "name": "Kling 4.0",
       "emoji": "🐉",
-      "blurb": "Motion, action and impact."
+      "blurb": "Cinematic motion, 1080p output and multi-shot control up to 30s."
     },
     "wan27-t2v": {
-      "endpoint": "wan-2-7-official/text-to-video",
-      "name": "Wan 2.7",
+      "endpoint": "wan-3-0-prime-official/text-to-video",
+      "name": "Wan 3.0 Prime",
       "emoji": "🌊",
-      "blurb": "Strong Chinese understanding, audio sync and multi-shot sequencing."
+      "blurb": "Fast cinematic Wan 3.0 generation with strong prompt following."
     },
     "seedance2-t2v": {
-      "endpoint": "seedance-2-0-official/text-to-video",
-      "name": "Seedance 2.0",
+      "endpoint": "seedance-2-5-flash-official/text-to-video",
+      "name": "Seedance 2.5 Flash",
       "emoji": "💃",
-      "blurb": "Character motion, dance and consistency."
+      "blurb": "Fast character motion, native audio and multi-character consistency."
     }
   },
   "scene_number_map": {
