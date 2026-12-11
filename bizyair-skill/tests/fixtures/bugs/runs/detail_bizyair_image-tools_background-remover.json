@@ -1,0 +1,126 @@
+{
+  "id": 507,
+  "display_name": "BizyAir Background Remover",
+  "description": "BizyAir Background Remover is a BizyAir self-hosted precision background-removal model based on the bilateral reference framework (BiRefNet) for high-resolution dichotomous image segmentation. It offers 6 model variants (General Use Light/Heavy/2K/Dynamic, Matting, Portrait) and automatically detects subjects for clean transparent PNG output.",
+  "category": "Image Tools",
+  "sub_category": "Background Remover",
+  "model_name": "bizyair/image-background-remover",
+  "endpoint": "bizyair/image-tools/background-remover",
+  "status": "normal",
+  "created_at": "2026-09-30T06:13:56Z",
+  "updated_at": "2026-11-30T03:10:46Z",
+  "owner": "Self",
+  "manufacturer": "121",
+  "icon_url": "https://storage.bizyair.ai/icons/models/bizyair.png",
+  "background_url": "https://storage.bizyair.ai/icons/model_bg/modelzoo_bg_0217.webp",
+  "related_categories": [
+    {
+      "id": 507,
+      "category": "Image Tools",
+      "endpoint": "bizyair/image-tools/background-remover"
+    }
+  ],
+  "input_params": [
+    {
+      "field_name": "model",
+      "field_type": "combo",
+      "field_label": "Model",
+      "field_value": "General Use (Light)",
+      "field_tooltip": "Model, options: General Use (Light), General Use (Light 2K), General Use (Heavy), Matting, Portrait, General Use (Dynamic)",
+      "variable_type": "string",
+      "variable_name": "model",
+      "field_options": {
+        "values": [
+          "General Use (Light)",
+          "General Use (Light 2K)",
+          "General Use (Heavy)",
+          "Matting",
+          "Portrait",
+          "General Use (Dynamic)"
+        ]
+      },
+      "auto_fill_on_missing": true,
+      "auto_fill_value": "General Use (Light)"
+    },
+    {
+      "field_name": "operating_resolution",
+      "field_type": "combo",
+      "field_label": "Operating resolution",
+      "field_value": "1024x1024",
+      "sort": 10,
+      "field_tooltip": "Operating resolution, options: 1024x1024, 2048x2048, 2304x2304",
+      "variable_type": "string",
+      "variable_name": "operating_resolution",
+      "field_options": {
+        "values": [
+          "1024x1024",
+          "2048x2048",
+          "2304x2304"
+        ]
+      },
+      "auto_fill_on_missing": true,
+      "auto_fill_value": "1024x1024"
+    },
+    {
+      "field_name": "output_mask",
+      "field_type": "boolean",
+      "field_label": "Output mask",
+      "field_value": false,
+      "sort": 20,
+      "field_tooltip": "Output mask",
+      "variable_type": "boolean",
+      "variable_name": "output_mask",
+      "auto_fill_on_missing": true,
+      "auto_fill_value": false
+    },
+    {
+      "field_name": "refine_foreground",
+      "field_type": "boolean",
+      "field_label": "Refine foreground",
+      "field_value": true,
+      "sort": 30,
+      "field_tooltip": "Refine foreground",
+      "variable_type": "boolean",
+      "variable_name": "refine_foreground",
+      "auto_fill_on_missing": true,
+      "auto_fill_value": true
+    },
+    {
+      "field_name": "image_urls",
+      "field_type": "images",
+      "field_label": "Image urls",
+      "field_value": [
+        "https://storage.bizyair.ai/inputs/KqlpMfqBlrUEoO7jOMHv4ywC2KQbklVp.jpg"
+      ],
+      "sort": 40,
+      "field_tooltip": "Image urls, max upload 1",
+      "variable_type": "array",
+      "variable_name": "image_urls",
+      "required": true,
+      "field_options": {
+        "max_upload_num": 1
+      }
+    },
+    {
+      "field_name": "mask_only",
+      "field_type": "boolean",
+      "field_label": "Mask only",
+      "field_value": false,
+      "sort": 50,
+      "field_tooltip": "Mask only",
+      "variable_type": "boolean",
+      "variable_name": "mask_only",
+      "auto_fill_on_missing": true,
+      "auto_fill_value": false
+    }
+  ],
+  "outputs_example": {
+    "images": [
+      "https://storage.bizyair.ai/outputs_examples/6ikj3tdan8wqRHRFqPLPptiVveFUUi1Z.png"
+    ]
+  },
+  "indicative_price": true,
+  "edition": "self-hosted",
+  "min_credits": 1,
+  "discount_rate": 1
+}

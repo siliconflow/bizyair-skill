@@ -1,0 +1,4899 @@
+{
+ "https://meta.bizyair.ai/v1/webapp/57656/detail": {
+  "code": 20000,
+  "message": "Ok",
+  "status": true,
+  "data": {
+   "name": "MiniMax H3 最佳动态 | Ref2VA",
+   "user_id": "01m09bvpxhxqbe3t155q8ensnj",
+   "nick_name": "ssy",
+   "user_avatar": "https://storage.bizyair.ai/users/01m09bvpxhxqbe3t155q8ensnj/avatar_mgfapp.png",
+   "base_model": "MiniMax H3",
+   "description": "A high-motion reference-to-video workflow powered by MiniMax H3, combining Combat LoRA and Motion Repair LoRA to enhance fast-paced combat, character interactions, impact reactions, and motion continuity. It also effectively reduces motion blur and visual artifacts during high-speed movement. Well suited for 3D animation, anime-style action, and game combat scenes. Generating a 15‑second video takes 6 minutes and costs 0.33 US dollars.",
+   "public": true,
+   "original_user_id": "01m09bvpxhxqbe3t155q8ensnj",
+   "created_at": "2026-09-13T14:54:50Z",
+   "cover_urls": [
+    "https://storage.bizyair.ai/img/20260913/Fz4BVmOsCWWDF46Vi4ZkHdlqEIDfQqZ7.mp4",
+    "https://storage.bizyair.ai/img/20260914/zN1m3pGjFB3olqOipHtf0NLQrfDmukSp.mp4"
+   ],
+   "counter": {
+    "used_count": 13
+   },
+   "input_nodes": [
+    {
+     "id": 38154,
+     "node_id": 6,
+     "node_name": "I2VA first frame",
+     "node_type": "LoadImage",
+     "field_name": "image",
+     "field_type": "hidden",
+     "field_options": "{\"values\":[\"https://storage.bizyair.ai/inputs/20260913/gIwL2IzkJ2pdBPa2z63YpqZaWtIi3J1q.png\",\"https://storage.bizyair.ai/inputs/20260913/PDKCd3RuU1ZYjf6vDRywA2qM0m9LDajh.png\",\"https://storage.bizyair.ai/inputs/20260912/YRozzK1EPKSCkSaOaBOrKqBZiFSMWWMI.png\",\"https://storage.bizyair.ai/inputs/20260912/NTCknYg9IDiZMhzPfTSenaIWcG6wxAan.png\",\"https://storage.bizyair.ai/inputs/20260912/MDLk61lrMfgAKHJ6SEloMuUs8NpAKt6s.png\",\"https://storage.bizyair.ai/inputs/20260912/NZo1cZ0pRCPb3lGek2xhvMFweEuKXtzW.png\",\"https://storage.bizyair.ai/inputs/20260912/DjFJWO2xdVObVuSX6SEy72eZxyPa5kuM.png\",\"https://storage.bizyair.ai/inputs/20260912/UdEDh2jUUofO9cnlVgX6Ct2mkdSPr54W.png\",\"https://storage.bizyair.ai/inputs/20260912/oVmVGSPz7YHufJSVNrTd7VHht2cRSDsY.jpg\",\"https://storage.bizyair.ai/inputs/20260912/0XI88XMXicY8Uu9jIpMDSwQmXYZOzkNh.jpg\",\"https://storage.bizyair.ai/inputs/20260912/jCzcY87Hrd9vmnjqhx23s6IWu7KmQ8NN.jpg\",\"https://storage.bizyair.ai/inputs/20260912/fAk3SNy3N7shRNR0Gl4DzASenGxitLjh.jpg\",\"https://storage.bizyair.ai/inputs/20260912/oxAjf16pf7ai4TIxaXKdrvJFfjKoxxKU.jpg\",\"https://storage.bizyair.ai/inputs/20260912/kndql29ztY7QzHAeiciSq5R1pxLdq8ng.jpg\",\"https://storage.bizyair.ai/inputs/20260912/aLNAwO6fZxylb71VfoF2Z0nlHsHDGTC8.jpg\",\"https://storage.bizyair.ai/inputs/20260912/CQqm9NZ8i3uSb5faAki0mLpJDIHFLfW9.jpg\",\"https://storage.bizyair.ai/inputs/20260912/DGlUDS3oMOWmYhjrebajOZuBhtC8lfA7.jpg\",\"https://storage.bizyair.ai/inputs/20260912/1gmfOl1tinQreI3XubPfpb32HdKQ5tnJ.jpg\",\"https://storage.bizyair.ai/inputs/20260912/gd3WPs8ZUdXeHPnXbMLheDClZJVcf9DG.jpg\",\"https://storage.bizyair.ai/inputs/20260912/Ji6lSk8qPnaabdMKygGSwquYPnKkPHsc.jpg\",\"https://storage.bizyair.ai/inputs/20260912/2GN4VBGo1F0H476CYySbhSKUtejMiLc1.jpg\",\"https://storage.bizyair.ai/inputs/20260912/SnbxbWoc7yussGihTGytyVgp0gfayle8.jpg\",\"https://storage.bizyair.ai/inputs/20260912/GcUVsuI4sXJGmt4WJoYestAFY4T198yd.jpg\",\"https://storage.bizyair.ai/inputs/20260912/TKIPZTRlOOOFwiL4noO0hulCLb33qW7b.jpg\",\"https://storage.bizyair.ai/inputs/20260912/TJ8sWwBcA1XRvjhGIMe97WBuugvSiL4K.jpg\",\"https://storage.bizyair.ai/inputs/20260913/PDKCd3RuU1ZYjf6vDRywA2qM0m9LDajh.png\"]}",
+     "field_label": "ref-image1",
+     "field_value": "https://storage.bizyair.ai/inputs/20260913/PDKCd3RuU1ZYjf6vDRywA2qM0m9LDajh.png",
+     "variable_name": "6:LoadImage.image"
+    },
+    {
+     "id": 38166,
+     "node_id": 35,
+     "node_name": "I2VA first frame",
+     "node_type": "LoadImage",
+     "field_name": "image",
+     "field_type": "hidden",
+     "field_options": "{\"values\":[\"https://storage.bizyair.ai/inputs/20260913/JDggGHPemcEDrLFQmUYJ2VKVbia25COh.png\",\"https://storage.bizyair.ai/inputs/20260913/2zbspeBKYkwHKyqCP8SJbuQMcEHO8EZP.png\",\"https://storage.bizyair.ai/inputs/20260913/okimUCZ9L8i7IKABVcQPphaqYLbvIyDl.png\",\"https://storage.bizyair.ai/inputs/20260913/gIwL2IzkJ2pdBPa2z63YpqZaWtIi3J1q.png\",\"https://storage.bizyair.ai/inputs/20260913/PDKCd3RuU1ZYjf6vDRywA2qM0m9LDajh.png\",\"https://storage.bizyair.ai/inputs/20260912/YRozzK1EPKSCkSaOaBOrKqBZiFSMWWMI.png\",\"https://storage.bizyair.ai/inputs/20260912/NTCknYg9IDiZMhzPfTSenaIWcG6wxAan.png\",\"https://storage.bizyair.ai/inputs/20260912/MDLk61lrMfgAKHJ6SEloMuUs8NpAKt6s.png\",\"https://storage.bizyair.ai/inputs/20260912/NZo1cZ0pRCPb3lGek2xhvMFweEuKXtzW.png\",\"https://storage.bizyair.ai/inputs/20260912/DjFJWO2xdVObVuSX6SEy72eZxyPa5kuM.png\",\"https://storage.bizyair.ai/inputs/20260912/UdEDh2jUUofO9cnlVgX6Ct2mkdSPr54W.png\",\"https://storage.bizyair.ai/inputs/20260912/oVmVGSPz7YHufJSVNrTd7VHht2cRSDsY.jpg\",\"https://storage.bizyair.ai/inputs/20260912/0XI88XMXicY8Uu9jIpMDSwQmXYZOzkNh.jpg\",\"https://storage.bizyair.ai/inputs/20260912/jCzcY87Hrd9vmnjqhx23s6IWu7KmQ8NN.jpg\",\"https://storage.bizyair.ai/inputs/20260912/fAk3SNy3N7shRNR0Gl4DzASenGxitLjh.jpg\",\"https://storage.bizyair.ai/inputs/20260912/oxAjf16pf7ai4TIxaXKdrvJFfjKoxxKU.jpg\",\"https://storage.bizyair.ai/inputs/20260912/kndql29ztY7QzHAeiciSq5R1pxLdq8ng.jpg\",\"https://storage.bizyair.ai/inputs/20260912/aLNAwO6fZxylb71VfoF2Z0nlHsHDGTC8.jpg\",\"https://storage.bizyair.ai/inputs/20260912/CQqm9NZ8i3uSb5faAki0mLpJDIHFLfW9.jpg\",\"https://storage.bizyair.ai/inputs/20260912/DGlUDS3oMOWmYhjrebajOZuBhtC8lfA7.jpg\",\"https://storage.bizyair.ai/inputs/20260912/1gmfOl1tinQreI3XubPfpb32HdKQ5tnJ.jpg\",\"https://storage.bizyair.ai/inputs/20260912/gd3WPs8ZUdXeHPnXbMLheDClZJVcf9DG.jpg\",\"https://storage.bizyair.ai/inputs/20260912/Ji6lSk8qPnaabdMKygGSwquYPnKkPHsc.jpg\",\"https://storage.bizyair.ai/inputs/20260912/2GN4VBGo1F0H476CYySbhSKUtejMiLc1.jpg\",\"https://storage.bizyair.ai/inputs/20260912/SnbxbWoc7yussGihTGytyVgp0gfayle8.jpg\",\"https://storage.bizyair.ai/inputs/20260912/GcUVsuI4sXJGmt4WJoYestAFY4T198yd.jpg\",\"https://storage.bizyair.ai/inputs/20260912/TKIPZTRlOOOFwiL4noO0hulCLb33qW7b.jpg\",\"https://storage.bizyair.ai/inputs/20260912/TJ8sWwBcA1XRvjhGIMe97WBuugvSiL4K.jpg\",\"https://storage.bizyair.ai/inputs/20260913/gIwL2IzkJ2pdBPa2z63YpqZaWtIi3J1q.png\"]}",
+     "field_label": "ref-image2",
+     "field_value": "https://storage.bizyair.ai/inputs/20260913/gIwL2IzkJ2pdBPa2z63YpqZaWtIi3J1q.png",
+     "sort": 1,
+     "variable_name": "35:LoadImage.image"
+    },
+    {
+     "id": 38155,
+     "node_id": 27,
+     "node_name": "Float (duration)",
+     "node_type": "PrimitiveFloat",
+     "field_name": "value",
+     "field_type": "number",
+     "field_options": "{\"max\":null,\"min\":null,\"precision\":1,\"round\":0.1,\"step\":1,\"step2\":1}",
+     "field_label": "duration",
+     "field_value": 15,
+     "sort": 2,
+     "variable_name": "27:PrimitiveFloat.value"
+    },
+    {
+     "id": 38156,
+     "node_id": 28,
+     "node_name": "⚙️ CR Prompt Text",
+     "node_type": "CR Prompt Text",
+     "field_name": "prompt",
+     "field_type": "customtext",
+     "field_options": "{\"hideOnZoom\":true,\"minNodeSize\":[400,200]}",
+     "field_label": "prompt",
+     "field_value": "一、核心要求\n一支高燃双人仙侠对决短片。\n场景为夜晚中式古代楼阁、屋檐、庭院石地，地面湿润，有明显倒影；环境同时存在冷蓝月光与暖黄灯火，远处乌云翻涌，整体氛围冷峻、压迫、华丽。\n全片围绕两位固定角色展开，人物外貌、服装、武器、能量属性全程保持一致，重点突出：\n人物稳定、动作丝滑、镜头流畅、蓝雷与赤焰强碰撞、节奏逐步升级。\n\n二、角色锁定\n男主：银白长发，年轻冷峻男子，黑色华丽古装战袍，暗金花纹，手持古剑。\n专属能量：冰蓝、深蓝、蓝白色雷电剑气。\n气质冷静凌厉，攻击方式以横斩、突进、俯冲斩、旋身斩、剑环爆发为主。\n\n女主：黑色长发，金色发饰，年轻冷艳女子，深灰黑色古装长裙，搭配浅粉色半透明宽大长袖，手持白色折扇。\n专属能量：赤红、绯红、橙红色火焰能量。\n气质炽烈高贵，攻击方式以挥扇、甩袖、火焰冲刺、近身连击、火凤凰召唤为主。\n\n三、23秒分镜提示词\n0–2.5秒\n银发男子高速冲向女子，镜头贴近男子侧脸跟拍，银发向后飞扬。\n镜头横向甩切到中景，男子猛然挥剑横斩，释放一道巨大的冰蓝色半月形雷霆剑气沿湿润石地扫出。\n女子抬起白色折扇正面格挡，赤红火焰瞬间爆发，蓝色剑气与红色火焰正面碰撞，炸开蓝红火星与冲击波，地面积水震散。\n\n2.5–4.5秒\n镜头迅速推近女子。\n女子旋身挥扇，浅粉色宽袖和黑发同时甩动，背后赤红火焰快速聚集、翻卷、膨胀成火浪。\n她突然向前疾冲，身体拖出一条赤红火焰残影，镜头随她高速推进。\n4.5–7.5秒\n\n进入高速近身战。\n女子连续挥袖、挥扇、旋身进攻，长袖带出流畅火焰轨迹；男子侧身闪避，用剑连续格挡并迅速反击。\n两人近距离连续交锋，动作要快、准、连贯、有惯性。\n每次蓝雷与赤焰接触，都爆出细密而有层次的能量闪光。\n镜头快速半环绕，强化压迫感与速度感。\n7.5–10.5秒\n\n镜头突然拉远到古建筑屋顶。\n男子跃上屋檐并腾空俯冲，女子化作赤红流光向上追击。\n男子空中旋身劈出一道巨大的蓝色弧形剑气。\n女子展开折扇，在身前形成一面赤红火焰屏障。\n蓝色剑气与火焰屏障在空中正面硬碰，爆发强烈能量浪，屋檐与空气都被震动。\n10.5–13.5秒\n两人重新落回湿润石地，相向高速冲锋。\n男子剑身拖出长距离冰蓝雷光，女子身后拖出炽热赤焰尾迹。\n双方连续两次高速穿插交锋，镜头低机位贴地追拍，积水被冲击掀起。\n随后男子横向挥出一圈巨大的蓝色环形剑气，女子同时释放正面火焰冲击，蓝红能量在中央剧烈旋转、挤压、爆裂。\n\n13.5–16.5秒\n\n猛烈爆炸将男子震至半空，镜头仰拍男子从夜空中翻身坠落。\n下方楼阁与石地被红蓝冲击波吞没，木屑、碎石、火星飞溅。\n女子立于火海中央，赤红火焰在她身后迅速升腾、凝聚，最终化作一只巨大的赤红火凤凰。\n火凤凰张开燃烧巨翼，占满背景，层层火羽翻卷，气势震撼。\n16.5–19.5秒\n镜头从男子背后拍向巨大火凤凰。\n火凤凰猛然扑下，带着压倒性的火焰威压。\n男子迅速俯身旋身挥剑，释放一道贴地扩散的冰蓝色圆形雷霆剑环，将前方火海强行切开。\n女子从火焰中高速掠出，与男子再次擦身交锋。\n镜头横向高速移动，形成清晰的蓝雷 vs 赤焰残影冲撞效果。\n\n19.5–20.8秒\n\n进入极短高能视觉爆点。\n画面瞬间转为黑白水墨化定格效果，环境、烟尘、碎片近似凝滞。\n只有男子的剑气保留耀眼冰蓝色高亮，像利刃般贯穿黑白烟尘；远处保留一道红色攻击残影划过，形成强烈视觉反差与时间凝固感。\n20.8–22.7秒\n切入男子超近景。\n银发男子横举华丽古剑挡在脸前，冷峻侧脸清晰锐利。\n镜头缓慢推近剑刃，黑金剑格与剑身纹理细节清晰可见。\n蓝白色雷电沿剑身纹路快速游走，最终汇聚到剑格中心，凝成一颗耀眼蓝白光点。\n背景中女子与赤焰攻击高速逼近，但略带景深虚化，制造紧张压迫感。\n22.7–23秒\n蓝色强光缓慢回落。\n切回空旷古殿石地，残余蓝色能量像水波一样缓慢散开，湿润地面映出暖黄灯火。\n镜头轻微后拉，气氛收束，沉入黑暗结束。\n\n四、运镜要求\n\n镜头必须由人物动作和能量爆发自然带动\n主要使用：贴身跟拍、低机位追拍、快速环绕、甩镜转场、仰拍、空中追踪、推近特写\n不要随机乱晃，不要无意义切镜\n转场依靠：人物位移、兵器挥动、能量爆炸、速度残影\n节奏必须清晰递进：\n起手试探 → 近身激斗 → 屋顶空战 → 地面爆发 → 凤凰压制 → 终局特写\n\n五、视觉质量要求\n\n电影级东方玄幻CG质感\n人物高颜值，脸部稳定，不变脸，不糊脸\n发丝、衣摆、宽袖、火焰、雷电都要有清晰层次\n湿润石地反光明显，但不过曝\n\n真实运动模糊，轻微景深，体积光清晰\n\n火焰与雷电必须精致、立体、华丽，不廉价\n整体效果要求：震撼、流畅、高级、无AI感\n六、负面限制\n禁止：\n人物变脸、换装、多人复制、武器消失、折扇消失、袖摆缺失、能量颜色互换、穿模、动作卡顿、瞬移、随机镜头、无意义转圈、过度慢动作、塑料感、低清晰度、低质特效、过曝、过暗、节奏混乱。",
+     "sort": 3,
+     "variable_name": "28:CR Prompt Text.prompt"
+    },
+    {
+     "id": 38157,
+     "node_id": 29,
+     "node_name": "Resolution Selector",
+     "node_type": "ResolutionSelector",
+     "field_name": "aspect_ratio",
+     "field_type": "combo",
+     "field_options": "{\"values\":[\"1:1 (Square)\",\"2:3 (Portrait Photo)\",\"3:2 (Photo)\",\"3:4 (Portrait Standard)\",\"4:3 (Standard)\",\"9:16 (Portrait Widescreen)\",\"16:9 (Widescreen)\",\"21:9 (Ultrawide)\"]}",
+     "field_label": "aspect_ratio",
+     "field_value": "16:9 (Widescreen)",
+     "sort": 4,
+     "variable_name": "29:ResolutionSelector.aspect_ratio"
+    }
+   ],
+   "id": 57656,
+   "source": "others",
+   "ref_bizy_model_id": 56515
+  }
+ },
+ "https://meta.bizyair.ai/v1/bizy_models/57656/detail": {
+  "code": 20000,
+  "message": "Ok",
+  "status": true,
+  "data": {
+   "id": 57656,
+   "name": "flux2_klein_9b_v2",
+   "type": "Workflow",
+   "user_id": "01m2f9qgb0gw0vc93cq54k46ba",
+   "user_nick_name": "DBclown（LH）",
+   "user_avatar": "https://storage.bizyair.ai/inputs/20261103/VhBbM1n5w28ySG4iPrfp1yTSuDRHzlUg.png",
+   "versions": [
+    {
+     "id": 58844,
+     "version": "v1.0",
+     "base_model": "FLUX.2 Klein",
+     "description": "FLUX.2 Klein 9B (base, fp8) + LoRA  v2\n\nSETTINGS: 20 steps, CFG 5 (4-5), sampler euler, Flux2Scheduler (never basic/normal/simple).\nSIZE: change only the Width and Height nodes. They feed both the scheduler and the latent, so sizes always match.\n\nBYPASS = select node(s) and press Ctrl+B (turns purple). Do NOT use Ctrl+M (mute/grey): muting breaks the chain and gives a 'Missing connection' error.\n- LoRA 1/2/3: chained. LoRA 2 and 3 start bypassed. Ctrl+B to switch any on/off.\nGROUPS: right-click the group title > 'Set Group Nodes to Always' (on) or 'Bypass Group Nodes' (off). Never pick 'Set Group Nodes to Never' (that is mute = Missing connection error).\n- Reference Image group: starts bypassed (plain text-to-image). Turn it on, then pick your image in 'Reference Image'. The reference is added to both prompts like the official Klein edit template.\n- Upscale group: starts bypassed. 1.5x lanczos, then a 0.35 denoise detail pass (raise to 0.4-0.45 for more new detail, lower to 0.25 to stay closer). Base image is still saved either way.\n\nOptional sharper upscale: swap 'Upscale 1.5x' for Load Upscale Model (4x-UltraSharp.pth in models/upscale_models) > Upscale Image (using Model) > ImageScaleBy 0.375 (= 1.5x total).",
+     "sign": "d3b1a04a52f03e5c21a25e0c77ba75a74b3c0adc67c3b0d7ef18febf66f6586f",
+     "path": "workflow.json",
+     "public": true,
+     "available": true,
+     "file_name": "workflow.json",
+     "bizy_model_id": 57656,
+     "user_id": "01m2f9qgb0gw0vc93cq54k46ba",
+     "user_nick_name": "DBclown（LH）",
+     "user_avatar": "https://storage.bizyair.ai/inputs/20261103/VhBbM1n5w28ySG4iPrfp1yTSuDRHzlUg.png",
+     "original_user_id": "01m2f9qgb0gw0vc93cq54k46ba",
+     "counter": {
+      "downloaded_count": 23
+     },
+     "model_id": 26990,
+     "file_size": 51050,
+     "created_at": "2026-12-04T08:52:05Z",
+     "updated_at": "2026-12-04T08:52:05Z",
+     "cover_urls": [
+      "https://storage.bizyair.ai/img/20261204/UfMKcdj3O3CoJOr45V9b3AZhUqXP6GcG_1536_2352.webp?image_size=1536%2A2352&x-oss-process=image%2Fformat%2Cwebp"
+     ],
+     "draft_id": 1939,
+     "ref_bizy_model_id": 57655,
+     "ref_web_app_id": 58843,
+     "audit_status": 2
+    }
+   ],
+   "counter": {
+    "downloaded_count": 23
+   },
+   "created_at": "2026-12-04",
+   "updated_at": "2026-12-04",
+   "source": "others"
+  }
+ },
+ "https://meta.bizyair.ai/v1/bizy_models/versions/58844": {
+  "code": 20000,
+  "message": "Ok",
+  "status": true,
+  "data": {
+   "id": 58844,
+   "version": "v1.0",
+   "base_model": "FLUX.2 Klein",
+   "description": "FLUX.2 Klein 9B (base, fp8) + LoRA  v2\n\nSETTINGS: 20 steps, CFG 5 (4-5), sampler euler, Flux2Scheduler (never basic/normal/simple).\nSIZE: change only the Width and Height nodes. They feed both the scheduler and the latent, so sizes always match.\n\nBYPASS = select node(s) and press Ctrl+B (turns purple). Do NOT use Ctrl+M (mute/grey): muting breaks the chain and gives a 'Missing connection' error.\n- LoRA 1/2/3: chained. LoRA 2 and 3 start bypassed. Ctrl+B to switch any on/off.\nGROUPS: right-click the group title > 'Set Group Nodes to Always' (on) or 'Bypass Group Nodes' (off). Never pick 'Set Group Nodes to Never' (that is mute = Missing connection error).\n- Reference Image group: starts bypassed (plain text-to-image). Turn it on, then pick your image in 'Reference Image'. The reference is added to both prompts like the official Klein edit template.\n- Upscale group: starts bypassed. 1.5x lanczos, then a 0.35 denoise detail pass (raise to 0.4-0.45 for more new detail, lower to 0.25 to stay closer). Base image is still saved either way.\n\nOptional sharper upscale: swap 'Upscale 1.5x' for Load Upscale Model (4x-UltraSharp.pth in models/upscale_models) > Upscale Image (using Model) > ImageScaleBy 0.375 (= 1.5x total).",
+   "sign": "d3b1a04a52f03e5c21a25e0c77ba75a74b3c0adc67c3b0d7ef18febf66f6586f",
+   "path": "workflow.json",
+   "public": true,
+   "available": true,
+   "file_name": "workflow.json",
+   "bizy_model_id": 57656,
+   "user_id": "01m2f9qgb0gw0vc93cq54k46ba",
+   "original_user_id": "01m2f9qgb0gw0vc93cq54k46ba",
+   "counter": {
+    "downloaded_count": 19
+   },
+   "model_id": 26990,
+   "created_at": "2026-12-04T08:52:05Z",
+   "updated_at": "2026-12-04T08:52:05Z",
+   "cover_urls": [
+    "https://storage.bizyair.ai/img/20261204/UfMKcdj3O3CoJOr45V9b3AZhUqXP6GcG_1536_2352.webp?image_size=1536%2A2352&x-oss-process=image%2Fformat%2Cwebp"
+   ],
+   "draft_id": 1939,
+   "ref_bizy_model_id": 57655,
+   "ref_web_app_id": 58843,
+   "audit_status": 2
+  }
+ },
+ "https://meta.bizyair.ai/v1/resolve/BizyModelVersion/58844": {
+  "id": "5051b984-8f55-4803-a473-018bdeb70370",
+  "revision": 0,
+  "last_node_id": 59,
+  "last_link_id": 68,
+  "nodes": [
+   {
+    "id": 3,
+    "type": "LoraLoaderModelOnly",
+    "pos": [
+     -40.96337499852229,
+     620.1910550165428
+    ],
+    "size": [
+     360,
+     106
+    ],
+    "flags": {},
+    "order": 19,
+    "mode": 4,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "model",
+      "nameLocked": null,
+      "removable": null,
+      "type": "MODEL",
+      "pos": null,
+      "link": 2
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "MODEL",
+      "nameLocked": null,
+      "removable": null,
+      "type": "MODEL",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       3
+      ]
+     }
+    ],
+    "title": "LoRA 2 (Ctrl+B to bypass)",
+    "properties": {
+     "Node name for S&R": "LoraLoaderModelOnly",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {
+       "lora_name": true,
+       "strength_model": true
+      },
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    },
+    "widgets_values": [
+     "your_lora.safetensors",
+     1,
+     ""
+    ]
+   },
+   {
+    "id": 4,
+    "type": "LoraLoaderModelOnly",
+    "pos": [
+     -39.8230236246763,
+     760.9630017273065
+    ],
+    "size": [
+     360,
+     106
+    ],
+    "flags": {},
+    "order": 24,
+    "mode": 4,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "model",
+      "nameLocked": null,
+      "removable": null,
+      "type": "MODEL",
+      "pos": null,
+      "link": 3
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "MODEL",
+      "nameLocked": null,
+      "removable": null,
+      "type": "MODEL",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       43
+      ]
+     }
+    ],
+    "title": "LoRA 3 (Ctrl+B to bypass)",
+    "properties": {
+     "Node name for S&R": "LoraLoaderModelOnly",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {
+       "lora_name": true,
+       "strength_model": true
+      },
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    },
+    "widgets_values": [
+     "your_lora.safetensors",
+     1,
+     ""
+    ]
+   },
+   {
+    "id": 8,
+    "type": "CLIPTextEncode",
+    "pos": [
+     539.9275976805527,
+     438.32015549276883
+    ],
+    "size": [
+     440,
+     140
+    ],
+    "flags": {},
+    "order": 25,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "clip",
+      "nameLocked": null,
+      "removable": null,
+      "type": "CLIP",
+      "pos": null,
+      "link": 5
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "CONDITIONING",
+      "nameLocked": null,
+      "removable": null,
+      "type": "CONDITIONING",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       57
+      ]
+     }
+    ],
+    "title": "Negative Prompt",
+    "properties": {
+     "Node name for S&R": "CLIPTextEncode",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {
+       "text": true
+      },
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    },
+    "widgets_values": [
+     "blurry, low resolution, soft focus, jpeg artifacts"
+    ],
+    "color": "#322",
+    "bgcolor": "#533"
+   },
+   {
+    "id": 9,
+    "type": "LoadImage",
+    "pos": [
+     416.6442163981155,
+     794.137655771358
+    ],
+    "size": [
+     300,
+     330
+    ],
+    "flags": {},
+    "order": 0,
+    "mode": 4,
+    "inputs": [],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "IMAGE",
+      "nameLocked": null,
+      "removable": null,
+      "type": "IMAGE",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       6
+      ]
+     },
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "MASK",
+      "nameLocked": null,
+      "removable": null,
+      "type": "MASK",
+      "pos": null,
+      "slot_index": null,
+      "links": null
+     }
+    ],
+    "title": "Reference Image",
+    "properties": {
+     "Node name for S&R": "LoadImage",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {
+       "image": true,
+       "upload": true
+      },
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "guhaiImageValue": "example.png",
+     "widget_ue_connectable": {}
+    },
+    "widgets_values": [
+     "example.png",
+     "example.png",
+     "example.png"
+    ]
+   },
+   {
+    "id": 10,
+    "type": "ImageScaleToTotalPixels",
+    "pos": [
+     756.6442163981139,
+     794.137655771358
+    ],
+    "size": [
+     280,
+     106
+    ],
+    "flags": {},
+    "order": 10,
+    "mode": 4,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "image",
+      "nameLocked": null,
+      "removable": null,
+      "type": "IMAGE",
+      "pos": null,
+      "link": 6
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "IMAGE",
+      "nameLocked": null,
+      "removable": null,
+      "type": "IMAGE",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       7
+      ]
+     }
+    ],
+    "title": "Scale to ~1MP",
+    "properties": {
+     "Node name for S&R": "ImageScaleToTotalPixels",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {
+       "upscale_method": true,
+       "megapixels": true,
+       "resolution_steps": true
+      },
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    },
+    "widgets_values": [
+     "lanczos",
+     1,
+     1
+    ]
+   },
+   {
+    "id": 11,
+    "type": "VAEEncode",
+    "pos": [
+     756.6442163981139,
+     920.1376557713579
+    ],
+    "size": [
+     280,
+     46
+    ],
+    "flags": {},
+    "order": 34,
+    "mode": 4,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "pixels",
+      "nameLocked": null,
+      "removable": null,
+      "type": "IMAGE",
+      "pos": null,
+      "link": 7
+     },
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "vae",
+      "nameLocked": null,
+      "removable": null,
+      "type": "VAE",
+      "pos": null,
+      "link": 8
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "LATENT",
+      "nameLocked": null,
+      "removable": null,
+      "type": "LATENT",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       10,
+       12
+      ]
+     }
+    ],
+    "title": "Encode Reference",
+    "properties": {
+     "Node name for S&R": "VAEEncode",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    },
+    "widgets_values": []
+   },
+   {
+    "id": 12,
+    "type": "ReferenceLatent",
+    "pos": [
+     756.6442163981139,
+     986.1376557713571
+    ],
+    "size": [
+     280,
+     46
+    ],
+    "flags": {},
+    "order": 40,
+    "mode": 4,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "conditioning",
+      "nameLocked": null,
+      "removable": null,
+      "type": "CONDITIONING",
+      "pos": null,
+      "link": 9
+     },
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "latent",
+      "nameLocked": null,
+      "removable": null,
+      "shape": 7,
+      "type": "LATENT",
+      "pos": null,
+      "link": 10
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "CONDITIONING",
+      "nameLocked": null,
+      "removable": null,
+      "type": "CONDITIONING",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       56
+      ]
+     }
+    ],
+    "title": "ReferenceLatent (positive)",
+    "properties": {
+     "Node name for S&R": "ReferenceLatent",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    },
+    "widgets_values": []
+   },
+   {
+    "id": 13,
+    "type": "ReferenceLatent",
+    "pos": [
+     756.6442163981139,
+     1052.137655771358
+    ],
+    "size": [
+     280,
+     46
+    ],
+    "flags": {},
+    "order": 38,
+    "mode": 4,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "conditioning",
+      "nameLocked": null,
+      "removable": null,
+      "type": "CONDITIONING",
+      "pos": null,
+      "link": 11
+     },
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "latent",
+      "nameLocked": null,
+      "removable": null,
+      "shape": 7,
+      "type": "LATENT",
+      "pos": null,
+      "link": 12
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "CONDITIONING",
+      "nameLocked": null,
+      "removable": null,
+      "type": "CONDITIONING",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       58
+      ]
+     }
+    ],
+    "title": "ReferenceLatent (negative)",
+    "properties": {
+     "Node name for S&R": "ReferenceLatent",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    },
+    "widgets_values": []
+   },
+   {
+    "id": 14,
+    "type": "CFGGuider",
+    "pos": [
+     1523.8333526081224,
+     134.68431272610616
+    ],
+    "size": [
+     280,
+     98
+    ],
+    "flags": {},
+    "order": 43,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "model",
+      "nameLocked": null,
+      "removable": null,
+      "type": "MODEL",
+      "pos": null,
+      "link": 13
+     },
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "positive",
+      "nameLocked": null,
+      "removable": null,
+      "type": "CONDITIONING",
+      "pos": null,
+      "link": 14
+     },
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "negative",
+      "nameLocked": null,
+      "removable": null,
+      "type": "CONDITIONING",
+      "pos": null,
+      "link": 15
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "GUIDER",
+      "nameLocked": null,
+      "removable": null,
+      "type": "GUIDER",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       21,
+       65
+      ]
+     }
+    ],
+    "title": "CFG Guider (CFG 5; 4-5)",
+    "properties": {
+     "Node name for S&R": "CFGGuider",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {
+       "cfg": true
+      },
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    },
+    "widgets_values": [
+     5
+    ]
+   },
+   {
+    "id": 15,
+    "type": "KSamplerSelect",
+    "pos": [
+     1522.6930012342764,
+     288.0352053153324
+    ],
+    "size": [
+     280,
+     58
+    ],
+    "flags": {},
+    "order": 1,
+    "mode": 0,
+    "inputs": [],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "SAMPLER",
+      "nameLocked": null,
+      "removable": null,
+      "type": "SAMPLER",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       22,
+       67
+      ]
+     }
+    ],
+    "title": "Sampler (euler)",
+    "properties": {
+     "Node name for S&R": "KSamplerSelect",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {
+       "sampler_name": true
+      },
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    },
+    "widgets_values": [
+     "euler"
+    ]
+   },
+   {
+    "id": 16,
+    "type": "PrimitiveInt",
+    "pos": [
+     1105.587730626586,
+     26.982555856876445
+    ],
+    "size": [
+     280,
+     82
+    ],
+    "flags": {},
+    "order": 2,
+    "mode": 0,
+    "inputs": [],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "INT",
+      "nameLocked": null,
+      "removable": null,
+      "type": "INT",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       16,
+       18
+      ]
+     }
+    ],
+    "title": "Width (feeds scheduler + latent)",
+    "properties": {
+     "Node name for S&R": "PrimitiveInt",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {
+       "value": true
+      },
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    },
+    "widgets_values": [
+     1024,
+     "fixed"
+    ]
+   },
+   {
+    "id": 18,
+    "type": "Flux2Scheduler",
+    "pos": [
+     1520.4122984865844,
+     395.68434103532877
+    ],
+    "size": [
+     280,
+     106
+    ],
+    "flags": {},
+    "order": 15,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "width",
+      "nameLocked": null,
+      "removable": null,
+      "type": "INT",
+      "widget": {
+       "name": "width"
+      },
+      "link": 16
+     },
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "height",
+      "nameLocked": null,
+      "removable": null,
+      "type": "INT",
+      "widget": {
+       "name": "height"
+      },
+      "link": 17
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "SIGMAS",
+      "nameLocked": null,
+      "removable": null,
+      "type": "SIGMAS",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       23
+      ]
+     }
+    ],
+    "title": "Flux2Scheduler (20 steps)",
+    "properties": {
+     "Node name for S&R": "Flux2Scheduler",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {
+       "steps": true,
+       "width": true,
+       "height": true
+      },
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {
+      "width": true,
+      "height": true
+     }
+    },
+    "widgets_values": [
+     20,
+     1024,
+     1024
+    ]
+   },
+   {
+    "id": 19,
+    "type": "EmptyFlux2LatentImage",
+    "pos": [
+     1101.0263251312022,
+     310.8071520260969
+    ],
+    "size": [
+     293.6841796875,
+     106
+    ],
+    "flags": {},
+    "order": 16,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "width",
+      "nameLocked": null,
+      "removable": null,
+      "type": "INT",
+      "widget": {
+       "name": "width"
+      },
+      "link": 18
+     },
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "height",
+      "nameLocked": null,
+      "removable": null,
+      "type": "INT",
+      "widget": {
+       "name": "height"
+      },
+      "link": 19
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "LATENT",
+      "nameLocked": null,
+      "removable": null,
+      "type": "LATENT",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       59
+      ]
+     }
+    ],
+    "title": "Empty Latent (size from Width/Height)",
+    "properties": {
+     "Node name for S&R": "EmptyFlux2LatentImage",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {
+       "width": true,
+       "height": true,
+       "batch_size": true
+      },
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {
+      "width": true,
+      "height": true
+     }
+    },
+    "widgets_values": [
+     1024,
+     1024,
+     1
+    ]
+   },
+   {
+    "id": 21,
+    "type": "SamplerCustomAdvanced",
+    "pos": [
+     1899.7105699265771,
+     74.87731355840903
+    ],
+    "size": [
+     280,
+     200
+    ],
+    "flags": {},
+    "order": 44,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "noise",
+      "nameLocked": null,
+      "removable": null,
+      "type": "NOISE",
+      "pos": null,
+      "link": 20
+     },
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "guider",
+      "nameLocked": null,
+      "removable": null,
+      "type": "GUIDER",
+      "pos": null,
+      "link": 21
+     },
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "sampler",
+      "nameLocked": null,
+      "removable": null,
+      "type": "SAMPLER",
+      "pos": null,
+      "link": 22
+     },
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "sigmas",
+      "nameLocked": null,
+      "removable": null,
+      "type": "SIGMAS",
+      "pos": null,
+      "link": 23
+     },
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "latent_image",
+      "nameLocked": null,
+      "removable": null,
+      "type": "LATENT",
+      "pos": null,
+      "link": 24
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "output",
+      "nameLocked": null,
+      "removable": null,
+      "type": "LATENT",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       25
+      ]
+     },
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "denoised_output",
+      "nameLocked": null,
+      "removable": null,
+      "type": "LATENT",
+      "pos": null,
+      "slot_index": null,
+      "links": null
+     }
+    ],
+    "title": "Sampler (base pass)",
+    "properties": {
+     "Node name for S&R": "SamplerCustomAdvanced",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    },
+    "widgets_values": []
+   },
+   {
+    "id": 22,
+    "type": "VAEDecode",
+    "pos": [
+     1930.5000570204195,
+     321.10539515686685
+    ],
+    "size": [
+     220,
+     46
+    ],
+    "flags": {},
+    "order": 46,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "samples",
+      "nameLocked": null,
+      "removable": null,
+      "type": "LATENT",
+      "pos": null,
+      "link": 25
+     },
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "vae",
+      "nameLocked": null,
+      "removable": null,
+      "type": "VAE",
+      "pos": null,
+      "link": 26
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "IMAGE",
+      "nameLocked": null,
+      "removable": null,
+      "type": "IMAGE",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       27,
+       61
+      ]
+     }
+    ],
+    "title": "VAE Decode (base)",
+    "properties": {
+     "Node name for S&R": "VAEDecode",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    },
+    "widgets_values": []
+   },
+   {
+    "id": 23,
+    "type": "SaveImage",
+    "pos": [
+     2192.3421369542725,
+     13.29833937072425
+    ],
+    "size": [
+     460,
+     520
+    ],
+    "flags": {},
+    "order": 48,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "images",
+      "nameLocked": null,
+      "removable": null,
+      "type": "IMAGE",
+      "pos": null,
+      "link": 27
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "images",
+      "nameLocked": null,
+      "removable": null,
+      "type": "IMAGE",
+      "pos": null,
+      "slot_index": null,
+      "links": null
+     }
+    ],
+    "title": "Save Base Image",
+    "properties": {
+     "Node name for S&R": "SaveImage",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {
+       "filename_prefix": true
+      },
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    },
+    "widgets_values": [
+     "Klein9B_LoRA"
+    ]
+   },
+   {
+    "id": 24,
+    "type": "ImageScaleBy",
+    "pos": [
+     1365.7703226689932,
+     853.037516748999
+    ],
+    "size": [
+     280,
+     82
+    ],
+    "flags": {},
+    "order": 50,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "image",
+      "nameLocked": null,
+      "removable": null,
+      "type": "IMAGE",
+      "pos": null,
+      "link": 28
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "IMAGE",
+      "nameLocked": null,
+      "removable": null,
+      "type": "IMAGE",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       29,
+       33
+      ]
+     }
+    ],
+    "title": "Upscale 1.5x (lanczos)",
+    "properties": {
+     "Node name for S&R": "ImageScaleBy",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {
+       "upscale_method": true,
+       "scale_by": true
+      },
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    },
+    "widgets_values": [
+     "lanczos",
+     1.5
+    ]
+   },
+   {
+    "id": 25,
+    "type": "GetImageSize",
+    "pos": [
+     1371.7207358921341,
+     1100.30356566794
+    ],
+    "size": [
+     280,
+     66
+    ],
+    "flags": {},
+    "order": 51,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "image",
+      "nameLocked": null,
+      "removable": null,
+      "type": "IMAGE",
+      "pos": null,
+      "link": 29
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "width",
+      "nameLocked": null,
+      "removable": null,
+      "type": "INT",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       30
+      ]
+     },
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "height",
+      "nameLocked": null,
+      "removable": null,
+      "type": "INT",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       31
+      ]
+     },
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "batch_size",
+      "nameLocked": null,
+      "removable": null,
+      "type": "INT",
+      "pos": null,
+      "slot_index": null,
+      "links": null
+     }
+    ],
+    "title": "Get Upscaled Size",
+    "properties": {
+     "Node name for S&R": "GetImageSize",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    },
+    "widgets_values": []
+   },
+   {
+    "id": 26,
+    "type": "Flux2Scheduler",
+    "pos": [
+     1679.8666579223527,
+     858.7141174669218
+    ],
+    "size": [
+     284.81796875,
+     106
+    ],
+    "flags": {},
+    "order": 53,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "width",
+      "nameLocked": null,
+      "removable": null,
+      "type": "INT",
+      "widget": {
+       "name": "width"
+      },
+      "link": 30
+     },
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "height",
+      "nameLocked": null,
+      "removable": null,
+      "type": "INT",
+      "widget": {
+       "name": "height"
+      },
+      "link": 31
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "SIGMAS",
+      "nameLocked": null,
+      "removable": null,
+      "type": "SIGMAS",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       32
+      ]
+     }
+    ],
+    "title": "Flux2Scheduler (upscaled size, auto)",
+    "properties": {
+     "Node name for S&R": "Flux2Scheduler",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {
+       "steps": true,
+       "width": true,
+       "height": true
+      },
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {
+      "width": true,
+      "height": true
+     }
+    },
+    "widgets_values": [
+     20,
+     1536,
+     1536
+    ]
+   },
+   {
+    "id": 27,
+    "type": "SplitSigmasDenoise",
+    "pos": [
+     1991.017839156178,
+     859.8828293794354
+    ],
+    "size": [
+     280,
+     78
+    ],
+    "flags": {},
+    "order": 55,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "sigmas",
+      "nameLocked": null,
+      "removable": null,
+      "type": "SIGMAS",
+      "pos": null,
+      "link": 32
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "high_sigmas",
+      "nameLocked": null,
+      "removable": null,
+      "type": "SIGMAS",
+      "pos": null,
+      "slot_index": null,
+      "links": null
+     },
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "low_sigmas",
+      "nameLocked": null,
+      "removable": null,
+      "type": "SIGMAS",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       38
+      ]
+     }
+    ],
+    "title": "Denoise 0.35 (low_sigmas)",
+    "properties": {
+     "Node name for S&R": "SplitSigmasDenoise",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {
+       "denoise": true
+      },
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    },
+    "widgets_values": [
+     0.35
+    ]
+   },
+   {
+    "id": 28,
+    "type": "VAEEncode",
+    "pos": [
+     1368.1714598101548,
+     992.8204624522771
+    ],
+    "size": [
+     280,
+     46
+    ],
+    "flags": {},
+    "order": 52,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "pixels",
+      "nameLocked": null,
+      "removable": null,
+      "type": "IMAGE",
+      "pos": null,
+      "link": 33
+     },
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "vae",
+      "nameLocked": null,
+      "removable": null,
+      "type": "VAE",
+      "pos": null,
+      "link": 34
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "LATENT",
+      "nameLocked": null,
+      "removable": null,
+      "type": "LATENT",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       62
+      ]
+     }
+    ],
+    "title": "Encode Upscaled",
+    "properties": {
+     "Node name for S&R": "VAEEncode",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    },
+    "widgets_values": []
+   },
+   {
+    "id": 29,
+    "type": "SamplerCustomAdvanced",
+    "pos": [
+     2289.14623050771,
+     862.2202532044626
+    ],
+    "size": [
+     280,
+     200
+    ],
+    "flags": {},
+    "order": 56,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "noise",
+      "nameLocked": null,
+      "removable": null,
+      "type": "NOISE",
+      "pos": null,
+      "link": 35
+     },
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "guider",
+      "nameLocked": null,
+      "removable": null,
+      "type": "GUIDER",
+      "pos": null,
+      "link": 36
+     },
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "sampler",
+      "nameLocked": null,
+      "removable": null,
+      "type": "SAMPLER",
+      "pos": null,
+      "link": 37
+     },
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "sigmas",
+      "nameLocked": null,
+      "removable": null,
+      "type": "SIGMAS",
+      "pos": null,
+      "link": 38
+     },
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "latent_image",
+      "nameLocked": null,
+      "removable": null,
+      "type": "LATENT",
+      "pos": null,
+      "link": 39
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "output",
+      "nameLocked": null,
+      "removable": null,
+      "type": "LATENT",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       40
+      ]
+     },
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "denoised_output",
+      "nameLocked": null,
+      "removable": null,
+      "type": "LATENT",
+      "pos": null,
+      "slot_index": null,
+      "links": null
+     }
+    ],
+    "title": "Sampler (detail pass)",
+    "properties": {
+     "Node name for S&R": "SamplerCustomAdvanced",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    },
+    "widgets_values": []
+   },
+   {
+    "id": 30,
+    "type": "VAEDecode",
+    "pos": [
+     2291.8175720220265,
+     1108.7316481456096
+    ],
+    "size": [
+     280,
+     46
+    ],
+    "flags": {},
+    "order": 57,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "samples",
+      "nameLocked": null,
+      "removable": null,
+      "type": "LATENT",
+      "pos": null,
+      "link": 40
+     },
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "vae",
+      "nameLocked": null,
+      "removable": null,
+      "type": "VAE",
+      "pos": null,
+      "link": 41
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "IMAGE",
+      "nameLocked": null,
+      "removable": null,
+      "type": "IMAGE",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       42
+      ]
+     }
+    ],
+    "title": "VAE Decode (upscaled)",
+    "properties": {
+     "Node name for S&R": "VAEDecode",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    },
+    "widgets_values": []
+   },
+   {
+    "id": 31,
+    "type": "SaveImage",
+    "pos": [
+     2589.9459633735573,
+     864.3907181848449
+    ],
+    "size": [
+     460,
+     520
+    ],
+    "flags": {},
+    "order": 58,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "images",
+      "nameLocked": null,
+      "removable": null,
+      "type": "IMAGE",
+      "pos": null,
+      "link": 42
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "images",
+      "nameLocked": null,
+      "removable": null,
+      "type": "IMAGE",
+      "pos": null,
+      "slot_index": null,
+      "links": null
+     }
+    ],
+    "title": "Save Upscaled Image",
+    "properties": {
+     "Node name for S&R": "SaveImage",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {
+       "filename_prefix": true
+      },
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    },
+    "widgets_values": [
+     "Klein9B_upscaled"
+    ]
+   },
+   {
+    "id": 33,
+    "type": "Reroute",
+    "pos": [
+     454.04040404040404,
+     593.3519270475712
+    ],
+    "size": [
+     75,
+     26
+    ],
+    "flags": {},
+    "order": 30,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "*",
+      "pos": null,
+      "link": 43
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "MODEL",
+      "pos": null,
+      "slot_index": 0,
+      "links": [
+       44
+      ]
+     }
+    ],
+    "properties": {
+     "showOutputText": false,
+     "horizontal": false,
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    }
+   },
+   {
+    "id": 34,
+    "type": "Reroute",
+    "pos": [
+     446.91218181669336,
+     387.5202795417353
+    ],
+    "size": [
+     75,
+     26
+    ],
+    "flags": {},
+    "order": 35,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "*",
+      "pos": null,
+      "link": 44
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "MODEL",
+      "pos": null,
+      "slot_index": 0,
+      "links": [
+       45
+      ]
+     }
+    ],
+    "properties": {
+     "showOutputText": false,
+     "horizontal": false,
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    }
+   },
+   {
+    "id": 35,
+    "type": "Reroute",
+    "pos": [
+     1412.91862236085,
+     29.82459616922091
+    ],
+    "size": [
+     75,
+     26
+    ],
+    "flags": {},
+    "order": 39,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "*",
+      "pos": null,
+      "link": 45
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "MODEL",
+      "pos": null,
+      "slot_index": 0,
+      "links": [
+       13
+      ]
+     }
+    ],
+    "properties": {
+     "showOutputText": false,
+     "horizontal": false,
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    }
+   },
+   {
+    "id": 36,
+    "type": "Reroute",
+    "pos": [
+     449.4311542737839,
+     664.4178263574921
+    ],
+    "size": [
+     75,
+     26
+    ],
+    "flags": {},
+    "order": 13,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "*",
+      "pos": null,
+      "link": 46
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "CLIP",
+      "pos": null,
+      "slot_index": 0,
+      "links": [
+       47
+      ]
+     }
+    ],
+    "properties": {
+     "showOutputText": false,
+     "horizontal": false,
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    }
+   },
+   {
+    "id": 37,
+    "type": "Reroute",
+    "pos": [
+     450.88999735151464,
+     523.9381752138372
+    ],
+    "size": [
+     75,
+     26
+    ],
+    "flags": {},
+    "order": 20,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "*",
+      "pos": null,
+      "link": 47
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "CLIP",
+      "pos": null,
+      "slot_index": 0,
+      "links": [
+       5,
+       48
+      ]
+     }
+    ],
+    "properties": {
+     "showOutputText": false,
+     "horizontal": false,
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    }
+   },
+   {
+    "id": 38,
+    "type": "Reroute",
+    "pos": [
+     449.28803005885345,
+     457.6468461734762
+    ],
+    "size": [
+     75,
+     26
+    ],
+    "flags": {},
+    "order": 26,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "*",
+      "pos": null,
+      "link": 48
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "CLIP",
+      "pos": null,
+      "slot_index": 0,
+      "links": [
+       4
+      ]
+     }
+    ],
+    "properties": {
+     "showOutputText": false,
+     "horizontal": false,
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    }
+   },
+   {
+    "id": 39,
+    "type": "Reroute",
+    "pos": [
+     532.7777786356328,
+     661.6240847619566
+    ],
+    "size": [
+     75,
+     26
+    ],
+    "flags": {},
+    "order": 14,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "*",
+      "pos": null,
+      "link": 49
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "VAE",
+      "pos": null,
+      "slot_index": 0,
+      "links": [
+       50
+      ]
+     }
+    ],
+    "properties": {
+     "showOutputText": false,
+     "horizontal": false,
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    }
+   },
+   {
+    "id": 40,
+    "type": "Reroute",
+    "pos": [
+     617.166112520951,
+     660.8213289438346
+    ],
+    "size": [
+     75,
+     26
+    ],
+    "flags": {},
+    "order": 21,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "*",
+      "pos": null,
+      "link": 50
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "VAE",
+      "pos": null,
+      "slot_index": 0,
+      "links": [
+       51,
+       52
+      ]
+     }
+    ],
+    "properties": {
+     "showOutputText": false,
+     "horizontal": false,
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    }
+   },
+   {
+    "id": 41,
+    "type": "Reroute",
+    "pos": [
+     951.0522531293371,
+     661.7543780184637
+    ],
+    "size": [
+     75,
+     26
+    ],
+    "flags": {},
+    "order": 27,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "*",
+      "pos": null,
+      "link": 51
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "VAE",
+      "pos": null,
+      "slot_index": 0,
+      "links": [
+       26,
+       53
+      ]
+     }
+    ],
+    "properties": {
+     "showOutputText": false,
+     "horizontal": false,
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    }
+   },
+   {
+    "id": 42,
+    "type": "Reroute",
+    "pos": [
+     703.7371981802785,
+     661.0006607252891
+    ],
+    "size": [
+     75,
+     26
+    ],
+    "flags": {},
+    "order": 28,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "*",
+      "pos": null,
+      "link": 52
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "VAE",
+      "pos": null,
+      "slot_index": 0,
+      "links": [
+       8
+      ]
+     }
+    ],
+    "properties": {
+     "showOutputText": false,
+     "horizontal": false,
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    }
+   },
+   {
+    "id": 43,
+    "type": "Reroute",
+    "pos": [
+     1377.3251648543196,
+     645.5440641061191
+    ],
+    "size": [
+     75,
+     26
+    ],
+    "flags": {},
+    "order": 33,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "*",
+      "pos": null,
+      "link": 53
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "VAE",
+      "pos": null,
+      "slot_index": 0,
+      "links": [
+       34,
+       54
+      ]
+     }
+    ],
+    "properties": {
+     "showOutputText": false,
+     "horizontal": false,
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    }
+   },
+   {
+    "id": 44,
+    "type": "Reroute",
+    "pos": [
+     1698.0338580182906,
+     780.5514474178465
+    ],
+    "size": [
+     75,
+     26
+    ],
+    "flags": {},
+    "order": 37,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "*",
+      "pos": null,
+      "link": 54
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "VAE",
+      "pos": null,
+      "slot_index": 0,
+      "links": [
+       41
+      ]
+     }
+    ],
+    "properties": {
+     "showOutputText": false,
+     "horizontal": false,
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    }
+   },
+   {
+    "id": 45,
+    "type": "Reroute",
+    "pos": [
+     783.5968298209016,
+     663.158512849302
+    ],
+    "size": [
+     75,
+     26
+    ],
+    "flags": {},
+    "order": 36,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "*",
+      "pos": null,
+      "link": 55
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "CONDITIONING",
+      "pos": null,
+      "slot_index": 0,
+      "links": [
+       9
+      ]
+     }
+    ],
+    "properties": {
+     "showOutputText": false,
+     "horizontal": false,
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    }
+   },
+   {
+    "id": 46,
+    "type": "Reroute",
+    "pos": [
+     1416.7839077516196,
+     98.92830409744292
+    ],
+    "size": [
+     75,
+     26
+    ],
+    "flags": {},
+    "order": 42,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "*",
+      "pos": null,
+      "link": 56
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "CONDITIONING",
+      "pos": null,
+      "slot_index": 0,
+      "links": [
+       14
+      ]
+     }
+    ],
+    "properties": {
+     "showOutputText": false,
+     "horizontal": false,
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    }
+   },
+   {
+    "id": 47,
+    "type": "Reroute",
+    "pos": [
+     863.4652769478171,
+     663.4216412428493
+    ],
+    "size": [
+     75,
+     26
+    ],
+    "flags": {},
+    "order": 31,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "*",
+      "pos": null,
+      "link": 57
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "CONDITIONING",
+      "pos": null,
+      "slot_index": 0,
+      "links": [
+       11
+      ]
+     }
+    ],
+    "properties": {
+     "showOutputText": false,
+     "horizontal": false,
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    }
+   },
+   {
+    "id": 48,
+    "type": "Reroute",
+    "pos": [
+     1418.1236125432306,
+     169.40678627114508
+    ],
+    "size": [
+     75,
+     26
+    ],
+    "flags": {},
+    "order": 41,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "*",
+      "pos": null,
+      "link": 58
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "CONDITIONING",
+      "pos": null,
+      "slot_index": 0,
+      "links": [
+       15
+      ]
+     }
+    ],
+    "properties": {
+     "showOutputText": false,
+     "horizontal": false,
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    }
+   },
+   {
+    "id": 49,
+    "type": "Reroute",
+    "pos": [
+     1420.9306400201506,
+     333.9203492110033
+    ],
+    "size": [
+     75,
+     26
+    ],
+    "flags": {},
+    "order": 22,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "*",
+      "pos": null,
+      "link": 59
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "LATENT",
+      "pos": null,
+      "slot_index": 0,
+      "links": [
+       60
+      ]
+     }
+    ],
+    "properties": {
+     "showOutputText": false,
+     "horizontal": false,
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    }
+   },
+   {
+    "id": 50,
+    "type": "Reroute",
+    "pos": [
+     1811.297470691478,
+     113.32223233926398
+    ],
+    "size": [
+     75,
+     26
+    ],
+    "flags": {},
+    "order": 29,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "*",
+      "pos": null,
+      "link": 60
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "LATENT",
+      "pos": null,
+      "slot_index": 0,
+      "links": [
+       24
+      ]
+     }
+    ],
+    "properties": {
+     "showOutputText": false,
+     "horizontal": false,
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    }
+   },
+   {
+    "id": 51,
+    "type": "Reroute",
+    "pos": [
+     1607.0296324589517,
+     780.6113173841843
+    ],
+    "size": [
+     75,
+     26
+    ],
+    "flags": {},
+    "order": 49,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "*",
+      "pos": null,
+      "link": 61
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "IMAGE",
+      "pos": null,
+      "slot_index": 0,
+      "links": [
+       28
+      ]
+     }
+    ],
+    "properties": {
+     "showOutputText": false,
+     "horizontal": false,
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    }
+   },
+   {
+    "id": 52,
+    "type": "Reroute",
+    "pos": [
+     1792.9072127055379,
+     773.8982735596878
+    ],
+    "size": [
+     75,
+     26
+    ],
+    "flags": {},
+    "order": 54,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "*",
+      "pos": null,
+      "link": 62
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "LATENT",
+      "pos": null,
+      "slot_index": 0,
+      "links": [
+       39
+      ]
+     }
+    ],
+    "properties": {
+     "showOutputText": false,
+     "horizontal": false,
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    }
+   },
+   {
+    "id": 54,
+    "type": "Reroute",
+    "pos": [
+     1882.9977702525325,
+     774.4084495394115
+    ],
+    "size": [
+     75,
+     26
+    ],
+    "flags": {},
+    "order": 23,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "*",
+      "pos": null,
+      "link": 64
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "NOISE",
+      "pos": null,
+      "slot_index": 0,
+      "links": [
+       35
+      ]
+     }
+    ],
+    "properties": {
+     "showOutputText": false,
+     "horizontal": false,
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    }
+   },
+   {
+    "id": 55,
+    "type": "Reroute",
+    "pos": [
+     1411.0579864176975,
+     781.3361650214708
+    ],
+    "size": [
+     75,
+     26
+    ],
+    "flags": {},
+    "order": 45,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "*",
+      "pos": null,
+      "link": 65
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "GUIDER",
+      "pos": null,
+      "slot_index": 0,
+      "links": [
+       66
+      ]
+     }
+    ],
+    "properties": {
+     "showOutputText": false,
+     "horizontal": false,
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    }
+   },
+   {
+    "id": 56,
+    "type": "Reroute",
+    "pos": [
+     1977.3788134607917,
+     774.156218667845
+    ],
+    "size": [
+     75,
+     26
+    ],
+    "flags": {},
+    "order": 47,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "*",
+      "pos": null,
+      "link": 66
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "GUIDER",
+      "pos": null,
+      "slot_index": 0,
+      "links": [
+       36
+      ]
+     }
+    ],
+    "properties": {
+     "showOutputText": false,
+     "horizontal": false,
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    }
+   },
+   {
+    "id": 57,
+    "type": "Reroute",
+    "pos": [
+     1506.9352037361523,
+     782.2404523372415
+    ],
+    "size": [
+     75,
+     26
+    ],
+    "flags": {},
+    "order": 11,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "*",
+      "pos": null,
+      "link": 67
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "SAMPLER",
+      "pos": null,
+      "slot_index": 0,
+      "links": [
+       68
+      ]
+     }
+    ],
+    "properties": {
+     "showOutputText": false,
+     "horizontal": false,
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    }
+   },
+   {
+    "id": 58,
+    "type": "Reroute",
+    "pos": [
+     2066.862538045216,
+     772.9257777915179
+    ],
+    "size": [
+     75,
+     26
+    ],
+    "flags": {},
+    "order": 18,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "*",
+      "pos": null,
+      "link": 68
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "SAMPLER",
+      "pos": null,
+      "slot_index": 0,
+      "links": [
+       37
+      ]
+     }
+    ],
+    "properties": {
+     "showOutputText": false,
+     "horizontal": false,
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    }
+   },
+   {
+    "id": 59,
+    "type": "Note",
+    "pos": [
+     2686.477996650354,
+     -301.7634243933902
+    ],
+    "size": [
+     786.5288628472173,
+     829.977768406718
+    ],
+    "flags": {},
+    "order": 3,
+    "mode": 0,
+    "inputs": [],
+    "outputs": [],
+    "properties": {
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    },
+    "widgets_values": [
+     "standard (about 1 megapixel, good for testing and dataset images)\n\n• 1:1 is 1024 x 1024\n\n• 9:16 is 768 x 1344\n\n• 4:5 is 896 x 1120\n\n• 3:4 is 864 x 1152\n\n•\n2:3 is 832 x 1248\n\n•\n16:9 is 1344 x 768\n\nLarger (more detail, a bit slower)\n\n•\n1:1 is 1280 x 1280\n\n•\n9:16 is 864 x 1536, or 1088 x 1920 for full-HD phone size\n\n•\n4:5 is 1024 x 1280\n\n•\n3:4 is 960 x 1280\n\n•\n2:3 is 1024 x 1536\n\n\n\nThese look sharp on phones and on X, but they're too small for a good print. At print quality they'd only come out a few inches across.\n\n•\n9:16 at 1080 × 1920\n\n•\n1:1 at 1080 × 1080\n\n•\n4:5 at 1080 × 1350\n\n•\n3:4 at 1080 × 1440\n\n•\n16:9 at 1920 × 1080\n\n\n"
+    ],
+    "color": "#432",
+    "bgcolor": "#653"
+   },
+   {
+    "id": 1,
+    "type": "UNETLoader",
+    "pos": [
+     -40.96337499852229,
+     355.7524322027032
+    ],
+    "size": [
+     360,
+     106
+    ],
+    "flags": {},
+    "order": 4,
+    "mode": 0,
+    "inputs": [],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "MODEL",
+      "nameLocked": null,
+      "removable": null,
+      "type": "MODEL",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       1
+      ]
+     }
+    ],
+    "title": "Load Klein 9B (base fp8)",
+    "properties": {
+     "Node name for S&R": "UNETLoader",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {
+       "unet_name": true,
+       "weight_dtype": true
+      },
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {},
+     "bizyair_model_version_ids": {
+      "model_version_id": 47671
+     }
+    },
+    "widgets_values": [
+     "flux-2-klein-base-9b-fp8.safetensors",
+     "default",
+     47671
+    ]
+   },
+   {
+    "id": 32,
+    "type": "Note",
+    "pos": [
+     1799.456484108893,
+     -419.36741363501824
+    ],
+    "size": [
+     861.3797754670817,
+     322.714859502103
+    ],
+    "flags": {},
+    "order": 5,
+    "mode": 0,
+    "inputs": [],
+    "outputs": [],
+    "title": "READ ME: Klein 9B v2 settings",
+    "properties": {
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    },
+    "widgets_values": [
+     "FLUX.2 Klein 9B (base, fp8) + LoRA  v2\n\nSETTINGS: 20 steps, CFG 5 (4-5), sampler euler, Flux2Scheduler (never basic/normal/simple).\nSIZE: change only the Width and Height nodes. They feed both the scheduler and the latent, so sizes always match.\n\nBYPASS = select node(s) and press Ctrl+B (turns purple). Do NOT use Ctrl+M (mute/grey): muting breaks the chain and gives a 'Missing connection' error.\n- LoRA 1/2/3: chained. LoRA 2 and 3 start bypassed. Ctrl+B to switch any on/off.\nGROUPS: right-click the group title > 'Set Group Nodes to Always' (on) or 'Bypass Group Nodes' (off). Never pick 'Set Group Nodes to Never' (that is mute = Missing connection error).\n- Reference Image group: starts bypassed (plain text-to-image). Turn it on, then pick your image in 'Reference Image'. The reference is added to both prompts like the official Klein edit template.\n- Upscale group: starts bypassed. 1.5x lanczos, then a 0.35 denoise detail pass (raise to 0.4-0.45 for more new detail, lower to 0.25 to stay closer). Base image is still saved either way.\n\nOptional sharper upscale: swap 'Upscale 1.5x' for Load Upscale Model (4x-UltraSharp.pth in models/upscale_models) > Upscale Image (using Model) > ImageScaleBy 0.375 (= 1.5x total)."
+    ],
+    "color": "#432",
+    "bgcolor": "#653"
+   },
+   {
+    "id": 2,
+    "type": "LoraLoaderModelOnly",
+    "pos": [
+     -42.10372637236833,
+     488.54191929654587
+    ],
+    "size": [
+     360,
+     106
+    ],
+    "flags": {},
+    "order": 12,
+    "mode": 4,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "model",
+      "nameLocked": null,
+      "removable": null,
+      "type": "MODEL",
+      "pos": null,
+      "link": 1
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "MODEL",
+      "nameLocked": null,
+      "removable": null,
+      "type": "MODEL",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       2
+      ]
+     }
+    ],
+    "title": "LoRA 1 (Ctrl+B to bypass)",
+    "properties": {
+     "Node name for S&R": "LoraLoaderModelOnly",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {
+       "lora_name": true,
+       "strength_model": true
+      },
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    },
+    "widgets_values": [
+     "your_lora.safetensors",
+     1,
+     ""
+    ]
+   },
+   {
+    "id": 5,
+    "type": "CLIPLoader",
+    "pos": [
+     -38.68267225083026,
+     896.0331915688398
+    ],
+    "size": [
+     360,
+     130
+    ],
+    "flags": {},
+    "order": 6,
+    "mode": 0,
+    "inputs": [],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "CLIP",
+      "nameLocked": null,
+      "removable": null,
+      "type": "CLIP",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       46
+      ]
+     }
+    ],
+    "title": "Load Qwen3 8B (type flux2)",
+    "properties": {
+     "Node name for S&R": "CLIPLoader",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {
+       "clip_name": true,
+       "type": true,
+       "device": true
+      },
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {},
+     "bizyair_model_version_ids": {
+      "model_version_id": 44190
+     }
+    },
+    "widgets_values": [
+     "qwen_3_8b_fp8mixed.safetensors",
+     "flux2",
+     "default",
+     44190
+    ]
+   },
+   {
+    "id": 6,
+    "type": "VAELoader",
+    "pos": [
+     -36.401969503138275,
+     1059.664786905758
+    ],
+    "size": [
+     360,
+     82
+    ],
+    "flags": {},
+    "order": 7,
+    "mode": 0,
+    "inputs": [],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "VAE",
+      "nameLocked": null,
+      "removable": null,
+      "type": "VAE",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       49
+      ]
+     }
+    ],
+    "title": "Load FLUX.2 VAE",
+    "properties": {
+     "Node name for S&R": "VAELoader",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {
+       "vae_name": true
+      },
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {},
+     "bizyair_model_version_ids": {
+      "model_version_id": 44191
+     }
+    },
+    "widgets_values": [
+     "flux2-vae.safetensors",
+     44191
+    ]
+   },
+   {
+    "id": 7,
+    "type": "CLIPTextEncode",
+    "pos": [
+     539.9275976805527,
+     167.5306683989268
+    ],
+    "size": [
+     440,
+     220
+    ],
+    "flags": {},
+    "order": 32,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "clip",
+      "nameLocked": null,
+      "removable": null,
+      "type": "CLIP",
+      "pos": null,
+      "link": 4
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "CONDITIONING",
+      "nameLocked": null,
+      "removable": null,
+      "type": "CONDITIONING",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       55
+      ]
+     }
+    ],
+    "title": "Positive Prompt",
+    "properties": {
+     "Node name for S&R": "CLIPTextEncode",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {
+       "text": true
+      },
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    },
+    "widgets_values": [
+     "A fox curled into a peaceful sleeping position, its enormous tail unfolding into a series of flowing geometric shapes, subtle overlapping planes suggesting fur and volume, scattered tiny botanical symbols and abstract organic patterns, warm terracotta, dusty blue, mustard yellow and ivory palette, modern geometric editorial illustration, sophisticated flat color composition, subtle silkscreen grain, generous negative space, beautifully balanced asymmetrical poster design."
+    ],
+    "color": "#232",
+    "bgcolor": "#353"
+   },
+   {
+    "id": 17,
+    "type": "PrimitiveInt",
+    "pos": [
+     1102.1666765050481,
+     166.61415119379456
+    ],
+    "size": [
+     280,
+     82
+    ],
+    "flags": {},
+    "order": 8,
+    "mode": 0,
+    "inputs": [],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "INT",
+      "nameLocked": null,
+      "removable": null,
+      "type": "INT",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       17,
+       19
+      ]
+     }
+    ],
+    "title": "Height (feeds scheduler + latent)",
+    "properties": {
+     "Node name for S&R": "PrimitiveInt",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {
+       "value": true
+      },
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    },
+    "widgets_values": [
+     1572,
+     "fixed"
+    ]
+   },
+   {
+    "id": 53,
+    "type": "Reroute",
+    "pos": [
+     1309.0935734656528,
+     778.5286312627509
+    ],
+    "size": [
+     75,
+     26
+    ],
+    "flags": {},
+    "order": 17,
+    "mode": 0,
+    "inputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "*",
+      "pos": null,
+      "link": 63
+     }
+    ],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "",
+      "nameLocked": null,
+      "removable": null,
+      "shape": null,
+      "type": "NOISE",
+      "pos": null,
+      "slot_index": 0,
+      "links": [
+       64
+      ]
+     }
+    ],
+    "properties": {
+     "showOutputText": false,
+     "horizontal": false,
+     "ue_properties": {
+      "widget_ue_connectable": {},
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    }
+   },
+   {
+    "id": 20,
+    "type": "RandomNoise",
+    "pos": [
+     1524.9737039819684,
+     9.877285249186189
+    ],
+    "size": [
+     280,
+     82
+    ],
+    "flags": {},
+    "order": 9,
+    "mode": 0,
+    "inputs": [],
+    "outputs": [
+     {
+      "color_off": null,
+      "color_on": null,
+      "dir": null,
+      "label": null,
+      "locked": null,
+      "name": "NOISE",
+      "nameLocked": null,
+      "removable": null,
+      "type": "NOISE",
+      "pos": null,
+      "slot_index": null,
+      "links": [
+       20,
+       63
+      ]
+     }
+    ],
+    "title": "Seed (fixed for LoRA testing)",
+    "properties": {
+     "Node name for S&R": "RandomNoise",
+     "cnr_id": "comfy-core",
+     "ver": "0.8.2",
+     "ue_properties": {
+      "widget_ue_connectable": {
+       "noise_seed": true
+      },
+      "version": "8.0.1",
+      "input_ue_unconnectable": {}
+     },
+     "widget_ue_connectable": {}
+    },
+    "widgets_values": [
+     835549456181836,
+     "randomize"
+    ]
+   }
+  ],
+  "links": [
+   [
+    1,
+    1,
+    0,
+    2,
+    0,
+    "MODEL"
+   ],
+   [
+    2,
+    2,
+    0,
+    3,
+    0,
+    "MODEL"
+   ],
+   [
+    3,
+    3,
+    0,
+    4,
+    0,
+    "MODEL"
+   ],
+   [
+    6,
+    9,
+    0,
+    10,
+    0,
+    "IMAGE"
+   ],
+   [
+    7,
+    10,
+    0,
+    11,
+    0,
+    "IMAGE"
+   ],
+   [
+    10,
+    11,
+    0,
+    12,
+    1,
+    "LATENT"
+   ],
+   [
+    12,
+    11,
+    0,
+    13,
+    1,
+    "LATENT"
+   ],
+   [
+    18,
+    16,
+    0,
+    19,
+    0,
+    "INT"
+   ],
+   [
+    19,
+    17,
+    0,
+    19,
+    1,
+    "INT"
+   ],
+   [
+    20,
+    20,
+    0,
+    21,
+    0,
+    "NOISE"
+   ],
+   [
+    21,
+    14,
+    0,
+    21,
+    1,
+    "GUIDER"
+   ],
+   [
+    22,
+    15,
+    0,
+    21,
+    2,
+    "SAMPLER"
+   ],
+   [
+    23,
+    18,
+    0,
+    21,
+    3,
+    "SIGMAS"
+   ],
+   [
+    25,
+    21,
+    0,
+    22,
+    0,
+    "LATENT"
+   ],
+   [
+    27,
+    22,
+    0,
+    23,
+    0,
+    "IMAGE"
+   ],
+   [
+    29,
+    24,
+    0,
+    25,
+    0,
+    "IMAGE"
+   ],
+   [
+    32,
+    26,
+    0,
+    27,
+    0,
+    "SIGMAS"
+   ],
+   [
+    33,
+    24,
+    0,
+    28,
+    0,
+    "IMAGE"
+   ],
+   [
+    38,
+    27,
+    1,
+    29,
+    3,
+    "SIGMAS"
+   ],
+   [
+    40,
+    29,
+    0,
+    30,
+    0,
+    "LATENT"
+   ],
+   [
+    42,
+    30,
+    0,
+    31,
+    0,
+    "IMAGE"
+   ],
+   [
+    16,
+    16,
+    0,
+    18,
+    0,
+    "INT"
+   ],
+   [
+    17,
+    17,
+    0,
+    18,
+    1,
+    "INT"
+   ],
+   [
+    30,
+    25,
+    0,
+    26,
+    0,
+    "INT"
+   ],
+   [
+    31,
+    25,
+    1,
+    26,
+    1,
+    "INT"
+   ],
+   [
+    43,
+    4,
+    0,
+    33,
+    0,
+    "MODEL"
+   ],
+   [
+    44,
+    33,
+    0,
+    34,
+    0,
+    "MODEL"
+   ],
+   [
+    45,
+    34,
+    0,
+    35,
+    0,
+    "MODEL"
+   ],
+   [
+    13,
+    35,
+    0,
+    14,
+    0,
+    "MODEL"
+   ],
+   [
+    46,
+    5,
+    0,
+    36,
+    0,
+    "CLIP"
+   ],
+   [
+    47,
+    36,
+    0,
+    37,
+    0,
+    "CLIP"
+   ],
+   [
+    48,
+    37,
+    0,
+    38,
+    0,
+    "CLIP"
+   ],
+   [
+    5,
+    37,
+    0,
+    8,
+    0,
+    "CLIP"
+   ],
+   [
+    4,
+    38,
+    0,
+    7,
+    0,
+    "CLIP"
+   ],
+   [
+    49,
+    6,
+    0,
+    39,
+    0,
+    "VAE"
+   ],
+   [
+    50,
+    39,
+    0,
+    40,
+    0,
+    "VAE"
+   ],
+   [
+    51,
+    40,
+    0,
+    41,
+    0,
+    "VAE"
+   ],
+   [
+    52,
+    40,
+    0,
+    42,
+    0,
+    "VAE"
+   ],
+   [
+    8,
+    42,
+    0,
+    11,
+    1,
+    "VAE"
+   ],
+   [
+    26,
+    41,
+    0,
+    22,
+    1,
+    "VAE"
+   ],
+   [
+    53,
+    41,
+    0,
+    43,
+    0,
+    "VAE"
+   ],
+   [
+    34,
+    43,
+    0,
+    28,
+    1,
+    "VAE"
+   ],
+   [
+    54,
+    43,
+    0,
+    44,
+    0,
+    "VAE"
+   ],
+   [
+    41,
+    44,
+    0,
+    30,
+    1,
+    "VAE"
+   ],
+   [
+    55,
+    7,
+    0,
+    45,
+    0,
+    "CONDITIONING"
+   ],
+   [
+    9,
+    45,
+    0,
+    12,
+    0,
+    "CONDITIONING"
+   ],
+   [
+    56,
+    12,
+    0,
+    46,
+    0,
+    "CONDITIONING"
+   ],
+   [
+    14,
+    46,
+    0,
+    14,
+    1,
+    "CONDITIONING"
+   ],
+   [
+    57,
+    8,
+    0,
+    47,
+    0,
+    "CONDITIONING"
+   ],
+   [
+    11,
+    47,
+    0,
+    13,
+    0,
+    "CONDITIONING"
+   ],
+   [
+    58,
+    13,
+    0,
+    48,
+    0,
+    "CONDITIONING"
+   ],
+   [
+    15,
+    48,
+    0,
+    14,
+    2,
+    "CONDITIONING"
+   ],
+   [
+    59,
+    19,
+    0,
+    49,
+    0,
+    "LATENT"
+   ],
+   [
+    60,
+    49,
+    0,
+    50,
+    0,
+    "LATENT"
+   ],
+   [
+    24,
+    50,
+    0,
+    21,
+    4,
+    "LATENT"
+   ],
+   [
+    61,
+    22,
+    0,
+    51,
+    0,
+    "IMAGE"
+   ],
+   [
+    28,
+    51,
+    0,
+    24,
+    0,
+    "IMAGE"
+   ],
+   [
+    62,
+    28,
+    0,
+    52,
+    0,
+    "LATENT"
+   ],
+   [
+    39,
+    52,
+    0,
+    29,
+    4,
+    "LATENT"
+   ],
+   [
+    63,
+    20,
+    0,
+    53,
+    0,
+    "NOISE"
+   ],
+   [
+    64,
+    53,
+    0,
+    54,
+    0,
+    "NOISE"
+   ],
+   [
+    35,
+    54,
+    0,
+    29,
+    0,
+    "NOISE"
+   ],
+   [
+    65,
+    14,
+    0,
+    55,
+    0,
+    "GUIDER"
+   ],
+   [
+    66,
+    55,
+    0,
+    56,
+    0,
+    "GUIDER"
+   ],
+   [
+    36,
+    56,
+    0,
+    29,
+    1,
+    "GUIDER"
+   ],
+   [
+    67,
+    15,
+    0,
+    57,
+    0,
+    "SAMPLER"
+   ],
+   [
+    68,
+    57,
+    0,
+    58,
+    0,
+    "SAMPLER"
+   ],
+   [
+    37,
+    58,
+    0,
+    29,
+    2,
+    "SAMPLER"
+   ]
+  ],
+  "groups": [
+   {
+    "id": 1,
+    "title": "Models + LoRAs (Ctrl+B a LoRA to bypass it)",
+    "bounding": [
+     -79.82302362467637,
+     282.59454044577905,
+     434.29824313076995,
+     880.5614621138299
+    ],
+    "color": "#3f789e",
+    "font_size": 24,
+    "flags": {}
+   },
+   {
+    "id": 2,
+    "title": "Prompts",
+    "bounding": [
+     503.34865180209056,
+     96.65347938969494,
+     520,
+     500
+    ],
+    "color": "#8A8",
+    "font_size": 24,
+    "flags": {}
+   },
+   {
+    "id": 3,
+    "title": "Reference Image (bypass group to disable)",
+    "bounding": [
+     376.64421639811565,
+     714.137655771358,
+     700,
+     450
+    ],
+    "color": "#a1309b",
+    "font_size": 24,
+    "flags": {}
+   },
+   {
+    "id": 4,
+    "title": "Base Sampling (20 steps / CFG 5 / euler / Flux2Scheduler)",
+    "bounding": [
+     1084.9737039819684,
+     -70.12271475081381,
+     1580,
+     746
+    ],
+    "color": "#b58b2a",
+    "font_size": 24,
+    "flags": {}
+   },
+   {
+    "id": 5,
+    "title": "Upscale (bypass group to disable)",
+    "bounding": [
+     1343.957675204098,
+     775.8582556968031,
+     1733.5520494198204,
+     635.3251523499459
+    ],
+    "color": "#88A",
+    "font_size": 24,
+    "flags": {}
+   }
+  ],
+  "config": {},
+  "extra": {
+   "ds": {
+    "scale": 0.6090112307815341,
+    "offset": [
+     -1115.9553682289777,
+     51.30211522373954
+    ]
+   },
+   "ue_links": [],
+   "links_added_by_ue": [],
+   "frontendVersion": "2.39.19.20261124090425",
+   "workflowRendererVersion": "LG",
+   "VHS_latentpreview": false,
+   "VHS_latentpreviewrate": 0,
+   "VHS_MetadataImage": true,
+   "VHS_KeepIntermediate": true
+  },
+  "version": 0.4
+ },
+ "https://meta.bizyair.ai/v1/webapp/58843/detail": {
+  "code": 20000,
+  "message": "Ok",
+  "status": true,
+  "data": {
+   "name": "flux2_klein_9b_v2",
+   "user_id": "01m2f9qgb0gw0vc93cq54k46ba",
+   "nick_name": "DBclown（LH）",
+   "user_avatar": "https://storage.bizyair.ai/inputs/20261103/VhBbM1n5w28ySG4iPrfp1yTSuDRHzlUg.png",
+   "base_model": "FLUX.2 Klein",
+   "description": "FLUX.2 Klein 9B (base, fp8) + LoRA  v2\n\nSETTINGS: 20 steps, CFG 5 (4-5), sampler euler, Flux2Scheduler (never basic/normal/simple).\nSIZE: change only the Width and Height nodes. They feed both the scheduler and the latent, so sizes always match.\n\nBYPASS = select node(s) and press Ctrl+B (turns purple). Do NOT use Ctrl+M (mute/grey): muting breaks the chain and gives a 'Missing connection' error.\n- LoRA 1/2/3: chained. LoRA 2 and 3 start bypassed. Ctrl+B to switch any on/off.\nGROUPS: right-click the group title > 'Set Group Nodes to Always' (on) or 'Bypass Group Nodes' (off). Never pick 'Set Group Nodes to Never' (that is mute = Missing connection error).\n- Reference Image group: starts bypassed (plain text-to-image). Turn it on, then pick your image in 'Reference Image'. The reference is added to both prompts like the official Klein edit template.\n- Upscale group: starts bypassed. 1.5x lanczos, then a 0.35 denoise detail pass (raise to 0.4-0.45 for more new detail, lower to 0.25 to stay closer). Base image is still saved either way.\n\nOptional sharper upscale: swap 'Upscale 1.5x' for Load Upscale Model (4x-UltraSharp.pth in models/upscale_models) > Upscale Image (using Model) > ImageScaleBy 0.375 (= 1.5x total).",
+   "public": true,
+   "original_user_id": "01m2f9qgb0gw0vc93cq54k46ba",
+   "created_at": "2026-12-04T08:52:05Z",
+   "cover_urls": [
+    "https://storage.bizyair.ai/img/20261204/UfMKcdj3O3CoJOr45V9b3AZhUqXP6GcG_1536_2352.webp?image_size=1536%2A2352&x-oss-process=image%2Fformat%2Cwebp"
+   ],
+   "counter": {
+    "used_count": 1
+   },
+   "input_nodes": [
+    {
+     "id": 38809,
+     "node_id": 7,
+     "node_name": "Positive Prompt",
+     "node_type": "CLIPTextEncode",
+     "field_name": "text",
+     "field_type": "customtext",
+     "field_options": "{\"hideOnZoom\":true,\"minNodeSize\":[400,200]}",
+     "field_label": "text",
+     "field_value": "A fox curled into a peaceful sleeping position, its enormous tail unfolding into a series of flowing geometric shapes, subtle overlapping planes suggesting fur and volume, scattered tiny botanical symbols and abstract organic patterns, warm terracotta, dusty blue, mustard yellow and ivory palette, modern geometric editorial illustration, sophisticated flat color composition, subtle silkscreen grain, generous negative space, beautifully balanced asymmetrical poster design.",
+     "variable_name": "7:CLIPTextEncode.text"
+    },
+    {
+     "id": 38810,
+     "node_id": 8,
+     "node_name": "Negative Prompt",
+     "node_type": "CLIPTextEncode",
+     "field_name": "text",
+     "field_type": "customtext",
+     "field_options": "{\"hideOnZoom\":true,\"minNodeSize\":[400,200]}",
+     "field_label": "text",
+     "field_value": "blurry, low resolution, soft focus, jpeg artifacts",
+     "sort": 1,
+     "variable_name": "8:CLIPTextEncode.text"
+    },
+    {
+     "id": 38811,
+     "node_id": 16,
+     "node_name": "Width (feeds scheduler + latent)",
+     "node_type": "PrimitiveInt",
+     "field_name": "value",
+     "field_type": "number",
+     "field_options": "{\"max\":9223372036854776000,\"min\":-9223372036854776000,\"precision\":0,\"step\":10,\"step2\":1}",
+     "field_label": "value",
+     "field_value": 1024,
+     "sort": 2,
+     "variable_name": "16:PrimitiveInt.value"
+    },
+    {
+     "id": 38812,
+     "node_id": 17,
+     "node_name": "Height (feeds scheduler + latent)",
+     "node_type": "PrimitiveInt",
+     "field_name": "value",
+     "field_type": "number",
+     "field_options": "{\"max\":9223372036854776000,\"min\":-9223372036854776000,\"precision\":0,\"step\":10,\"step2\":1}",
+     "field_label": "value",
+     "field_value": 1572,
+     "sort": 3,
+     "variable_name": "17:PrimitiveInt.value"
+    },
+    {
+     "id": 38813,
+     "node_id": 19,
+     "node_name": "Empty Latent (size from Width/Height)",
+     "node_type": "EmptyFlux2LatentImage",
+     "field_name": "batch_size",
+     "field_type": "number",
+     "field_options": "{\"max\":4096,\"min\":1,\"precision\":0,\"step\":10,\"step2\":1}",
+     "field_label": "batch_size",
+     "field_value": 1,
+     "sort": 4,
+     "variable_name": "19:EmptyFlux2LatentImage.batch_size"
+    }
+   ],
+   "id": 58843,
+   "source": "others",
+   "ref_bizy_model_id": 57656
+  }
+ },
+ "https://pricing.bizyair.ai/v1/modelzoo/gpu_pricing": {
+  "code": 20000,
+  "message": "Ok",
+  "status": true,
+  "data": {
+   "NVIDIA_GeForce_RTX_4090.1": 0.5,
+   "NVIDIA_GeForce_RTX_4090.2": 1,
+   "NVIDIA_GeForce_RTX_4090.4": 2,
+   "NVIDIA_GeForce_RTX_4090.8": 4,
+   "NVIDIA_GeForce_RTX_5090.1": 0.85,
+   "NVIDIA_GeForce_RTX_5090.2": 1.7,
+   "NVIDIA_GeForce_RTX_5090.4": 3.4,
+   "NVIDIA_GeForce_RTX_5090.8": 6.8,
+   "NVIDIA_H200.1": 2.5,
+   "NVIDIA_H200.2": 5,
+   "NVIDIA_H200.4": 10,
+   "NVIDIA_H200.8": 20,
+   "cpu": 0.083,
+   "cpu_min_price": 0.001,
+   "metax.x201.g1.amd64": 0.8,
+   "metax.x201.g2.amd64": 1.6,
+   "metax.x201.g4.amd64": 3.2,
+   "metax.x201.g8.amd64": 6.4,
+   "min_price": 0.1,
+   "mthreads.s5000.g1.amd64": 0.5,
+   "mthreads.s5000.g2.amd64": 1,
+   "mthreads.s5000.g4.amd64": 2,
+   "mthreads.s5000.g8.amd64": 4,
+   "nvidia.h200.g1.amd64": 2.5,
+   "nvidia.h200.g2.amd64": 5,
+   "nvidia.h200.g4.amd64": 10,
+   "nvidia.h200.g8.amd64": 20,
+   "nvidia.rtx4090.g1.amd64": 0.5,
+   "nvidia.rtx4090.g2.amd64": 1,
+   "nvidia.rtx4090.g4.amd64": 2,
+   "nvidia.rtx4090.g8.amd64": 4,
+   "nvidia.rtx5090.g1.amd64": 0.85,
+   "nvidia.rtx5090.g2.amd64": 1.7,
+   "nvidia.rtx5090.g4.amd64": 3.4,
+   "nvidia.rtx5090.g8.amd64": 6.8
+  }
+ },
+ "https://meta.bizyair.ai/v1/bizy_models/community": {
+  "code": 20000,
+  "message": "Ok",
+  "status": true,
+  "data": {
+   "list": [
+    {
+     "id": 57656,
+     "name": "flux2_klein_9b_v2",
+     "type": "Workflow",
+     "versions": [
+      {
+       "id": 58844,
+       "version": "v1.0",
+       "base_model": "FLUX.2 Klein",
+       "sign": "d3b1a04a52f03e5c21a25e0c77ba75a74b3c0adc67c3b0d7ef18febf66f6586f",
+       "public": true,
+       "available": true,
+       "file_name": "workflow.json",
+       "bizy_model_id": 57656,
+       "user_id": "01m2f9qgb0gw0vc93cq54k46ba",
+       "counter": {
+        "downloaded_count": 22
+       },
+       "cover_urls": [
+        "https://storage.bizyair.ai/img/20261204/UfMKcdj3O3CoJOr45V9b3AZhUqXP6GcG_1536_2352.webp?image_process=format%2Cwebp&image_size=1536%2A2352&x-oss-process=image%2Fresize%2Cw_600%2Cm_lfit%2Fformat%2Cwebp"
+       ],
+       "draft_id": 1939,
+       "audit_status": 2
+      }
+     ],
+     "counter": {
+      "downloaded_count": 22
+     }
+    }
+   ],
+   "total": 1,
+   "current": 1,
+   "page_size": 50
+  }
+ }
+}

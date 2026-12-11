@@ -1,0 +1,326 @@
+{
+  "id": 586,
+  "display_name": "Kwaivgi Kling 4.0 Reference to Video",
+  "description": "Kwaivgi Kling 4.0 Reference To Video generates videos from text prompts and image or video references at 720p or 1080p: up to 10 reference images, 5 reference videos, and 7 character/object elements, referenced in the prompt as @Image1, @Video1, @Element1. With video references, billing is based on input plus output length. Billed per second by resolution.",
+  "category": "Reference to Video",
+  "model_name": "kling-4-0",
+  "endpoint": "kling-4-0-official/reference-to-video",
+  "status": "normal",
+  "created_at": "2026-11-07T09:03:23Z",
+  "updated_at": "2026-11-28T11:26:26Z",
+  "owner": "Third",
+  "manufacturer": "125",
+  "icon_url": "https://storage.bizyair.ai/icons/models/kling.png",
+  "background_url": "https://storage.bizyair.ai/icons/model_bg/modelzoo_bg_0281.webp",
+  "sort": 1,
+  "related_categories": [
+    {
+      "id": 585,
+      "category": "FLF to Video",
+      "endpoint": "kling-4-0-official/flf-to-video"
+    },
+    {
+      "id": 586,
+      "category": "Reference to Video",
+      "endpoint": "kling-4-0-official/reference-to-video"
+    },
+    {
+      "id": 587,
+      "category": "Text to Video",
+      "endpoint": "kling-4-0-official/text-to-video"
+    }
+  ],
+  "input_params": [
+    {
+      "field_name": "prompt",
+      "field_type": "customtext",
+      "field_label": "Prompt",
+      "field_value": "Using the reference image as the anchor, an elderly violinist performs on a rain-slicked European bridge at blue hour, the camera orbiting slowly as lamplight haloes in the drizzle, droplets dripping from the bow with each stroke and pigeons scattering from the parapet while pewter rooftops glow amber behind him.",
+      "field_tooltip": "Prompt",
+      "variable_type": "string",
+      "variable_name": "prompt"
+    },
+    {
+      "field_name": "multi_prompt",
+      "field_type": "array",
+      "field_label": "Multi Prompt",
+      "field_value": [],
+      "sort": 10,
+      "field_tooltip": "Multi prompt, items: 1~10",
+      "variable_type": "array",
+      "variable_name": "multi_prompt",
+      "field_options": {
+        "item_fields": [
+          {
+            "auto_fill_on_missing": false,
+            "field_label": "Prompt",
+            "field_label_cn": "Prompt",
+            "field_name": "prompt",
+            "field_tooltip": "Prompt",
+            "field_tooltip_cn": "分镜提示词",
+            "field_type": "customtext",
+            "field_value": "",
+            "required": true,
+            "sort": 0,
+            "variable_name": "prompt",
+            "variable_type": "string"
+          },
+          {
+            "auto_fill_on_missing": true,
+            "auto_fill_value": 5,
+            "field_label": "Duration",
+            "field_label_cn": "Duration",
+            "field_name": "duration",
+            "field_options": {
+              "max": 30,
+              "min": 1,
+              "step": 1
+            },
+            "field_tooltip": "Duration, value range 1~30",
+            "field_tooltip_cn": "分镜时长，取值范围1~30",
+            "field_type": "slider",
+            "field_value": 5,
+            "required": false,
+            "sort": 10,
+            "variable_name": "duration",
+            "variable_type": "number"
+          }
+        ],
+        "max_items": 10,
+        "min_items": 1
+      }
+    },
+    {
+      "field_name": "duration",
+      "field_type": "slider",
+      "field_label": "Duration",
+      "field_value": 5,
+      "sort": 20,
+      "field_tooltip": "Duration, value range 3~30",
+      "variable_type": "number",
+      "variable_name": "duration",
+      "billing_dim": true,
+      "field_options": {
+        "max": 30,
+        "min": 3,
+        "step": 1
+      },
+      "auto_fill_on_missing": true,
+      "auto_fill_value": 5
+    },
+    {
+      "field_name": "first_frame_url",
+      "field_type": "images",
+      "field_label": "First Frame Url",
+      "field_value": [],
+      "sort": 30,
+      "field_tooltip": "First frame url, max upload 1",
+      "variable_type": "array",
+      "variable_name": "first_frame_url",
+      "field_options": {
+        "max_upload_num": 1
+      }
+    },
+    {
+      "field_name": "middle_image_urls",
+      "field_type": "images",
+      "field_label": "Middle Image Urls",
+      "field_value": [],
+      "sort": 40,
+      "field_tooltip": "Middle image urls, max upload 8",
+      "variable_type": "array",
+      "variable_name": "middle_image_urls",
+      "field_options": {
+        "max_upload_num": 8
+      }
+    },
+    {
+      "field_name": "last_frame_url",
+      "field_type": "images",
+      "field_label": "Last Frame Url",
+      "field_value": [],
+      "sort": 50,
+      "field_tooltip": "Last frame url, max upload 1",
+      "variable_type": "array",
+      "variable_name": "last_frame_url",
+      "field_options": {
+        "max_upload_num": 1
+      }
+    },
+    {
+      "field_name": "ref_images",
+      "field_type": "images",
+      "field_label": "Ref Images",
+      "field_value": [
+        "https://storage.bizyair.ai/inputs/YQ2ubP0QiooKcLFQRj5wTFQ5bmz3Oggt.png"
+      ],
+      "sort": 60,
+      "field_tooltip": "Ref images, max upload 10",
+      "variable_type": "array",
+      "variable_name": "ref_images",
+      "field_options": {
+        "max_upload_num": 10
+      }
+    },
+    {
+      "field_name": "ref_videos",
+      "field_type": "videos",
+      "field_label": "Ref Videos",
+      "field_value": [],
+      "sort": 70,
+      "field_tooltip": "Ref videos, max upload 5",
+      "variable_type": "array",
+      "variable_name": "ref_videos",
+      "billing_dim": true,
+      "field_options": {
+        "max_upload_num": 5
+      }
+    },
+    {
+      "field_name": "elements",
+      "field_type": "array",
+      "field_label": "Elements",
+      "field_value": [],
+      "sort": 80,
+      "field_tooltip": "Elements, items: 1~7",
+      "variable_type": "array",
+      "variable_name": "elements",
+      "field_options": {
+        "item_fields": [
+          {
+            "auto_fill_on_missing": false,
+            "field_label": "Frontal Image Url",
+            "field_label_cn": "Frontal Image Url",
+            "field_name": "frontal_image_url",
+            "field_options": {
+              "max_upload_num": 1
+            },
+            "field_tooltip": "Frontal image url, max upload 1",
+            "field_tooltip_cn": "元素正面图，最大传入1个",
+            "field_type": "images",
+            "field_value": [],
+            "required": false,
+            "sort": 0,
+            "variable_name": "frontal_image_url",
+            "variable_type": "array"
+          },
+          {
+            "auto_fill_on_missing": false,
+            "field_label": "Reference Image Urls",
+            "field_label_cn": "Reference Image Urls",
+            "field_name": "reference_image_urls",
+            "field_options": {
+              "max_upload_num": 3,
+              "min_upload_num": 1
+            },
+            "field_tooltip": "Reference image urls, min upload 1, max upload 3",
+            "field_tooltip_cn": "元素多角度参考图，最小传入1个，最大传入3个",
+            "field_type": "images",
+            "field_value": [],
+            "required": false,
+            "sort": 10,
+            "variable_name": "reference_image_urls",
+            "variable_type": "array"
+          },
+          {
+            "auto_fill_on_missing": false,
+            "field_label": "Video Url",
+            "field_label_cn": "Video Url",
+            "field_name": "video_url",
+            "field_options": {
+              "max_upload_num": 1
+            },
+            "field_tooltip": "Video url, max upload 1",
+            "field_tooltip_cn": "元素视频，最大传入1个",
+            "field_type": "videos",
+            "field_value": [],
+            "required": false,
+            "sort": 20,
+            "variable_name": "video_url",
+            "variable_type": "array"
+          },
+          {
+            "auto_fill_on_missing": false,
+            "field_label": "Voice Id",
+            "field_label_cn": "Voice Id",
+            "field_name": "voice_id",
+            "field_tooltip": "Voice id",
+            "field_tooltip_cn": "绑定音色 ID",
+            "field_type": "customtext",
+            "field_value": "",
+            "required": false,
+            "sort": 30,
+            "variable_name": "voice_id",
+            "variable_type": "string"
+          }
+        ],
+        "max_items": 7,
+        "min_items": 1
+      }
+    },
+    {
+      "field_name": "voice_ids",
+      "field_type": "array",
+      "field_label": "Voice Ids",
+      "field_value": [],
+      "sort": 90,
+      "field_tooltip": "Voice ids, items: 1~3",
+      "variable_type": "array",
+      "variable_name": "voice_ids",
+      "field_options": {
+        "item_type": "string",
+        "max_items": 3,
+        "min_items": 1
+      }
+    },
+    {
+      "field_name": "resolution",
+      "field_type": "combo",
+      "field_label": "Resolution",
+      "field_value": "1080p",
+      "sort": 100,
+      "field_tooltip": "Resolution, options: 720p, 1080p",
+      "variable_type": "string",
+      "variable_name": "resolution",
+      "billing_dim": true,
+      "field_options": {
+        "values": [
+          "720p",
+          "1080p"
+        ]
+      },
+      "auto_fill_on_missing": true,
+      "auto_fill_value": "1080p"
+    },
+    {
+      "field_name": "aspect_ratio",
+      "field_type": "combo",
+      "field_label": "Aspect Ratio",
+      "field_value": "16:9",
+      "sort": 110,
+      "field_tooltip": "Aspect ratio, options: auto, 16:9, 9:16, 1:1, 21:9",
+      "variable_type": "string",
+      "variable_name": "aspect_ratio",
+      "field_options": {
+        "values": [
+          "auto",
+          "16:9",
+          "9:16",
+          "1:1",
+          "21:9"
+        ]
+      },
+      "auto_fill_on_missing": true,
+      "auto_fill_value": "16:9"
+    }
+  ],
+  "outputs_example": {
+    "videos": [
+      "https://storage.bizyair.ai/outputs_examples/Kt9ZlJBXUM9uu3VO5v1XPgClV5N5eZ0A.mp4"
+    ]
+  },
+  "indicative_price": true,
+  "edition": "official",
+  "min_credits": 141,
+  "discount_rate": 1
+}

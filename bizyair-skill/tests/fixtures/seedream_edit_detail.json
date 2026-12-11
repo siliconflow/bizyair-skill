@@ -1,0 +1,117 @@
+{
+ "code": 20000,
+ "message": "Ok",
+ "status": true,
+ "data": {
+  "id": 691,
+  "display_name": "ByteDance Seedream 5.5 Image to Image Edit",
+  "description": "ByteDance Seedream 5.5 Image to Image Edit, Seedream 5.5 Image to Image Edit is ByteDance's reference-driven image editing model with enhanced multi-turn editing consistency. It edits from text instructions with up to 10 reference images, native transparent-background output, and custom width×height output.",
+  "category": "Image to Image",
+  "sub_category": "Edit",
+  "model_name": "seedream-5-5",
+  "endpoint": "seedream-5-5-official/image-to-image/edit",
+  "status": "normal",
+  "created_at": "2026-12-02T08:27:08Z",
+  "updated_at": "2026-12-02T10:48:45Z",
+  "owner": "Third",
+  "manufacturer": "117",
+  "icon_url": "https://storage.bizyair.ai/icons/models/seedance.png",
+  "background_url": "https://storage.bizyair.ai/icons/model_bg/modelzoo_bg_0301.webp",
+  "related_categories": [
+   {
+    "id": 673,
+    "category": "Image to Image",
+    "children": [
+     {
+      "id": 673,
+      "sub_category": "Layer Decomposition",
+      "endpoint": "seedream-5-5-official/image-to-image/layer-decomposition"
+     },
+     {
+      "id": 691,
+      "sub_category": "Edit",
+      "endpoint": "seedream-5-5-official/image-to-image/edit"
+     }
+    ]
+   },
+   {
+    "id": 674,
+    "category": "Text to Image",
+    "endpoint": "seedream-5-5-official/text-to-image"
+   }
+  ],
+  "input_params": [
+   {
+    "field_name": "prompt",
+    "field_type": "customtext",
+    "field_label": "Prompt",
+    "field_value": "Redraw as charcoal on toned paper: loose gestural strokes, smudged midtones, bright chalk highlights, visible tooth, monochrome with a single warm accent, studio-study feel.",
+    "field_tooltip": "Prompt",
+    "variable_type": "string",
+    "variable_name": "prompt",
+    "required": true
+   },
+   {
+    "field_name": "image_urls",
+    "field_type": "images",
+    "field_label": "Image urls",
+    "field_value": [
+     "https://storage.bizyair.ai/inputs/TCX8tKzhg04a7WxuPRVhV1NDptsP4JKO.png"
+    ],
+    "sort": 10,
+    "field_tooltip": "Image urls, max upload 10",
+    "variable_type": "array",
+    "variable_name": "image_urls",
+    "required": true,
+    "billing_dim": true,
+    "field_options": {
+     "max_upload_num": 10
+    }
+   },
+   {
+    "field_name": "image_size",
+    "field_type": "image_size",
+    "field_label": "Image size",
+    "field_value": "2048x2048",
+    "sort": 20,
+    "field_tooltip": "Image size (WxH), pixels 921600~4624220, aspect ratio 0.0625~16",
+    "variable_type": "string",
+    "variable_name": "image_size",
+    "billing_dim": true,
+    "field_options": {
+     "max_aspect_ratio": 16,
+     "max_pixels": 4624220,
+     "min_aspect_ratio": 0.0625,
+     "min_pixels": 921600
+    }
+   },
+   {
+    "field_name": "background",
+    "field_type": "combo",
+    "field_label": "Background",
+    "field_value": "auto",
+    "sort": 30,
+    "field_tooltip": "Background, options: auto, transparent, opaque",
+    "variable_type": "string",
+    "variable_name": "background",
+    "field_options": {
+     "values": [
+      "auto",
+      "transparent",
+      "opaque"
+     ]
+    },
+    "auto_fill_on_missing": true,
+    "auto_fill_value": "auto"
+   }
+  ],
+  "outputs_example": {
+   "images": [
+    "https://storage.bizyair.ai/outputs_examples/PuGiIl5I3gQ0WqE92pCBTa3jmIHxYtaL.png"
+   ]
+  },
+  "edition": "official",
+  "min_credits": 10,
+  "discount_rate": 1
+ }
+}

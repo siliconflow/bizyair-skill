@@ -1,0 +1,17 @@
+{
+ "price_tables": [
+  {
+   "sort": 20,
+   "pricing_values": [
+    "0"
+   ],
+   "pricing_name": "Output",
+   "unit_name": "call"
+  }
+ ],
+ "benefit": {
+  "rpd": 60,
+  "rph": 30,
+  "rpm": 6
+ }
+}
