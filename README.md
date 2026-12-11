@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="bizyair-skill/assets/hero.svg" alt="BizyAir Skill — Make it. Just ask." width="100%">
+  <img src="bizyair-skill/assets/hero.webp" alt="BizyAir Skill — Make it. Just ask." width="100%">
 </p>
 
 <h1 align="center">BizyAir Skill</h1>
