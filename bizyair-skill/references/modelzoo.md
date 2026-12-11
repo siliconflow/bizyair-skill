@@ -27,7 +27,7 @@ ModelZoo is BizyAir's pay-per-run model API: explicit parameters, covering image
 | `modelzoo-list "<keyword>"` | `--keyword`, `--limit`, `--reply-format` | Plain literal search. Prints the total and `--limit` rows (default 20) as `endpoint \| name \| category`; `json` gives `total`, `count` and `results`. For audio and endpoints the pickers do not rank |
 | `modelzoo-detail <endpoint>` | `--full` | `input_params` (names, types, options, defaults) and `outputs_example`; `--full` keeps strings over 4000 characters |
 | `modelzoo-price <endpoint>` | `--full`, `--reply-format` | One `PRICE:` line with the price table in US dollars per run; `--full` adds the raw table; `json` gives `endpoint`, `price` and `price_table` |
-| `modelzoo-md` | `--save`, `--out <dir or file>` | Whole catalog as Markdown, lowest tier in US dollars per run. Use it only when the user wants the full list, never to pick a model. `--save` writes `MODELS.md` |
+| `modelzoo-md` | `--save`, `--out <dir or file>` | Export the ModelZoo catalog as Markdown (up to 2000 rows; truncated if the catalog exceeds the page cap), lowest tier in US dollars per run. Use it only when the user wants a catalog dump, never to pick a model. `--save` writes `MODELS.md` |
 | `modelzoo-run <endpoint>` | `--param name=value` | Repeatable. There is no `--prompt`; the prompt is `--param prompt=...`. `seed=-1` is random |
 | | `--image <file>`, `--audio <file>`, `--video <file>` | Repeatable; they replace the example media. `--image` fills only the first image field; set any other image field with `--param <field>=<url>`, using `cli.py upload <file>` for a local file |
 | | `--image-url <url>` | Repeatable; fills only a field named `image_urls` |

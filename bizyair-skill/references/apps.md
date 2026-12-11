@@ -36,7 +36,7 @@ A community AI app is a ready-made form you fill in and run. It is billed by GPU
 | | `--sort` | "Most Used", Recently, "Most Liked" or Auto; default Recently |
 | | `--base-models`, `--remote-source community\|official` | Filters; default source community |
 | `browse` | same as `search` without a keyword | Lists objects with no keyword; `json` gives `results` in place of `candidates` |
-| `app-md` | `--save`, `--out <dir or file>` | Lists every community AI app, most used first, with execution IDs; `--save` also writes `APPS.md` |
+| `app-md` | `--save`, `--out <dir or file>` | Export community AI apps as Markdown, most used first, with execution IDs (up to 2000 rows; truncated if the catalog exceeds the page cap); `--save` also writes `APPS.md` |
 | `info <link or ID>` | `--debug` | Adds the raw debug branch |
 | `run`, `prefill` | `--prompt`, `--param "key=value"` | See Input field rules |
 | | `--image`, `--audio`, `--video` | Local files |
