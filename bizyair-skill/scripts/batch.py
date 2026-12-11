@@ -218,12 +218,12 @@ def _batch_balance(api_key: str | None):
     return run_report.balance(key) if key else None
 
 def build_batch_prefill_reply(tasks: list[dict]) -> str:
-    lines = ['I have organized the parameter confirmation cards for this batch, one per task:', '']
+    lines = ['**Batch confirmation cards (not submitted yet)**', '']
     for item in tasks:
         lines.append(f"### {item['label']}")
         lines.append(item['card_markdown'].strip())
         lines.append('')
-    lines.append('You can adjust them one by one, or just say "run them all" and I will submit them together.')
+    lines.append('Nothing was submitted. To submit, run `batch-run` with the same options plus `--confirm-run`.')
     return '\n'.join(lines).strip()
 
 def build_batch_run_reply(tasks: list[dict], batch_dir: str | None = None) -> str:

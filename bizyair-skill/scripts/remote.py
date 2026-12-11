@@ -273,11 +273,9 @@ def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespac
     execution_support = summary.get('execution_support') or {}
     supported = bool(execution_support.get('supported'))
     name = identity.get('name') or f"BizyAir {remote_identity_label(identity)} {resolved_object_id or ''}".strip()
-    lines = [f'🧾 **{name} — confirmation card**']
-    if supported:
-        lines.append('I have prefilled everything confirmable from this request; please check it.')
-    else:
-        lines.append('I gathered what could be confirmed this round into one card; for this kind of object we currently stop at the parameter layer and do not submit a run.')
+    lines = [f'🧾 **{name} — confirmation card (not submitted yet)**']
+    if not supported:
+        lines.append('This object stops at the parameter layer and cannot be submitted directly.')
     lines.append('')
     lines.append(f'- **Object**: {name}')
     if price is not None:
@@ -296,7 +294,6 @@ def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespac
         lines.append(f"- **ID collision**: `{collision.get('requested_id')}` is both this app version and a model hub asset (`{(collision.get('model') or {}).get('name')}`); this card is the app. To see the asset, run `model-detail {collision.get('requested_id')}`.")
     status_text = '✅ ready to run' if supported else '⚠️ currently stops at the info/parameter layer; not executed directly'
     lines.append(f'- **Current status**: {status_text}')
-    lines.append('- **Billing confirmation**: credits are charged only on submit; one confirmation submits once. If you are not happy with the result, check the outputs first and do not rerun automatically; a rerun needs a new confirmation.')
     plan = plan_app_inputs(app_input_nodes(webapp_detail_data), args)
     lines.append('')
     lines.append(f"### Input fields ({len(plan['rows'])})")
@@ -314,7 +311,7 @@ def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespac
     if supported:
         lines.append('Nothing was submitted. To submit, run `run` with the same target and options plus `--confirm-run`.')
     else:
-        lines.append('For this kind of object I am stopping at the parameter layer; if you want to push further, I can help complete this card.')
+        lines.append('This object cannot be submitted directly through the CLI; use the parameters above on bizyair.ai.')
     return '\n'.join(lines)
 
 def webapp_is_application(webapp_detail: dict[str, Any] | None) -> bool:
