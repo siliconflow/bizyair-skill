@@ -4,7 +4,7 @@ Use this to check the API key and read the user's balance, top-up and gift recor
 
 ## API key verification
 
-Run `cli.py check` before the user's first task in a session. The key is read from `--api-key`, then `BIZYAIR_API_KEY`, then `config.json` at the skill root (`credentials.api_key`). `source` in the output says which one was used.
+Run `cli.py check` when setting up the API key, checking key status on request, or after a `NO_API_KEY` or authentication error. Normal tasks do not need a separate `check` call first. The key is read from `--api-key`, then `BIZYAIR_API_KEY`, then `config.json` at the skill root (`credentials.api_key`). `source` in the output says which one was used.
 
 | `status` | Do this |
 |---|---|

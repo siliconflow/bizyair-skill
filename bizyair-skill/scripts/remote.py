@@ -1,5 +1,6 @@
 from __future__ import annotations
 import argparse, json, sys
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import api
@@ -388,9 +389,12 @@ def build_remote_info_output(app_id: str, *, api_key_arg: str | None=None, inclu
     if not api_key:
         print(json.dumps({'error': 'NO_REMOTE_CREDENTIAL', 'message': 'Remote detail/info requires api key', 'supported_inputs': {'api_key': f'--api-key / BIZYAIR_API_KEY / {common.config_display_path()} -> credentials.api_key'}}, ensure_ascii=False), file=sys.stderr)
         sys.exit(1)
-    webapp_detail_attempt = api.fetch_remote_webapp_detail(api_key, app_id)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        webapp_future = pool.submit(api.fetch_remote_webapp_detail, api_key, app_id)
+        detail_future = pool.submit(api.fetch_remote_detail, api_key, app_id)
+        webapp_detail_attempt = webapp_future.result()
+        detail_attempt = detail_future.result()
     webapp_data = api.extract_result_data(webapp_detail_attempt)
-    detail_attempt = api.fetch_remote_detail(api_key, app_id)
     original_detail = api.unwrap_result_payload(detail_attempt) if detail_attempt.get('ok') else None
     prefer_webapp = should_prefer_webapp_identity(original_detail, webapp_detail_attempt)
     id_collision = detect_model_webapp_collision(original_detail, webapp_detail_attempt) if prefer_webapp else None

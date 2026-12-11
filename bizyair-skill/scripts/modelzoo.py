@@ -16,6 +16,7 @@ from common import (
 import api
 import capabilities
 import cliargs
+import common
 import run_report
 from target import accepting
 
@@ -580,21 +581,15 @@ def summarize_modelzoo_candidate(item: dict[str, Any]) -> dict[str, Any]:
     endpoint = item.get("endpoint")
     hint, reason = infer_modality_hint(item)
 
-    cover_url = item.get("_cover_image_url")
-    cover_source = item.get("_cover_image_source")
-    if not cover_url:
-        icon = item.get("icon_url")
-        if icon:
-            cover_url = icon
-            cover_source = "icon_url"
-        else:
-            cover_source = "none"
+    cover_url = item.get("background_url") or item.get("icon_url")
+    cover_source = "background_url" if item.get("background_url") else "icon_url" if item.get("icon_url") else "none"
 
     return {
         "endpoint": endpoint,
         "display_name": item.get("display_name"),
         "category": item.get("category"),
         "description": item.get("description") or item.get("introduction"),
+        "min_price_usd": common.format_usd(item.get("min_credits")),
         "cover_image": cover_url,
         "cover_image_source": cover_source,
         "tags": item.get("tags") or [],
@@ -679,6 +674,8 @@ def build_modelzoo_reply_markdown(candidates: list[dict[str, Any]], *, modality:
             lines.append(f"- **Summary**: {text}")
         if item.get("category"):
             lines.append(f"- **Category**: {item['category']}")
+        if item.get("min_price_usd"):
+            lines.append(f"- **Starting price**: from {item['min_price_usd']}")
         quality = item.get("match_quality")
         if quality == "dedicated":
             lines.append("- **Match**: ✅ dedicated capability endpoint, no prompt needed")
@@ -690,7 +687,7 @@ def build_modelzoo_reply_markdown(candidates: list[dict[str, Any]], *, modality:
             lines.append("- **Match**: general ModelZoo capability, needs a prompt to constrain it (not a dedicated cutout model)")
         cover = item.get("cover_image")
         if cover:
-            label_text = "example" if item.get("cover_image_source") == "outputs_example" else "icon"
+            label_text = "cover" if item.get("cover_image_source") == "background_url" else "icon"
             cover_lower = str(cover).lower()
             is_video_cover = any(cover_lower.endswith(ext) for ext in (".mp4", ".mov", ".webm"))
             if is_video_cover:
@@ -722,30 +719,6 @@ def build_modelzoo_reply_markdown(candidates: list[dict[str, Any]], *, modality:
     if discovery_mode:
         text += _discovery_followup_markdown(discovery_query or query)
     return text
-
-
-def _fetch_outputs_example_url(api_key: str, endpoint: str) -> tuple[str | None, str]:
-    if not endpoint:
-        return None, "none"
-    try:
-        result = get_detail(api_key, endpoint)
-    except Exception:
-        return None, "none"
-    data = (result.get("data") or {}).get("data") or result.get("data") or {}
-    outputs = data.get("outputs_example") or {}
-    if not isinstance(outputs, dict):
-        return None, "none"
-    images = outputs.get("images") or []
-    if images:
-        first = images[0] if isinstance(images, list) else None
-        if isinstance(first, str) and first.strip():
-            return first.strip(), "outputs_example"
-    videos = outputs.get("videos") or []
-    if videos:
-        first = videos[0] if isinstance(videos, list) else None
-        if isinstance(first, str) and first.strip():
-            return first.strip(), "outputs_example"
-    return None, "none"
 
 
 def pick_endpoint_candidates(
@@ -859,17 +832,6 @@ def pick_endpoint_candidates(
 
     raw_unique.sort(key=sort_key)
     top_n = raw_unique[:limit]
-
-    if top_n:
-        with ThreadPoolExecutor(max_workers=min(10, len(top_n))) as pool:
-            cover_results = list(pool.map(
-                lambda it: _fetch_outputs_example_url(api_key, str(it.get("endpoint") or "")),
-                top_n,
-            ))
-        for it, (url, source) in zip(top_n, cover_results):
-            if url:
-                it["_cover_image_url"] = url
-                it["_cover_image_source"] = source
 
     candidates: list[dict[str, Any]] = []
     for it in top_n:
