@@ -112,11 +112,12 @@ inside it remains individually visible.
 
 Copy this to your agent:
 
-> Install the BizyAir skill in this folder into my agent's skills directory, ask me for my BizyAir API
-> key, save it as `config.json`, and run `scripts/cli.py check` to verify.
+> Install the BizyAir skill in this folder into my agent's skills directory, then run `scripts/cli.py check`
+> to verify that `BIZYAIR_API_KEY` is configured.
 
-Your agent handles the folder, the key, and the check. It will ask you for an API key if one is not
-already configured. Keep the key in the local `config.json`; do not paste it into a public chat.
+Set `BIZYAIR_API_KEY` in your own shell or system environment (`export BIZYAIR_API_KEY="sk-..."` on
+macOS/Linux; `setx BIZYAIR_API_KEY "sk-..."` on Windows). Never store your API key inside the skill folder
+or paste it into a public chat.
 
 ### Then just ask
 
@@ -187,20 +188,28 @@ python3 scripts/cli.py outputs <request_id> -o ./results
 
 ### Configuration
 
-`config.json` in the skill root:
+Set your BizyAir API key via the `BIZYAIR_API_KEY` environment variable (API keys are never read from `config.json`):
+
+```bash
+# macOS / Linux (add to ~/.zshrc or ~/.bashrc to persist)
+export BIZYAIR_API_KEY="sk-..."
+
+# Windows PowerShell (current session / persistent)
+$env:BIZYAIR_API_KEY="sk-..."
+setx BIZYAIR_API_KEY "sk-..."
+```
+
+Optional non-secret settings (such as `batch` limits or `client.lang`) can live in `config.json` in the skill root:
 
 ```json
 {
-  "credentials": {
-    "api_key": "sk-..."
-  },
   "client": {
     "lang": "en"
   }
 }
 ```
 
-Environment overrides include `BIZYAIR_API_KEY`, `BIZYAIR_OUTPUT_DIR`, and `BIZYAIR_STATE_DIR`.
+Other environment overrides include `BIZYAIR_OUTPUT_DIR` and `BIZYAIR_STATE_DIR`.
 Point requests at a staging or proxy host with `BIZYAIR_API_HOST`, `BIZYAIR_META_HOST`, `BIZYAIR_PRICING_HOST` and
 `BIZYAIR_FINANCE_HOST` (or `client.api_host`, `meta_host`, `pricing_host`, `finance_host`); `BIZYAIR_LANG` sets the request language.
 Batch settings are in [`references/batch.md`](bizyair-skill/references/batch.md).

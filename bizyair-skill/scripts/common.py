@@ -2,7 +2,6 @@ from __future__ import annotations
 import json, os, shlex, subprocess, sys
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
-from paths import config_display_path as preferred_config_display_path
 from paths import load_config_json as _load_raw_config
 from typing import Any
 
@@ -176,9 +175,6 @@ def is_discovery_query(prompt: Any) -> bool:
     if any(marker in q for marker in HARD_EXECUTION_MARKERS):
         return False
     return any(marker in q for marker in DISCOVERY_MARKERS)
-
-def config_display_path() -> str:
-    return preferred_config_display_path()
 
 def local_script_command(script_name: str, *args: str) -> str:
     script_path = (SCRIPT_DIR / script_name).resolve()

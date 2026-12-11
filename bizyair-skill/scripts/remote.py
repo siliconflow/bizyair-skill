@@ -414,7 +414,7 @@ def should_prefer_webapp_identity(detail_result: dict[str, Any] | None,
 def build_remote_info_output(app_id: str, *, api_key_arg: str | None=None, include_workflow: bool=False, target_kind: str | None=None) -> dict[str, Any]:
     api_key = api.require_api_key(api_key_arg)
     if not api_key:
-        print(json.dumps({'error': 'NO_REMOTE_CREDENTIAL', 'message': 'Remote detail/info requires api key', 'supported_inputs': {'api_key': f'--api-key / BIZYAIR_API_KEY / {common.config_display_path()} -> credentials.api_key'}}, ensure_ascii=False), file=sys.stderr)
+        print(json.dumps({'error': 'NO_REMOTE_CREDENTIAL', 'message': 'Remote detail/info requires api key', 'supported_inputs': {'api_key': 'BIZYAIR_API_KEY / --api-key'}}, ensure_ascii=False), file=sys.stderr)
         sys.exit(1)
     with ThreadPoolExecutor(max_workers=2) as pool:
         webapp_future = pool.submit(api.fetch_remote_webapp_detail, api_key, app_id)

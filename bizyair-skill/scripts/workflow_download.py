@@ -200,7 +200,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", help="version label (e.g. v1.0) or version ID; defaults to the first available version")
     parser.add_argument("--force", action="store_true", help="overwrite files with the same name; by default -1/-2 is appended to avoid overwriting")
     parser.add_argument("--no-meta", action="store_true", help="do not write the .meta.json description file")
-    parser.add_argument("--api-key", help="BizyAir API key; read from the environment or config.json by default")
+    parser.add_argument("--api-key", help="BizyAir API key; read from BIZYAIR_API_KEY by default")
     return parser
 
 

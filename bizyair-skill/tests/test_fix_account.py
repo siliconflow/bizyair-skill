@@ -41,16 +41,17 @@ class FixAccountTest(unittest.TestCase):
                 self.assertEqual(result.code, 0, result.err)
                 self.assertIn(expected_sort, net.query_values('sort'))
 
-    def test_check_env_override_hint_only_when_key_comes_from_env(self) -> None:
+    def test_check_reads_env_only_and_ignores_config_json_credentials(self) -> None:
         net_env = FakeNet({'https://api.bizyair.ai/v1/wallet': (401, {'code': 40100, 'message': 'invalid'})})
         res_env = run_cli(['check'], net_env, env={'BIZYAIR_API_KEY': 'sk-stale1234'})
         self.assertEqual(res_env.code, 1)
         payload_env = json.loads(res_env.out)
         self.assertEqual(payload_env['status'], 'invalid_key')
+        self.assertEqual(payload_env['source'], 'env')
         self.assertIn('BIZYAIR_API_KEY', payload_env['message'])
-        self.assertIn('config.json', payload_env['message'])
+        self.assertNotIn('config.json', payload_env['message'])
 
-        net_cfg = FakeNet({'https://api.bizyair.ai/v1/wallet': (401, {'code': 40100, 'message': 'invalid'})})
+        net_cfg = FakeNet()
         res_cfg = run_cli(
             ['check'],
             net_cfg,
@@ -58,9 +59,11 @@ class FixAccountTest(unittest.TestCase):
             config={'credentials': {'api_key': 'sk-cfg1234'}},
         )
         self.assertEqual(res_cfg.code, 1)
+        self.assertEqual(net_cfg.requests, [])
         payload_cfg = json.loads(res_cfg.out)
-        self.assertEqual(payload_cfg['status'], 'invalid_key')
-        self.assertNotIn('BIZYAIR_API_KEY', payload_cfg['message'])
+        self.assertEqual(payload_cfg['status'], 'no_key')
+        self.assertIn('BIZYAIR_API_KEY', payload_cfg['recommended'])
+        self.assertNotIn('config.json', res_cfg.out)
 
     def test_wallet_normal_has_no_canned_verdict(self) -> None:
         net = FakeNet({'https://api.bizyair.ai/v1/wallet': envelope({'recharge_balance_amount': 100000, 'gift_balance_amount': 0})})

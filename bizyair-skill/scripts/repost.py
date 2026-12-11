@@ -263,7 +263,7 @@ def error_hints(log_tail: list[str]) -> list[str]:
     if 'no cover images' in text:
         hints.append('The source site has no usable cover: add `--generate-covers` (this calls a text-to-image model and charges your balance).')
     if 'api key is invalid' in text or ' 401' in text:
-        hints.append('Invalid API key: check `config.json` or `--api-key`; reposting needs a key with publish permission.')
+        hints.append('Invalid API key: check `BIZYAIR_API_KEY` or `--api-key`; reposting needs a key with publish permission.')
     if 'already published' in text:
         hints.append('A model with the same name already exists: delete the old model first, or pass a different `--name`.')
     return hints

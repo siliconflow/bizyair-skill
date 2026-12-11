@@ -2,7 +2,7 @@ from __future__ import annotations
 import argparse, base64, functools, hashlib, hmac, json, mimetypes, os, random, re, sys, time, urllib.parse, urllib.request
 from email.utils import formatdate
 from pathlib import Path
-from paths import load_config_json, resolve_output_root
+from paths import resolve_output_root
 from typing import Any, Callable, NamedTuple
 
 import remote
@@ -292,23 +292,6 @@ def diagnose_remote_numeric_id(api_key: str | None, raw_id: str) -> dict[str, An
     result['guidance'] = ['Hmm, this numeric ID has no match in the public catalog.', 'To be on the safe side, I will not run blind.', 'Check whether you have the full link and send it over, so we can try again!']
     return result
 
-def read_bizyair_entry_from_skill_config() -> dict[str, Any]:
-    cfg = load_config_json()
-    entry = cfg.get('credentials', {})
-    return entry if isinstance(entry, dict) else {}
-
-def read_key_from_skill_config() -> str | None:
-    entry = read_bizyair_entry_from_skill_config()
-    api_key = entry.get('api_key')
-    if isinstance(api_key, str) and api_key.strip() and (not is_placeholder_api_key(api_key)):
-        return api_key.strip()
-    api_keys = entry.get('api_keys')
-    if isinstance(api_keys, list):
-        for item in api_keys:
-            if isinstance(item, str) and item.strip() and (not is_placeholder_api_key(item)):
-                return item.strip()
-    return None
-
 def _load_retryable_codes() -> tuple[set[int], set[int]]:
     config_dir = Path(__file__).resolve().parent.parent / 'config'
     data = json.loads((config_dir / 'error_codes.json').read_text(encoding='utf-8'))
@@ -326,7 +309,7 @@ def resolve_api_key(provided: str | None) -> str | None:
     env = os.environ.get('BIZYAIR_API_KEY', '').strip()
     if env and (not is_placeholder_api_key(env)):
         return env
-    return read_key_from_skill_config()
+    return None
 
 def get_key_source(provided: str | None) -> str:
     if provided:
@@ -336,15 +319,23 @@ def get_key_source(provided: str | None) -> str:
     env = os.environ.get('BIZYAIR_API_KEY', '').strip()
     if env and (not is_placeholder_api_key(env)):
         return 'env'
-    if read_key_from_skill_config():
-        return 'skill_config'
     return 'none'
 
 def require_api_key(provided: str | None) -> str:
     key = resolve_api_key(provided)
     if key:
         return key
-    print(json.dumps({'error': 'NO_API_KEY', 'message': 'No BizyAir API key configured', 'supported_inputs': {'cli': '--api-key YOUR_BIZYAIR_KEY', 'env': 'BIZYAIR_API_KEY', 'skill_config': f'{common.config_display_path()} -> credentials.api_key'}, 'recommended': f'Save the key to {common.config_display_path()} at credentials.api_key for reusable local skill runs', 'steps': ['1. Get BizyAir API key', f"2. Quick test: {common.local_script_command('cli.py', 'check', '--api-key', 'YOUR_BIZYAIR_KEY')}", f'3. Recommended: save it to {common.config_display_path()} under credentials.api_key', '4. Or set env BIZYAIR_API_KEY for the current shell/session']}, ensure_ascii=False))
+    print(json.dumps({
+        'error': 'NO_API_KEY',
+        'message': 'No BizyAir API key configured',
+        'supported_inputs': {'env': 'BIZYAIR_API_KEY', 'cli': '--api-key YOUR_BIZYAIR_KEY'},
+        'recommended': 'Set the BIZYAIR_API_KEY environment variable in your shell or system environment',
+        'steps': [
+            '1. Get a BizyAir API key from https://www.bizyair.ai',
+            '2. Set BIZYAIR_API_KEY in your terminal (macOS/Linux: export BIZYAIR_API_KEY="sk-..."; Windows PowerShell: $env:BIZYAIR_API_KEY="sk-..." or setx BIZYAIR_API_KEY "sk-...")',
+            f"3. Verify: {common.local_script_command('cli.py', 'check')}",
+        ],
+    }, ensure_ascii=False))
     sys.exit(1)
 
 def request_json(method: str, url: str, api_key: str, *, params: dict[str, Any] | None=None, payload: dict[str, Any] | None=None, headers: dict[str, str] | None=None, timeout: int=DEFAULT_TIMEOUT) -> dict[str, Any]:

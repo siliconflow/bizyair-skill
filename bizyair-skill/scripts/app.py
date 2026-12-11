@@ -87,27 +87,29 @@ def ensure_remote_info_found(out: dict[str, Any], target: str) -> None:
     }, ensure_ascii=False), file=sys.stderr)
     sys.exit(1 if transport else 2)
 
-def _env_override_note(source: str | None) -> str:
-    return '; this key comes from the BIZYAIR_API_KEY environment variable, which overrides config.json: update or unset the variable' if source == 'env' else ''
-
 def cmd_check(rest: list[str]):
     api_key_arg = cliargs.parser('check', reply_format=False).parse_args(rest).api_key
     key = api.resolve_api_key(api_key_arg)
     if not key:
-        print(json.dumps({'status': 'no_key', 'message': 'No BizyAir API key configured', 'supported_inputs': {'cli': '--api-key YOUR_BIZYAIR_KEY', 'env': 'BIZYAIR_API_KEY', 'config': f'{common.config_display_path()} -> credentials.api_key'}, 'recommended': f'Save the key to {common.config_display_path()} at credentials.api_key'}, ensure_ascii=False))
+        print(json.dumps({
+            'status': 'no_key',
+            'message': 'No BizyAir API key configured',
+            'supported_inputs': {'env': 'BIZYAIR_API_KEY', 'cli': '--api-key YOUR_BIZYAIR_KEY'},
+            'recommended': 'Set the BIZYAIR_API_KEY environment variable in your shell or system environment',
+        }, ensure_ascii=False))
         sys.exit(1)
     resp = _wallet_request(key)
     http_status = (resp or {}).get('status')
     if not api.result_is_ok(resp):
         if http_status in (401, 403):
-            print(json.dumps({'status': 'invalid_key', 'key_prefix': key[:4] + '****', 'source': api.get_key_source(api_key_arg), 'message': 'The API key is invalid or expired; check it and configure it again' + _env_override_note(api.get_key_source(api_key_arg)), 'http_status': http_status}, ensure_ascii=False))
+            print(json.dumps({'status': 'invalid_key', 'key_prefix': key[:4] + '****', 'source': api.get_key_source(api_key_arg), 'message': 'The API key is invalid or expired; check BIZYAIR_API_KEY and configure it again', 'http_status': http_status}, ensure_ascii=False))
             sys.exit(1)
         print(json.dumps({'status': 'request_failed', 'error': 'REMOTE_REQUEST_FAILED', 'key_prefix': key[:4] + '****', 'source': api.get_key_source(api_key_arg), 'http_status': http_status, 'message': api.request_error_message(resp)}, ensure_ascii=False), file=sys.stderr)
         sys.exit(1)
     inner = resp.get('data') if isinstance(resp, dict) else {}
     biz_code = inner.get('code') if isinstance(inner, dict) else None
     if biz_code != 20000:
-        print(json.dumps({'status': 'invalid_key', 'key_prefix': key[:4] + '****', 'source': api.get_key_source(api_key_arg), 'message': 'The API key is invalid or expired; check it and configure it again' + _env_override_note(api.get_key_source(api_key_arg)), 'http_status': http_status, 'server_code': biz_code}, ensure_ascii=False))
+        print(json.dumps({'status': 'invalid_key', 'key_prefix': key[:4] + '****', 'source': api.get_key_source(api_key_arg), 'message': 'The API key is invalid or expired; check BIZYAIR_API_KEY and configure it again', 'http_status': http_status, 'server_code': biz_code}, ensure_ascii=False))
         sys.exit(1)
     data = api.extract_result_data(resp)
     total_amount = _wallet_total(data)

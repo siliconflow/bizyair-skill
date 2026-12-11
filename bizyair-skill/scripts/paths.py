@@ -64,10 +64,6 @@ def resolve_config_path_for_read() -> Path:
     return preferred_config_path()
 
 
-def config_display_path() -> str:
-    return display_path(preferred_config_path())
-
-
 def resolve_runtime_root() -> Path:
     state_override = os.environ.get(STATE_DIR_ENV, "").strip()
     if state_override:
