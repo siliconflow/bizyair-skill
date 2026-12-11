@@ -292,7 +292,14 @@ def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespac
         lines.append(f'- **Input ID**: `{resolved_object_id}` (model hub asset ID; execution/page use the version ID above)')
     collision = summary.get('id_collision')
     if collision:
-        lines.append(f"- **ID collision**: `{collision.get('requested_id')}` is both this app version and a model hub asset (`{(collision.get('model') or {}).get('name')}`); this card is the app. To see the asset, run `model-detail {collision.get('requested_id')}`.")
+        req_id = collision.get('requested_id')
+        model_info = collision.get('model') or {}
+        webapp_info = collision.get('webapp') or {}
+        if collision.get('resolution') == 'webapp_app_version':
+            alt = f"https://www.bizyair.ai/community/models/publicity/{req_id}" if str(model_info.get('type') or '').strip().lower() == 'workflow' else f"`model-detail {req_id}`"
+            lines.append(f"- **ID collision**: `{req_id}` is both this AI app and a {model_info.get('type') or 'model hub asset'} (`{model_info.get('name')}`); this card is the AI app. To inspect the other object, use {alt}.")
+        else:
+            lines.append(f"- **ID collision**: `{req_id}` is both this {model_info.get('type') or 'model hub asset'} (`{model_info.get('name')}`) and an AI app (`{webapp_info.get('name')}`); this card is the {model_info.get('type') or 'model hub asset'}. To inspect or run the AI app, pass `https://www.bizyair.ai/community/app/{req_id}`.")
     status_text = '✅ ready to run' if supported else '⚠️ currently stops at the info/parameter layer; not executed directly'
     lines.append(f'- **Current status**: {status_text}')
     plan = plan_app_inputs(app_input_nodes(webapp_detail_data), args)
@@ -362,29 +369,49 @@ def build_webapp_app_detail(requested_id: str | int, webapp_detail: dict[str, An
 
 
 def detect_model_webapp_collision(detail_result: dict[str, Any] | None,
-                                  webapp_detail: dict[str, Any] | None) -> dict[str, Any] | None:
+                                  webapp_detail: dict[str, Any] | None,
+                                  *, resolved_as: str='webapp') -> dict[str, Any] | None:
     model = api.extract_result_data(detail_result)
     webapp = api.extract_result_data(webapp_detail)
-    if not model.get('id') or not webapp.get('id'):
+    if not model.get('id') or not webapp_is_application(webapp_detail):
         return None
+    version_ids = {v.get('id') for v in (model.get('versions') or []) if isinstance(v, dict)}
+    if webapp.get('id') in version_ids:
+        return None
+    requested_id = str(model.get('id'))
+    model_type = str(model.get('type') or 'model hub object').strip()
+    if resolved_as == 'webapp':
+        if model_type.lower() == 'workflow':
+            hint = f'This numeric ID is both an AI app (https://www.bizyair.ai/community/app/{requested_id}) and a Workflow ({model.get("name")}); resolved as the AI app. Pass https://www.bizyair.ai/community/models/publicity/{requested_id} to inspect the Workflow.'
+        else:
+            hint = 'This numeric ID is both a model hub object and an app version ID; info/run/prefill resolve it as an app page first. To look up the model hub object, use model-detail.'
+        resolution = 'webapp_app_version'
+    else:
+        hint = f'This numeric ID is both a {model_type} ({model.get("name")}) and an AI app ({webapp.get("name")}); resolved as the {model_type}. Pass https://www.bizyair.ai/community/app/{requested_id} to inspect or run the AI app.'
+        resolution = 'model_workflow' if model_type.lower() == 'workflow' else 'model_hub_object'
     return {
-        'requested_id': str(model.get('id')),
+        'requested_id': requested_id,
         'model': {'id': model.get('id'), 'name': model.get('name'), 'type': model.get('type')},
         'webapp': {'id': webapp.get('id'), 'name': webapp.get('name')},
-        'resolution': 'webapp_app_version',
-        'hint': 'This numeric ID is both a model hub object and an app version ID; info/run/prefill resolve it as an app page first. To look up the model hub object, use model-detail.',
+        'resolution': resolution,
+        'hint': hint,
     }
 
 
 def should_prefer_webapp_identity(detail_result: dict[str, Any] | None,
-                                  webapp_detail: dict[str, Any] | None) -> bool:
+                                  webapp_detail: dict[str, Any] | None,
+                                  *, target_kind: str | None=None) -> bool:
     if not webapp_is_application(webapp_detail):
         return False
+    if target_kind == 'app':
+        return True
     model = api.extract_result_data(detail_result)
+    if target_kind in ('model', 'my_model') and model.get('id'):
+        return False
     return str(model.get('type') or '').strip().lower() != 'workflow'
 
 
-def build_remote_info_output(app_id: str, *, api_key_arg: str | None=None, include_workflow: bool=False) -> dict[str, Any]:
+def build_remote_info_output(app_id: str, *, api_key_arg: str | None=None, include_workflow: bool=False, target_kind: str | None=None) -> dict[str, Any]:
     api_key = api.require_api_key(api_key_arg)
     if not api_key:
         print(json.dumps({'error': 'NO_REMOTE_CREDENTIAL', 'message': 'Remote detail/info requires api key', 'supported_inputs': {'api_key': f'--api-key / BIZYAIR_API_KEY / {common.config_display_path()} -> credentials.api_key'}}, ensure_ascii=False), file=sys.stderr)
@@ -396,8 +423,8 @@ def build_remote_info_output(app_id: str, *, api_key_arg: str | None=None, inclu
         detail_attempt = detail_future.result()
     webapp_data = api.extract_result_data(webapp_detail_attempt)
     original_detail = api.unwrap_result_payload(detail_attempt) if detail_attempt.get('ok') else None
-    prefer_webapp = should_prefer_webapp_identity(original_detail, webapp_detail_attempt)
-    id_collision = detect_model_webapp_collision(original_detail, webapp_detail_attempt) if prefer_webapp else None
+    prefer_webapp = should_prefer_webapp_identity(original_detail, webapp_detail_attempt, target_kind=target_kind)
+    id_collision = detect_model_webapp_collision(original_detail, webapp_detail_attempt, resolved_as='webapp' if prefer_webapp else 'model')
     fallback_model = None
     id_diagnosis = None
     if prefer_webapp:

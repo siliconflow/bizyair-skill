@@ -221,7 +221,7 @@ def cmd_info(rest: list[str]):
     p.add_argument('--debug', action='store_true', help='Include the raw debug branch')
     args = p.parse_args(rest)
     kind, object_id = args.target
-    out = remote.build_remote_info_output(object_id, api_key_arg=args.api_key, include_workflow=True)
+    out = remote.build_remote_info_output(object_id, api_key_arg=args.api_key, include_workflow=True, target_kind=kind)
     ensure_remote_info_found(out, object_id)
     out_for_print = out if args.debug else _strip_info_debug_payload(out)
     identity = ((out.get('summary') or {}).get('identity') or {}) if isinstance(out, dict) else {}
@@ -268,7 +268,7 @@ def run_parser(command: str) -> argparse.ArgumentParser:
 
 def plan_app(args: argparse.Namespace) -> dict[str, Any]:
     app_id = args.target.id
-    info = remote.build_remote_info_output(app_id, api_key_arg=args.api_key)
+    info = remote.build_remote_info_output(app_id, api_key_arg=args.api_key, target_kind=args.target.kind)
     ensure_remote_info_found(info, app_id)
     raw = info.get('raw') or {}
     execution_target = raw.get('execution_target') or {}

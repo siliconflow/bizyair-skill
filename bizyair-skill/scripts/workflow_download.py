@@ -30,8 +30,8 @@ NOTICE = (
 )
 
 
-def _print_json(data: Any, *, stream=sys.stdout) -> None:
-    print(json.dumps(data, ensure_ascii=False, indent=2), file=stream)
+def _print_json(data: Any, *, stream=None) -> None:
+    print(json.dumps(data, ensure_ascii=False, indent=2), file=sys.stdout if stream is None else stream)
 
 
 def _fail(code: str, message: str, *, exit_code: int = 2, **extra: Any) -> None:
@@ -222,12 +222,15 @@ def main(argv: list[str] | None = None) -> None:
             http_status=webapp_auth_status,
         )
     webapp_data = api.extract_result_data(webapp_resp)
-    if webapp_data.get("id") and str((detail or {}).get("type") or "").strip().lower() != "workflow":
+    prefer_webapp = remote.should_prefer_webapp_identity(detail_resp, webapp_resp, target_kind=args.target.kind)
+    id_collision = remote.detect_model_webapp_collision(
+        detail_resp, webapp_resp, resolved_as="webapp" if prefer_webapp else "model"
+    )
+    if prefer_webapp:
         version_id = webapp_data.get("id")
         version_detail_resp = _request_with_transport_retry(api.fetch_remote_version_detail, key, version_id)
         effective = remote.build_webapp_app_detail(object_id, webapp_resp, version_detail_resp)
         detail = api.extract_result_data(effective)
-        id_collision = remote.detect_model_webapp_collision(detail_resp, webapp_resp)
     if not detail:
         status = detail_resp.get("status") if isinstance(detail_resp, dict) else None
         _fail(
