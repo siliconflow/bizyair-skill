@@ -133,6 +133,7 @@ class _Credentials:
     def __init__(self, token_inner: dict[str, Any], refresh: Callable[[], dict[str, Any]] | None = None) -> None:
         self.lock = threading.Lock()
         self.refresh = refresh
+        self.session_key: str | None = None
         self._apply(token_inner)
 
     def _apply(self, token_inner: dict[str, Any]) -> None:
@@ -153,7 +154,6 @@ class _Credentials:
         self.object_key = str(file_info['object_key'])
         self.bucket = str(storage['bucket'])
         self.endpoint = str(storage['endpoint'])
-        self.session_key: str | None = None
 
     def lock_session(self, object_key: str | None = None) -> None:
         self.object_key = object_key or self.object_key
@@ -229,7 +229,7 @@ def _oss_name(upload_id: str) -> str:
     return urllib.parse.quote(upload_id, safe='')
 
 
-def _retry(creds: _Credentials, fn: Callable[[], tuple[int, dict[str, str], str]], *, attempts: int = 5) -> tuple[int, dict[str, str], str]:
+def _retry(creds: _Credentials, fn: Callable[[], Any], *, attempts: int = 5) -> Any:
     last: Exception | None = None
     for attempt in range(attempts):
         try:
@@ -249,26 +249,32 @@ def _retry(creds: _Credentials, fn: Callable[[], tuple[int, dict[str, str], str]
 
 
 def _initiate(creds: _Credentials) -> str:
-    status, _, body = _retry(creds, lambda: _oss_call(creds, 'POST', '?uploads'))
-    if status not in (200, 201):
-        raise _OssError(f'Failed to start multipart upload: HTTP {status} {body[:200]}', status=status, body=body)
-    upload_id = _xml_text(body, 'UploadId')
-    if not upload_id:
-        raise _OssError('Failed to start multipart upload: no UploadId in the response', status=status, body=body)
-    return upload_id
+    def step() -> str:
+        status, _, body = _oss_call(creds, 'POST', '?uploads')
+        if status not in (200, 201):
+            raise _OssError(f'Failed to start multipart upload: HTTP {status} {body[:200]}', status=status, body=body)
+        upload_id = _xml_text(body, 'UploadId')
+        if not upload_id:
+            raise _OssError('Failed to start multipart upload: no UploadId in the response', status=status, body=body)
+        return upload_id
+    return _retry(creds, step)
 
 
 def _upload_part(creds: _Credentials, upload_id: str, number: int, file_path: str, offset: int, length: int) -> str:
     suffix = f'?partNumber={number}&uploadId={_oss_name(upload_id)}'
-    status, headers, body = _retry(creds, lambda: _oss_call(
-        creds, 'PUT', suffix, content_type='application/octet-stream',
-        file_path=file_path, offset=offset, length=length))
-    if status not in (200, 201):
-        raise _OssError(f'Failed to upload part {number}: HTTP {status} {body[:200]}', status=status, body=body)
-    etag = headers.get('etag')
-    if not etag:
-        raise _OssError(f'Failed to upload part {number}: no ETag in the response', status=status, body=body)
-    return etag
+
+    def step() -> str:
+        status, headers, body = _oss_call(
+            creds, 'PUT', suffix, content_type='application/octet-stream',
+            file_path=file_path, offset=offset, length=length)
+        if status not in (200, 201):
+            raise _OssError(f'Failed to upload part {number}: HTTP {status} {body[:200]}', status=status, body=body)
+        etag = headers.get('etag')
+        if not etag:
+            raise _OssError(f'Failed to upload part {number}: no ETag in the response', status=status, body=body)
+        return etag
+
+    return _retry(creds, step)
 
 
 def _complete(creds: _Credentials, upload_id: str, parts: dict[int, str]) -> None:
@@ -278,10 +284,13 @@ def _complete(creds: _Credentials, upload_id: str, parts: dict[int, str]) -> Non
     )
     body = ('<CompleteMultipartUpload>' + pieces + '</CompleteMultipartUpload>').encode('utf-8')
     suffix = f'?uploadId={_oss_name(upload_id)}'
-    status, _, text = _retry(creds, lambda: _oss_call(
-        creds, 'POST', suffix, content_type='application/xml', body=body))
-    if status not in (200, 201) or '<Error>' in text:
-        raise _OssError(f'Failed to complete multipart upload: HTTP {status} {text[:300]}', status=status, body=text)
+
+    def step() -> None:
+        status, _, text = _oss_call(creds, 'POST', suffix, content_type='application/xml', body=body)
+        if status not in (200, 201) or '<Error>' in text:
+            raise _OssError(f'Failed to complete multipart upload: HTTP {status} {text[:300]}', status=status, body=text)
+
+    _retry(creds, step)
 
 
 def upload_model_file(file_path: str, token_inner: dict[str, Any], *,
