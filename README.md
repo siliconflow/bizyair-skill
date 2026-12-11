@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="bizyair-skill/assets/hero.svg" alt="BizyAir AI Skill — Make it. Just ask." width="100%">
+  <img src="bizyair-skill/assets/hero.svg" alt="BizyAir Skill — Make it. Just ask." width="100%">
 </p>
 
-<h1 align="center">BizyAir AI Skill</h1>
+<h1 align="center">BizyAir Skill</h1>
 
 <p align="center"><strong>Make pictures, videos, and voiceovers by talking to your agent.</strong></p>
 <p align="center">One sentence in. One confirmation. A finished file back.</p>
