@@ -83,6 +83,7 @@ class FixAccountTest(unittest.TestCase):
                 'wallet': {
                     'recharge_balance': 20000,
                     'gift_balance': 6379,
+                    'next_gift_expire_at': '2027-01-08T00:00:00Z',
                     'credits_expire_days': 372,
                     'gift_credits_expire_days': 31,
                 },
@@ -100,8 +101,9 @@ class FixAccountTest(unittest.TestCase):
         self.assertEqual(res_md.code, 0, res_md.err)
         self.assertIn('$26.379', res_md.out)
         self.assertNotIn('credits', res_md.out.lower())
-        self.assertIn('recharged balance expires in', res_md.out)
-        self.assertIn('gift balance expires in', res_md.out)
+        self.assertIn('next gift expiry 2027-01-08', res_md.out)
+        self.assertIn('recharged validity 372 days', res_md.out)
+        self.assertIn('gift validity 31 days', res_md.out)
 
     def test_credits_history_displays_usd_without_comma_credits(self) -> None:
         routes = {

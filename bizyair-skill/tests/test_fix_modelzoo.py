@@ -1,16 +1,19 @@
 from __future__ import annotations
 
+import io
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 TESTS = Path(__file__).resolve().parent
 if str(TESTS) not in sys.path:
     sys.path.insert(0, str(TESTS))
 
-from _harness import BG, KLING, PNG, ROOT, FakeNet, load_fixture, modelzoo_routes, run_cli  # noqa: E402
+from _harness import BG, KLING, PNG, ROOT, FakeNet, envelope, load_fixture, modelzoo_routes, run_cli  # noqa: E402
+import cli  # noqa: E402
 import run_report  # noqa: E402
 
 EXAMPLE_BG = 'https://storage.bizyair.ai/inputs/KqlpMfqBlrUEoO7jOMHv4ywC2KQbklVp.jpg'
@@ -97,6 +100,74 @@ class ModelZooRunRulesTest(unittest.TestCase):
         self.assertEqual(result.code, 2, result.err)
         self.assertIn('INVALID_TARGET', result.err)
         self.assertEqual(net.requests, [])
+
+    def test_json_only_read_commands_accept_reply_format_json(self) -> None:
+        routes = modelzoo_routes((BG,))
+        routes['https://api.bizyair.ai/v1/modelzoo/tasks/openapi/r1'] = envelope({'request_id': 'r1', 'status': 'Success', 'outputs': {}})
+        routes['https://meta.bizyair.ai/v1/webapp/57883/detail'] = envelope({'id': 57883, 'name': 'App', 'input_nodes': []})
+        for argv in (
+            ['modelzoo-detail', BG, '--reply-format', 'json'],
+            ['modelzoo-status', 'r1', '--reply-format', 'json'],
+            ['info', '57883', '--reply-format', 'json'],
+        ):
+            with self.subTest(argv=argv):
+                res = run_cli(argv, FakeNet(routes))
+                self.assertEqual(res.code, 0, res.err)
+                json.loads(res.out)
+
+        bad = run_cli(['modelzoo-detail', BG, '--reply-format', 'markdown'], FakeNet(routes))
+        self.assertEqual(bad.code, 2)
+
+    def test_modelzoo_list_supports_category_and_shows_min_price_usd(self) -> None:
+        routes = {
+            'https://meta.bizyair.ai/v1/modelzoo/list': envelope({
+                'total': 1,
+                'list': [{'endpoint': 'bizyair/qwen3tts/text-to-speech', 'display_name': 'Qwen3 TTS', 'category': 'Text to Speech', 'min_credits': 10}],
+            }),
+        }
+        net_md = FakeNet(routes)
+        res_md = run_cli(['modelzoo-list', '--category', 'Text to Speech'], net_md)
+        self.assertEqual(res_md.code, 0, res_md.err)
+        self.assertEqual(net_md.requests[0][2]['categories'], ['Text to Speech'])
+        self.assertIn('from $0.010', res_md.out)
+
+        net_json = FakeNet(routes)
+        res_json = run_cli(['modelzoo-list', '--category', 'Text to Speech', '--reply-format', 'json'], net_json)
+        self.assertEqual(res_json.code, 0, res_json.err)
+        payload = json.loads(res_json.out)
+        self.assertEqual(payload['categories'], ['Text to Speech'])
+        self.assertEqual(payload['results'][0]['min_price_usd'], '$0.010')
+
+    def test_optional_media_field_can_be_cleared_while_required_cannot(self) -> None:
+        tts = 'bizyair/index-tts/text-to-speech'
+        detail = {
+            'display_name': 'Index TTS',
+            'input_params': [
+                {'field_name': 'input', 'field_label': 'Input', 'field_type': 'customtext', 'required': True, 'sort': 1},
+                {'field_name': 'ref_audios', 'field_label': 'Ref Audios', 'field_type': 'audios', 'required': False,
+                 'field_value': ['https://example.test/demo.wav'], 'sort': 2},
+            ],
+        }
+        routes = {f'https://meta.bizyair.ai/v1/modelzoo/detail/{tts}': envelope(detail)}
+        for clear_val in ('', '[]'):
+            with self.subTest(clear_val=clear_val):
+                res = run_cli(['modelzoo-run', tts, '--param', 'input=hello', '--param', f'ref_audios={clear_val}'], FakeNet(routes))
+                self.assertEqual(res.code, 3, res.err)
+                self.assertIn('`ref_audios` = (not set)', res.out)
+                self.assertNotIn('https://example.test/demo.wav', res.out)
+
+        req_res = run_cli(['modelzoo-run', BG, '--param', 'image_urls=[]'], FakeNet(modelzoo_routes((BG,))))
+        self.assertEqual(req_res.code, 2, req_res.err)
+        self.assertIn('MISSING_REQUIRED', req_res.err)
+
+    def test_cli_main_enables_line_buffering_on_redirected_streams(self) -> None:
+        out = io.TextIOWrapper(io.BytesIO(), encoding='utf-8', line_buffering=False)
+        err = io.TextIOWrapper(io.BytesIO(), encoding='utf-8', line_buffering=False)
+        with mock.patch.object(sys, 'stdout', out), mock.patch.object(sys, 'stderr', err), \
+                mock.patch.object(sys, 'argv', ['cli.py', '--help']):
+            cli.main()
+        self.assertTrue(out.line_buffering)
+        self.assertTrue(err.line_buffering)
 
 
 class MenuTextTest(unittest.TestCase):

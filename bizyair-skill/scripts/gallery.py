@@ -224,6 +224,26 @@ def match_resource(resources: dict[str, Any] | None, query: str) -> str | None:
     return None
 
 
+def match_base_model(resources: dict[str, Any] | None, query: str) -> str | None:
+    if not isinstance(resources, dict) or not str(query or '').strip():
+        return None
+    norm_query = _norm_model_text(query)
+    if not norm_query:
+        return None
+    webapp = resources.get('webapp') or {}
+    models = [m for m in (resources.get('models') or []) if isinstance(m, dict)]
+    candidates = ([webapp] if isinstance(webapp, dict) and webapp else []) + models
+    for resource in candidates:
+        base_model = str(resource.get('base_model') or '').strip()
+        if base_model and norm_query in _norm_model_text(base_model):
+            return base_model
+    for resource in candidates:
+        name = str(resource.get('name') or '').strip()
+        if name and norm_query in _norm_model_text(name):
+            return name
+    return None
+
+
 def list_works(api_key: str, *, keyword: str | None=None, sort: str | None=None, page: int=1, page_size: int=20, mine: bool=False, favorites: bool=False) -> dict[str, Any]:
     keyword = str(keyword or '').strip()
     resolved_sort = resolve_sort(sort)
@@ -363,13 +383,15 @@ def work_detail(api_key: str, work_id: str | int) -> dict[str, Any]:
     return request('GET', f'{CREATIONS_URL}/{work_id}/detail', api_key)
 
 
-def search_works_by_model(api_key: str, *, model_query: str, keyword: str | None=None, sort: str | None=None,
+def search_works_by_model(api_key: str, *, model_query: str='', base_model_query: str='', keyword: str | None=None, sort: str | None=None,
                           page_size: int=20, limit: int=10, max_scan: int=2,
                           workers: int=4, refresh: bool=False) -> dict[str, Any]:
     model_query = str(model_query or '').strip()
+    base_model_query = str(base_model_query or '').strip()
     scan_pages = 0
     scanned = 0
     matches: list[dict[str, Any]] = []
+    family_matches = 0
     first_error: dict[str, Any] | None = None
     current = 1
     total: Any = None
@@ -417,7 +439,12 @@ def search_works_by_model(api_key: str, *, model_query: str, keyword: str | None
                     cache_hits += 1
                 source = detail or item
                 resources = extract_related_resources(source)
-                matched = match_resource(resources, model_query)
+                if base_model_query:
+                    matched = match_base_model(resources, base_model_query)
+                else:
+                    matched = match_resource(resources, model_query)
+                    if not matched and model_query and match_base_model(resources, model_query):
+                        family_matches += 1
                 if not matched:
                     continue
                 summary = summarize_work(source)
@@ -442,6 +469,7 @@ def search_works_by_model(api_key: str, *, model_query: str, keyword: str | None
         'scanned': scanned,
         'scan_pages': scan_pages,
         'cache_hits': cache_hits,
+        'family_matches': family_matches,
         'results': matches[:limit],
     }
 
@@ -606,6 +634,7 @@ def build_list_markdown(payload: dict[str, Any]) -> str:
     scope_label = {'community': 'Work gallery', 'search': 'Work search', 'app-works': 'App works'}.get(scope, scope)
     keyword = (payload.get('query') or {}).get('keyword')
     model_query = (payload.get('query') or {}).get('model')
+    base_model_query = (payload.get('query') or {}).get('base_model')
     sort_label = {'Recently': 'recent', 'Recommend': 'recommended'}.get((payload.get('query') or {}).get('sort'), payload.get('query', {}).get('sort'))
     total = payload.get('total')
     results = payload.get('results') or []
@@ -613,6 +642,8 @@ def build_list_markdown(payload: dict[str, Any]) -> str:
     head = f'**{scope_label}**'
     if model_query:
         head += f' · model "{model_query}"'
+    if base_model_query:
+        head += f' · base model "{base_model_query}"'
     if keyword:
         head += f' · keyword "{keyword}"'
     if sort_label:
@@ -635,6 +666,8 @@ def build_list_markdown(payload: dict[str, Any]) -> str:
             lines.append(f'The endpoint reported {total} public works for this app but returned none.')
         elif scope == 'app-works':
             lines.append('The endpoint returned 0 works: this means the current version ID has no public works associated, which does not mean exporting the workflow failed, and says nothing about app quality.')
+        elif payload.get('hint'):
+            lines.append(str(payload['hint']))
         else:
             lines.append('No works found. Try another keyword, or browse the gallery directly.')
         return '\n'.join(lines)
@@ -709,6 +742,7 @@ def _model_search_payload(api_key: str, args: Any) -> dict[str, Any]:
     found = search_works_by_model(
         api_key,
         model_query=args.model,
+        base_model_query=args.base_model,
         keyword=args.keyword or None,
         sort=args.sort,
         page_size=MODEL_SCAN_PAGE_SIZE,
@@ -719,7 +753,8 @@ def _model_search_payload(api_key: str, args: Any) -> dict[str, Any]:
     payload: dict[str, Any] = {
         'scope': 'model-search',
         'query': {
-            'model': args.model,
+            'model': args.model or None,
+            'base_model': args.base_model or None,
             'keyword': args.keyword or None,
             'sort': resolve_sort(args.sort),
             'page_size': MODEL_SCAN_PAGE_SIZE,
@@ -733,6 +768,8 @@ def _model_search_payload(api_key: str, args: Any) -> dict[str, Any]:
         'total': found['total'],
         'results': found['results'],
     }
+    if not found['results'] and args.model and found.get('family_matches'):
+        payload['hint'] = f'No exact match for --model "{args.model}", but {found["family_matches"]} scanned work(s) match that model family; try --base-model "{args.model}".'
     if not found['ok']:
         error = found['error_result'] or {}
         payload['error'] = 'REMOTE_REQUEST_FAILED'
@@ -784,17 +821,20 @@ def cmd_gallery(rest: list[str], *, command: str='gallery') -> None:
     p = cliargs.parser(command)
     cliargs.flag_or_positional(p, '--keyword')
     p.add_argument('--model', '--generated-by', dest='model', default='')
+    p.add_argument('--base-model', dest='base_model', default='')
     p.add_argument('--max-scan', type=cliargs.positive_int, default=2)
     p.add_argument('--refresh', action='store_true')
     _sort_option(p)
     p.add_argument('--limit', type=cliargs.positive_int, default=20)
     args = p.parse_args(rest)
+    if args.model and args.base_model:
+        p.error('use either --model or --base-model, not both')
     if args.max_scan > MAX_SCAN_PAGES:
         p.error(f'--max-scan is at most {MAX_SCAN_PAGES} pages')
     key = api.require_api_key(args.api_key)
     keyword = args.keyword
 
-    if args.model:
+    if args.model or args.base_model:
         payload = _model_search_payload(key, args)
         if args.reply_format == 'json':
             print(json.dumps(payload, ensure_ascii=False, indent=2))

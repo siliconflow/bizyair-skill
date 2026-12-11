@@ -214,6 +214,11 @@ def _validate_param_value(
         return f"{width}x{height}", None
 
     if ft in ("images", "audios", "videos"):
+        cleared = value == [] or (isinstance(value, str) and value.strip().lower() in {"", "[]", "none", "null"})
+        if cleared:
+            if param.get("required"):
+                return value, issue("MISSING_REQUIRED", f"Missing required parameter {field_label} (field_name={field_name})")
+            return None, None
         items = value if isinstance(value, list) else [str(value)]
         example = param.get("field_value")
         examples = {str(u) for u in (example if isinstance(example, list) else [example]) if u}
@@ -501,7 +506,7 @@ def build_task_payload(
         user_value, user_found = _resolve_user_param(field_name, user_params)
         raw_value = user_value if user_found else default_value
 
-        if ft in ("images", "audios", "videos") and user_found and _default_media_urls:
+        if ft in ("images", "audios", "videos") and user_found and raw_value is not None and _default_media_urls:
             raw_value = _strip_default_media(raw_value, _default_media_urls)
 
         if raw_value is None and not param.get("required"):

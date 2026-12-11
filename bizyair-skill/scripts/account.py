@@ -201,10 +201,12 @@ def build_plan_markdown(payload: dict[str, Any]) -> str:
     wallet_bits = []
     if plan.get('wallet_total_usd'):
         wallet_bits.append(plan['wallet_total_usd'])
+    if plan.get('gift_expire_at'):
+        wallet_bits.append(f"next gift expiry {str(plan['gift_expire_at'])[:10]}")
     if plan.get('credits_expire_days'):
-        wallet_bits.append(f"recharged balance expires in {_fmt_days(plan['credits_expire_days'])}")
+        wallet_bits.append(f"recharged validity {_fmt_days(plan['credits_expire_days'])}")
     if plan.get('gift_expire_days'):
-        wallet_bits.append(f"gift balance expires in {_fmt_days(plan['gift_expire_days'])}")
+        wallet_bits.append(f"gift validity {_fmt_days(plan['gift_expire_days'])}")
     if wallet_bits:
         lines.append('Balance: ' + ' · '.join(wallet_bits))
     next_tier = plan.get('next_tier')

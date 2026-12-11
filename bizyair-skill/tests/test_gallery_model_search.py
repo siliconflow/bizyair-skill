@@ -127,6 +127,25 @@ class GalleryModelSearchCliTest(unittest.TestCase):
         self.assertEqual(result.code, 2)
         self.assertEqual(net.requests, [])
 
+    def test_base_model_matches_family_across_base_model_and_name(self) -> None:
+        result = run_cli(['gallery-search', '--base-model', 'Flux', '--max-scan', '1', '--reply-format', 'json'], FakeNet(self._routes()))
+        self.assertEqual(result.code, 0, result.err)
+        payload = json.loads(result.out)
+        self.assertEqual(payload['count'], 1)
+        self.assertEqual(payload['results'][0]['id'], 478)
+        self.assertEqual(payload['results'][0]['matched_resource'], 'FLUX.2 D')
+
+    def test_model_zero_match_hints_base_model_when_family_matches(self) -> None:
+        result = run_cli(['gallery-search', '--model', 'Flux', '--max-scan', '1'], FakeNet(self._routes()))
+        self.assertEqual(result.code, 0, result.err)
+        self.assertIn('--base-model "Flux"', result.out)
+
+    def test_model_and_base_model_together_exits_two(self) -> None:
+        net = FakeNet()
+        result = run_cli(['gallery-search', '--model', 'a', '--base-model', 'b'], net)
+        self.assertEqual(result.code, 2)
+        self.assertEqual(net.requests, [])
+
 
 class CacheTest(unittest.TestCase):
     def test_roundtrip_and_ttl(self) -> None:

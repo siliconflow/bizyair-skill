@@ -160,6 +160,10 @@ _CLI_COMMANDS: dict[str, tuple[str | None, str, dict]] = {
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(line_buffering=True)
+
     if len(sys.argv) < 2:
         print(__doc__)
         sys.exit(0)
@@ -201,21 +205,27 @@ def _modelzoo_list(rest: list[str]):
 
     p = cliargs.parser('modelzoo-list')
     cliargs.flag_or_positional(p, '--keyword')
+    p.add_argument('--category', dest='categories', type=cliargs.comma_list, action='extend', default=[])
     p.add_argument('--limit', type=cliargs.positive_int, default=20)
     args = p.parse_args(rest)
     key = _api.require_api_key(args.api_key)
     items, total = _api.collect_rows(
-        lambda page, size: _api.list_page(modelzoo.list_endpoints(key, keyword=args.keyword, page=page, page_size=size), 'modelzoo-list'),
+        lambda page, size: _api.list_page(
+            modelzoo.list_endpoints(key, keyword=args.keyword, categories=args.categories or None, page=page, page_size=size),
+            'modelzoo-list',
+        ),
         args.limit, 100)
+    enriched = [{**item, 'min_price_usd': common.format_usd(item.get('min_credits'))} for item in items]
     if args.reply_format == 'json':
-        _dump_json({'keyword': args.keyword, 'total': total, 'count': len(items), 'results': items})
+        _dump_json({'keyword': args.keyword, 'categories': args.categories, 'total': total, 'count': len(enriched), 'results': enriched})
         return
-    print(f"{total if total is not None else len(items)} endpoints in total:")
-    for item in items:
-        print(f"  {item.get('endpoint'):50} | {item.get('display_name')} | {item.get('category')}")
+    print(f"{total if total is not None else len(enriched)} endpoints in total:")
+    for item in enriched:
+        price = f" | from {item['min_price_usd']}" if item.get('min_price_usd') else ""
+        print(f"  {item.get('endpoint'):50} | {item.get('display_name')} | {item.get('category')}{price}")
 
 
-def _endpoint_parser(command: str, *, reply_format: bool=False):
+def _endpoint_parser(command: str, *, reply_format: bool | str=False):
     p = cliargs.parser(command, reply_format=reply_format)
     p.add_argument('target', type=accepting(command))
     p.add_argument('--full', action='store_true')
@@ -226,7 +236,7 @@ def _modelzoo_detail(rest: list[str]):
     import modelzoo
     import api as _api
 
-    args = _endpoint_parser('modelzoo-detail').parse_args(rest)
+    args = _endpoint_parser('modelzoo-detail', reply_format='json').parse_args(rest)
     key = _api.require_api_key(args.api_key)
     result = _api.require_ok(modelzoo.get_detail(key, args.target.id), 'modelzoo-detail')
     data = (result.get("data") or {}).get("data") or result.get("data") or {}
@@ -350,7 +360,7 @@ def _modelzoo_status(rest: list[str]):
     import modelzoo
     import api as _api
 
-    p = _endpoint_parser('modelzoo-status')
+    p = _endpoint_parser('modelzoo-status', reply_format='json')
     p.add_argument('-o', '--output', type=_api.output_destination)
     args = p.parse_args(rest)
     request_id = args.target.id

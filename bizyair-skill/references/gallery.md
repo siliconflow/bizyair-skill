@@ -9,7 +9,8 @@ The gallery holds finished images and videos that people published on BizyAir. U
 | Nothing specific ("show me the gallery") | `cli.py gallery` |
 | A topic or title word | `cli.py gallery-search "<keyword>"` |
 | An AI app | `cli.py gallery-app-works <app link or version ID>` |
-| A model name or ID, across all apps | `cli.py gallery-search --model "<exact name or ID>"` |
+| An exact model name or ID, across all apps | `cli.py gallery-search --model "<exact name or ID>"` |
+| A model family or base model (such as `Flux`, `Qwen`, `Wan`) | `cli.py gallery-search --base-model "<family>"` |
 | One work | `cli.py gallery-detail <work ID or link>` |
 
 For more results, raise `--limit`.
@@ -21,9 +22,10 @@ For more results, raise `--limit`.
 | `--sort` | all lists | `Recently` or `Recommend`. Default `Recently`; `gallery-app-works` defaults to `Recommend`. No other sort exists |
 | `--limit` | all lists | Works returned, default 20 |
 | `--keyword` | `gallery`, `gallery-search` | Same as the positional keyword |
-| `--model` | `gallery-search` | Works made with a model or app. The name must equal the real name ignoring case, spaces and punctuation ("Qwen Image 2.1" does not match "Qwen Image 2.1 Turbo"), or be an exact numeric ID. Take exact names from `gallery-detail` (related resources) or `resource_labels` in earlier `--model` results |
-| `--max-scan` | `gallery-search --model` | Pages to scan, 1-20, default 2 |
-| `--refresh` | `gallery-search --model` | Ignore the cache |
+| `--model` | `gallery-search` | Works made with an exact model or app name (ignoring case, spaces and punctuation) or numeric ID. Take exact names from `gallery-detail` or earlier `resource_labels` |
+| `--base-model` | `gallery-search` | Works made with any model or app in a model family or base model (for example `Flux`, `FLUX.2 Klein`, `Qwen-Image`) |
+| `--max-scan` | `gallery-search --model` / `--base-model` | Pages to scan, 1-20, default 2 |
+| `--refresh` | `gallery-search --model` / `--base-model` | Ignore the cache |
 | `--reply-format` | all | `markdown` (default) or `json` |
 
 - Search keywords match titles and descriptions literally. Use one short concrete word ("cat", "cyberpunk"), not a sentence.

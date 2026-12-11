@@ -4,10 +4,12 @@ from pathlib import Path
 from common import MODEL_TYPES
 
 
-def parser(command: str, *, reply_format: bool=True) -> argparse.ArgumentParser:
+def parser(command: str, *, reply_format: bool | str=True) -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog=f'cli.py {command}', allow_abbrev=False)
     p.add_argument('--api-key')
-    if reply_format:
+    if reply_format == 'json':
+        p.add_argument('--reply-format', choices=('json',), default='json')
+    elif reply_format:
         p.add_argument('--reply-format', choices=('markdown', 'json'), default='markdown')
     return p
 

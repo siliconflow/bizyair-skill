@@ -216,7 +216,7 @@ def cmd_search(rest: list[str]):
     print(json.dumps(payload, ensure_ascii=False, indent=2))
 
 def cmd_info(rest: list[str]):
-    p = cliargs.parser('info', reply_format=False)
+    p = cliargs.parser('info', reply_format='json')
     p.add_argument('target', type=accepting('info'))
     p.add_argument('--debug', action='store_true', help='Include the raw debug branch')
     args = p.parse_args(rest)
