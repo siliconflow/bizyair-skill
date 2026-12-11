@@ -2,7 +2,7 @@
 
 Search community workflows (ComfyUI node graphs) and export one as a JSON file. Searching needs no API key; exporting does.
 
-## What the user wants
+## Command lookup
 
 | The user wants | Run | Notes |
 |---|---|---|
@@ -26,6 +26,6 @@ Search community workflows (ComfyUI node graphs) and export one as a JSON file. 
 
 Every command takes `--api-key`.
 
-## The exported file
+## Exported file format
 
 It is ComfyUI UI-format JSON, not an API prompt. Opening it locally may need BizyAir custom nodes and models, and it may differ from the website's download button.

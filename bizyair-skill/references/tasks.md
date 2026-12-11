@@ -1,8 +1,8 @@
-# Check a submitted task and download its results
+# Task status and output downloads
 
 Use this when a task was already submitted and its result is missing: `run` or `modelzoo-run` timed out, was interrupted, lost its output, or the user asks whether a task is done. Everything here only reads: nothing is submitted and nothing is charged. Needs an API Key.
 
-## Which command
+## Command lookup
 
 | Situation | Command |
 |---|---|
@@ -14,7 +14,7 @@ Use this when a task was already submitted and its result is missing: `run` or `
 
 Where to find the ID: `run` and `modelzoo-run` print `REQUEST_ID:` right after submitting and repeat it in the `RESULT:` line.
 
-## What the status means
+## Task status reference
 
 `status` and `modelzoo-status` check once and do not wait. `status` exits 0 whenever the lookup works, also for a `Failed` task, so read the status it reports.
 
@@ -27,12 +27,12 @@ Where to find the ID: `run` and `modelzoo-run` print `REQUEST_ID:` right after s
 | Submission rejected: insufficient balance (`20049`, `20050`, `20051`, HTTP 402) | The task never started. The user tops up or uses a key with balance first |
 | Submission rejected: bad input (`20015`, `20251`, `40025`) | The task never started. The same request fails again: fix the input with the user first |
 
-## Downloading
+## Output download rules
 
 - Download only with `-o` (`outputs -o` or `modelzoo-status -o`). Do not fetch the URLs yourself: the storage host refuses some plain clients.
 - `-o` takes a folder or a file name. A path that ends in a media extension (`.png .jpg .jpeg .webp .gif .mp4 .mov .webm .mkv .m4v .mp3 .wav .flac .m4a .ogg .txt .json`), has no trailing slash and is not an existing folder, is a file name: one output saves to it, several save as `<stem>-01<ext>`, `<stem>-02<ext>`, and `<file>.run.json` sits beside them. Any other path is a folder: outputs go into `<folder>/<request_id>/` with `run.json`, and the folder is created if needed, so tasks never overwrite each other.
 - Give the user the saved paths: `outputs` prints them after `Downloaded:`, and `modelzoo-status` lists them in `saved_files`. A file that fails to download is reported and the command exits 1; the other files are still saved.
 
-## Cannot do
+## Limitations
 
 - Cancel a submitted task. Stopping the `run` process does not stop the task; tell the user so.

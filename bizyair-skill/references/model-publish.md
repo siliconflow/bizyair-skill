@@ -1,4 +1,4 @@
-# Publish a local model file
+# Local model publishing
 
 Use this to upload local weight files and create a new model on the user's own account. It is private by default and costs no credits. Needs an API key. For a Civitai, Hugging Face or ModelScope link, go to `model-repost.md`.
 
@@ -36,6 +36,6 @@ cli.py model-publish -n mymodel -t Checkpoint \
 | `--confirm-publish` | Submit. |
 | `--api-key`, `--reply-format` | Key for this call; `markdown` (default) or `json`. |
 
-## Cannot do
+## Limitations
 
 Rename, edit, delete, add versions to, or change the visibility of a published model. The user does that on bizyair.ai.

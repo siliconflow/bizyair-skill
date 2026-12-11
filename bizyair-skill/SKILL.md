@@ -14,11 +14,11 @@ Generate images, video and audio on BizyAir (bizyair.ai), run its community AI a
 
 Every action is `python3 scripts/cli.py <command>`, run from this skill's directory. The docs write it as `cli.py <command>`. For each request, open the one doc below that matches it and follow it.
 
-## Where to go
+## Reference index
 
 | The user wants to | Open |
 |---|---|
-| Generate or edit an image, video or audio with a model: text to image, image editing, background or watermark removal, outpainting, image to video, text to speech; see the menus; look up a ModelZoo model or price | [references/modelzoo.md](references/modelzoo.md) |
+| Generate or edit images, video, or audio with a ModelZoo model (including dedicated editing tools); view menus; look up a ModelZoo model or price | [references/modelzoo.md](references/modelzoo.md) |
 | Find, open or run a community AI app, or anything sent as a bizyair.ai app link or ID | [references/apps.md](references/apps.md) |
 | Run several generations in one go | [references/batch.md](references/batch.md) |
 | Check, resume or download a task that was already submitted | [references/tasks.md](references/tasks.md) |
@@ -33,13 +33,22 @@ Every action is `python3 scripts/cli.py <command>`, run from this skill's direct
 
 `cli.py upload <local file>` uploads a file and prints its URL. Use it only when a value must be a URL and no command takes the local file; the generation commands take local files with `--image`, `--audio` and `--video`.
 
-## Which way to generate
+## Generation paths and routing
 
-- Default to ModelZoo (`modelzoo.md`). Use an AI app only when the user names one, asks for one, or sends an app link or ID.
-- When the user names no model, pick the one model that fits best yourself, a dedicated tool first, and go to the card. Show the menu or the candidate list only when the user asks to choose or asks for the menu.
-- When ModelZoo has no dedicated endpoint, try a general image-edit endpoint with a clear prompt first. If that still cannot do it, tell the user why and search AI apps once. If that finds nothing, ask for another keyword or a link.
+BizyAir provides two execution paths for media generation, plus a batch runner that works on both:
 
-## Reading command output
+- **ModelZoo (`modelzoo.md`)**: pay-per-run model APIs for images, video, audio, and dedicated editing tools, with explicit parameters and predictable per-run pricing.
+- **Community AI apps (`apps.md`)**: ready-made ComfyUI-based apps published by BizyAir or the community, billed per GPU minute. Suited to specialized multi-step effects or apps the user names directly.
+- **Batch runs (`batch.md`)**: parallel multi-task execution on a ModelZoo endpoint or an AI app when the user wants several independent outputs in one request.
+
+Routing rules:
+
+- Default to ModelZoo (`modelzoo.md`) for single-item generation and editing. Use an AI app (`apps.md`) only when the user names one, asks for an AI app, or sends a bizyair.ai app link or ID.
+- When the user names no model, pick the single best-fitting model yourself, preferring a dedicated tool first, and go straight to the card. Show the menu or candidate list only when the user asks to choose or asks for the menu.
+- When ModelZoo has no dedicated endpoint, try a general image-edit endpoint with a clear prompt first. If ModelZoo still cannot do the job, tell the user why and search AI apps once (`apps.md`). If that finds nothing, ask for another keyword or a link.
+- When the user wants multiple independent results in one go, use a batch (`batch.md`) instead of calling `modelzoo-run` or `run` in a loop.
+
+## Command output rules
 
 - Read commands print markdown by default. Show it as it is. With `--reply-format json` they print JSON instead; when it has a `reply_markdown`, show that as it is. A block marked as instructions for the agent is for you: follow it, do not show it.
 - Link items with the `page_url` the output gives. If there is none, give no link; never build one from an ID.
@@ -47,14 +56,14 @@ Every action is `python3 scripts/cli.py <command>`, run from this skill's direct
 - `cli.py <command> --help` lists the command's options. An unknown option or a bad value exits `2` with the command's usage.
 - Never show the full API key, and do not repeat a key the user pasted. `check` prints a safe `key_prefix`.
 
-## Spending the user's money
+## Execution approval and billing
 
-- A request to generate, run, publish or change something is the user's yes. Print the card (exit 3), check it, then run the same command with the flag that proceeds (`--confirm-run`, `--confirm-publish`, `--confirm`). Do not ask again, and do not end your reply with "Shall I go ahead?": say what you are running and what it costs.
-- Ask before that flag only when the user has not asked for the action (they asked what it would cost or which option to take), or when the card differs from what they asked for: another model or app than the one they named, or more runs.
+- When the user asks to generate media, run an AI app or batch, publish or repost a model, or edit their profile, print the card first (exit 3), verify that the parameters and cost match the request, then run the same command with the confirmation flag (`--confirm-run`, `--confirm-publish`, or `--confirm`). Do not pause to ask "Shall I go ahead?": tell the user what is running and what it costs.
+- When the user has not asked to execute yet (such as asking for a price quote or comparing options), or when the card differs from their request (such as a different model or app than the one they named, or more runs), ask the user before adding the confirmation flag.
 - Do not resubmit because you dislike the result: show it and ask.
 - If a run timed out or its outcome is unclear, check it with `modelzoo-status`, `status` or `batch-status` (`tasks.md`) instead of running it again. A timed-out task may still finish and charge.
 
-## Cost and results
+## Cost and result reporting
 
 Every generation command prints a `PRICE:` line on its card and a `RESULT:` line after the run. They are facts for you, not text for the user. Tell the user in plain words, using only those numbers.
 

@@ -2,7 +2,7 @@
 
 Use this for the user's own profile, what they published, favorited, forked or generated, and their notifications. Everything is read-only except `my-profile edit --confirm`, which changes the public profile at once. Needs an API key. For other people's works or public models, go to `gallery.md` or `model-hub.md`.
 
-## What the user wants
+## Command lookup
 
 | The user wants | Command | Note |
 |---|---|---|
@@ -22,7 +22,7 @@ Use this for the user's own profile, what they published, favorited, forked or g
 | `notifications` | `--limit` (notifications to return, default 20). |
 | all of the above | `--api-key`, `--reply-format` (`markdown` default, `json`). |
 
-## Edit the profile
+## Profile editing
 
 1. Run `cli.py my-profile edit` with only the fields to change. Fields you leave out keep their value. Without `--confirm` it prints a before and after preview and changes nothing.
 2. Add `--confirm` to the same command. The change is public at once. A local avatar file is uploaded only now.
@@ -36,7 +36,7 @@ Use this for the user's own profile, what they published, favorited, forked or g
 | `--clear-homepages` | Remove every link first. |
 | `--confirm` | Submit. |
 
-## Cannot do
+## Limitations
 
 - List ModelZoo runs. `my-profile generated` does not show them, with any `--type`. To look one up, use its `request_id` with `tasks.md`.
 - Publish a generated output as a gallery work.

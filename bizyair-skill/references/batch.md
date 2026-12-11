@@ -44,7 +44,7 @@ Use a batch when the user wants several results and no task needs another task's
 
 Every command takes `--api-key`. Give the user the paths the commands print.
 
-## When it goes wrong
+## Error handling
 
 - `batch-run` checks every task before it submits any: the fields, the local image, audio and video files, example media left in a required media field, and whether an app can run. A failed check stops the batch with `INVALID_PARAM` (`REMOTE_APP_RUN_NOT_SUPPORTED` for an app that cannot run) and names the `task_index`, `label` and `phase`. Nothing is submitted. A task can still fail on BizyAir; its log has the error.
 - A failed task may have reached BizyAir. If `batch-status --reply-format json` shows a `request_id` for it, check it with `modelzoo-status` or `status` (`tasks.md`) before paying again. Resubmit only the failed tasks, as a new batch or a single run.

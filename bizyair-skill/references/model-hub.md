@@ -1,8 +1,8 @@
-# Search the model hub
+# Model hub
 
 The model hub holds model assets with versions (Checkpoint, LoRA, VAE, UNet, Controlnet, Workflow, Application and more), each with an author, cover and file size. Searching is read-only and free. Hub assets do not generate anything by themselves. To generate now, use `modelzoo.md`.
 
-## What the user wants
+## Command lookup
 
 | The user wants | Command | API Key |
 |---|---|---|
@@ -12,11 +12,11 @@ The model hub holds model assets with versions (Checkpoint, LoRA, VAE, UNet, Con
 | Their own published models, including ones still under review (those do not show in `models`) | `cli.py my-profile published --kind model` (see `profile.md`) | yes |
 
 1. Search with a short name-like keyword. Put the type and base model in filters, not in the keyword: `cli.py models "anime" --type LoRA --base-model Qwen-Image`.
-2. `--type` takes only the types listed under Options, in any casing.
+2. `--type` takes only the types listed under Filter options, in any casing.
 3. Take the chosen item's `id` (`--reply-format json` gives `results[].id`) and run `model-detail <id>`.
 4. Tell the user the versions that matter (base model, size, available or not) and give the `page_url`.
 
-## Options
+## Filter options
 
 | Option | Commands | Meaning |
 |---|---|---|
@@ -30,6 +30,6 @@ The model hub holds model assets with versions (Checkpoint, LoRA, VAE, UNet, Con
 
 - `total` in the output is the full match count; raise `--limit` for more.
 
-## Cannot do
+## Limitations
 
 - Download or load a model file. The user opens the `page_url` and downloads or adds the model there.

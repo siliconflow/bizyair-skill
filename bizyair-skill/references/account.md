@@ -2,7 +2,7 @@
 
 Use this to check the API key and read the user's balance, credit records and membership level. Every command is read-only and free.
 
-## Check the API key
+## API key verification
 
 Run `cli.py check` before the user's first task in a session. The key is read from `--api-key`, then `BIZYAIR_API_KEY`, then `config.json` at the skill root (`credentials.api_key`). `source` in the output says which one was used.
 
@@ -15,7 +15,7 @@ Run `cli.py check` before the user's first task in a session. The key is read fr
 | `balance_unreadable` | The key is accepted but the balance could not be read. Run `wallet` and look at it. |
 | `request_failed` | Network or server error, not a key problem. Retry later; do not ask for a new key. |
 
-## What the user wants
+## Command lookup
 
 | The user wants | Command | Note |
 |---|---|---|
@@ -35,7 +35,7 @@ Every command here takes `--api-key <key>` for one call. Every command except `c
 | `wallet`, `plan-tiers` | none beyond the common ones. |
 | `credits` | `--limit` (records to return, default 20). |
 
-## Cannot do
+## Limitations
 
 - Top up or buy a membership. The user does it on bizyair.ai.
 - List the spending of past calls. `credits` is only top-ups and gifts. A run's cost is on that run's own `RESULT:` line, and it also includes other tasks running at the same time.

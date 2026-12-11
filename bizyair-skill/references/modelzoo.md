@@ -1,4 +1,4 @@
-# ModelZoo: pick a model and generate once
+# ModelZoo single-run generation
 
 ModelZoo is BizyAir's pay-per-run model API: explicit parameters, covering images, video, audio and image editing. This is the default way to generate. Every command here needs the API key, except the two menus.
 
@@ -36,7 +36,7 @@ ModelZoo is BizyAir's pay-per-run model API: explicit parameters, covering image
 
 Every command also takes `--api-key`.
 
-## When it goes wrong
+## Error handling
 
 - The run times out or the outcome is unclear: the task may still finish and charge. Never run it again. Use the `request_id` with `tasks.md` (`modelzoo-status`).
 - A failed download is not a failed task: the output URLs are still printed. Fetch the files with `cli.py modelzoo-status <request_id> -o <dir>`.

@@ -1,8 +1,8 @@
-# Browse the work gallery
+# Work gallery
 
 The gallery holds finished images and videos that people published on BizyAir. Use it to browse, search and view works, and, only on request, to like or favorite one. These are works, not AI apps or workflows. Needs an API Key.
 
-## What the user wants
+## Command lookup
 
 | The user gives | Command |
 |---|---|
@@ -14,7 +14,7 @@ The gallery holds finished images and videos that people published on BizyAir. U
 
 For more results, raise `--limit`.
 
-## Options
+## Filter options
 
 | Option | Commands | Meaning |
 |---|---|---|
@@ -28,14 +28,14 @@ For more results, raise `--limit`.
 
 - Search keywords match titles and descriptions literally. Use one short concrete word ("cat", "cyberpunk"), not a sentence.
 
-## Like and favorite
+## Likes and favorites
 
 1. Act only when the user explicitly asks and names the work by ID, link, or number from a list you showed. Never like or favorite on your own.
 2. Like: `cli.py gallery-like <work ID>`, once. Every call adds another like and it cannot be undone. Never repeat or retry it, even after an error.
 3. Favorite: `cli.py gallery-favorite <work ID>`. This forks a copy into the user's account, visible in `my-profile forked --kind creation` (see `profile.md`). Tell the user that, not that it is a bookmark. The original is unchanged, and the user's own works cannot be favorited.
 4. Unfavorite: `cli.py gallery-unfavorite <work ID>` deletes that forked copy.
 
-## Cannot do
+## Limitations
 
 - Unlike a work, delete a work, or change a work's public status.
 - Publish a generated result as a gallery work. Tell the user to publish it from bizyair.ai. `my-profile generated` shows which of their outputs already have a work page.

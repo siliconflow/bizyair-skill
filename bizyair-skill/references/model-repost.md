@@ -1,4 +1,4 @@
-# Repost a model from Civitai, Hugging Face or ModelScope
+# External model reposting (Civitai, Hugging Face, ModelScope)
 
 Use this to copy a model from one of those sites to the user's own account through the official `bizyair-community` tool. It is private by default. Reposting costs no credits; only `--generate-covers` does. Needs an API key. For local files, go to `model-publish.md`.
 
@@ -31,11 +31,11 @@ Use this to copy a model from one of those sites to the user's own account throu
 | `--confirm-publish` | Run the repost. |
 | `--api-key`, `--reply-format` | Key for this call; `markdown` (default) or `json`. |
 
-## If it fails
+## Error handling
 
 - `cannot infer base model`: add `-b` with a platform value; ask the user if unsure.
 - `no cover images`: the source has no usable image. Adding `--generate-covers` spends credits, so ask the user first.
 
-## Cannot do
+## Limitations
 
 Rename, edit, delete, add versions to, or change the visibility of a published model. The user does that on bizyair.ai.

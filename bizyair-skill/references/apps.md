@@ -17,7 +17,7 @@ A community AI app is a ready-made form you fill in and run. It is billed by GPU
 4. Submit. Tell the user the app and the rate range, then run the same command with `--confirm-run` added. It waits up to 15 minutes and downloads the outputs.
 5. Report from the `RESULT:` line and give the user the `OUTPUT_FILE:` paths.
 
-## Setting fields
+## Input field rules
 
 - `--prompt` fills the app's text field when it has exactly one. With several text fields (for example a positive and a negative prompt), the command exits 2 and lists them: set each with `--param`. Write a prompt that starts with `-` and has no space as `--prompt=-<text>`.
 - Copy `--param` keys from the card, such as `470:LoadImage.image`. A short name such as `image` that matches several fields is an `AMBIGUOUS_PARAM` issue; a key that matches no field is an `UNKNOWN_PARAM` issue, and its message lists the valid keys.
@@ -38,7 +38,7 @@ A community AI app is a ready-made form you fill in and run. It is billed by GPU
 | `browse` | same as `search` without a keyword | Lists objects with no keyword; `json` gives `results` in place of `candidates` |
 | `app-md` | `--save`, `--out <dir or file>` | Lists every community AI app, most used first, with execution IDs; `--save` also writes `APPS.md` |
 | `info <link or ID>` | `--debug` | Adds the raw debug branch |
-| `run`, `prefill` | `--prompt`, `--param "key=value"` | See Setting fields |
+| `run`, `prefill` | `--prompt`, `--param "key=value"` | See Input field rules |
 | | `--image`, `--audio`, `--video` | Local files |
 | | `--aspect-ratio`, `--resolution`, `--duration` (seconds), `--seed` or `--random-seed`, `--steps`, `--width`, `--height`, `--model-name` | Used only when the app has that field |
 | `run` | `-o <dir or file>` | Where to save outputs. A media file name such as `out.png` names the output file, and several outputs become `out-01.png`, `out-02.png`; any other path is a folder that gets a `<request_id>` folder inside. See `tasks.md` |
@@ -47,11 +47,11 @@ A community AI app is a ready-made form you fill in and run. It is billed by GPU
 
 Every command takes `--api-key`.
 
-## When it goes wrong
+## Error handling
 
 - `run` times out or its outcome is unclear: take the `REQUEST_ID:` it printed to `tasks.md`.
 
-## Cannot do
+## Limitations
 
 - Run apps that only run on bizyair.ai (`REMOTE_APP_RUN_NOT_SUPPORTED`).
 - Reuse an app's demo media as input.
