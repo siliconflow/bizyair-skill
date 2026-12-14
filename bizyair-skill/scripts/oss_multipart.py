@@ -389,10 +389,14 @@ def upload_model_file(file_path: str, token_inner: dict[str, Any], *,
                     return upload_model_file(file_path, token_inner, token_refresh=token_refresh,
                                              concurrency=concurrency, progress=progress, restart=True,
                                              checkpoint_dir=checkpoint_dir, checkpoint_name=checkpoint_name) | {'restarted': True}
+                if dirty['count']:
+                    save_checkpoint(cp_path, state)
                 raise
             except Exception:
                 for future in futures:
                     future.cancel()
+                if dirty['count']:
+                    save_checkpoint(cp_path, state)
                 raise
 
     save_checkpoint(cp_path, state)
