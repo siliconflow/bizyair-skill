@@ -23,6 +23,7 @@ RUN_FIXTURES = FIXTURES / 'bugs' / 'runs'
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
+import api  # noqa: E402
 import cli  # noqa: E402
 import paths  # noqa: E402
 
@@ -238,6 +239,7 @@ def run_cli(argv: list[str], net=None, *, env: dict[str, str | None] | None = No
             for patch in patches:
                 patch.start()
             try:
+                api.find_remote_model_by_id.cache_clear()
                 cli.main()
                 code = 0
             except SystemExit as exc:
@@ -257,6 +259,14 @@ def issues_of(result: SimpleNamespace):
         return None
     payload, _ = json.JSONDecoder().raw_decode(text[start:])
     return payload.get('issues')
+
+
+def fact_line(text: str, prefix: str) -> dict | None:
+    tag = f'{prefix}: '
+    for line in text.splitlines():
+        if line.startswith(tag):
+            return json.loads(line[len(tag):])
+    return None
 
 
 def cli_commands() -> set[str]:
