@@ -26,7 +26,7 @@ Usage:
   python3 scripts/cli.py modelzoo-list --keyword "flux"
   python3 scripts/cli.py modelzoo-detail <endpoint>
   python3 scripts/cli.py modelzoo-price <endpoint>
-  python3 scripts/cli.py modelzoo-run <endpoint> --param key=value [--image local.png --image-mode auto|base64|oss] --confirm-run
+  python3 scripts/cli.py modelzoo-run <endpoint> --param key=value [--image local.png] --confirm-run
   python3 scripts/cli.py modelzoo-status <request_id>
   python3 scripts/cli.py modelzoo-md [--save] [--out dir]   # export the full ModelZoo catalog
   python3 scripts/cli.py app-md [--save] [--out dir]        # export the full community AI app catalog
@@ -293,7 +293,7 @@ def _modelzoo_run(rest: list[str]):
         balance_before = None
         quoted_credits = None
     media_overrides = {
-        kind: [_api.media_input_value(key, p, mode=run["image_mode"] if kind == "images" else "oss", kind=kind[:-1]) for p in files]
+        kind: [_api.upload_input_file(key, p) for p in files]
         for kind, files in plan["media"].items() if files
     }
     payload = modelzoo.build_task_payload(detail_data, plan["normalized"], media_overrides=media_overrides)

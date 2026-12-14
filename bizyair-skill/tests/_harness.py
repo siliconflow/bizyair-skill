@@ -69,6 +69,17 @@ def modelzoo_routes(endpoints=(BG, KLING), *, indicative=None, include_head_swap
     return routes
 
 
+def oss_upload_routes(url_prefix: str = 'https://storage.bizyair.ai/inputs/') -> dict:
+    return {
+        'https://api.bizyair.ai/v1/upload/token': envelope({
+            'file': {'object_key': 'in/upload', 'access_key_id': 'ak', 'access_key_secret': 'sk', 'security_token': 'st'},
+            'storage': {'bucket': 'b', 'endpoint': 'oss.test'},
+        }),
+        'https://b.oss.test/in/upload': (200, b''),
+        'https://meta.bizyair.ai/v1/input_resource/commit': lambda _m, _u, b: envelope({'url': f"{url_prefix}{(b or {}).get('name', 'file')}"}),
+    }
+
+
 def outputs_routes(by_request: dict[str, list[tuple[str, bytes]]]) -> list:
     files = {f'https://files.test/{rid}/{name}': data for rid, items in by_request.items() for name, data in items}
 

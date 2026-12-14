@@ -102,7 +102,7 @@ def task_label(task: dict, index: int) -> str:
 
 FIELD_PARAMS = tuple(attr for attr, _ in remote.FLAG_FIELDS if attr != 'random_seed')
 CHILD_FIELDS = {action.dest for parser in (app.run_parser('run'), modelzoo.run_parser()) for action in parser._actions}
-TASK_FIELDS = frozenset({'label', 'model', 'scene'} | CHILD_FIELDS - {'help', 'api_key', 'target', 'confirm_run', 'confirm', 'image_mode'})
+TASK_FIELDS = frozenset({'label', 'model', 'scene'} | CHILD_FIELDS - {'help', 'api_key', 'target', 'confirm_run', 'confirm'})
 
 def parse_batch_payload(raw: str) -> tuple[list[dict], int | None]:
     parsed = json.loads(raw)

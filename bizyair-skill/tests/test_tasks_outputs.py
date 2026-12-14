@@ -10,7 +10,7 @@ TESTS = Path(__file__).resolve().parent
 if str(TESTS) not in sys.path:
     sys.path.insert(0, str(TESTS))
 
-from _harness import BG, PNG, FakeNet, envelope, modelzoo_routes, outputs_routes, run_cli  # noqa: E402
+from _harness import BG, PNG, FakeNet, envelope, modelzoo_routes, oss_upload_routes, outputs_routes, run_cli  # noqa: E402
 
 RID = '8a24b1e0-1111-2222-3333-444455556666'
 OUTPUT = {'object_url': 'https://cdn.example/a.png', 'output_ext': '.png'}
@@ -82,7 +82,7 @@ class OutputSaveLayoutTest(unittest.TestCase):
 
     def test_modelzoo_runs_get_unique_default_dirs_and_record_source_files(self) -> None:
         def _mz_net(request_id: str) -> FakeNet:
-            routes = modelzoo_routes((BG,))
+            routes = {**oss_upload_routes(), **modelzoo_routes((BG,))}
             routes[f'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/{BG}'] = {'data': {'request_id': request_id}}
             routes[f'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/{request_id}'] = {
                 'data': {'status': 'Success', 'outputs': {'images': [f'https://files.test/{request_id}.png']}},
@@ -102,8 +102,11 @@ class OutputSaveLayoutTest(unittest.TestCase):
             manifests = sorted(out_root.rglob('run.json'))
             self.assertEqual(len(manifests), 2)
             self.assertNotEqual(manifests[0].parent, manifests[1].parent)
-            m1 = json.loads(manifests[0].read_text(encoding='utf-8'))
+            m1_raw = manifests[0].read_text(encoding='utf-8')
+            self.assertNotIn('data:image/', m1_raw)
+            m1 = json.loads(m1_raw)
             self.assertEqual(m1['source_files'], [str(src.resolve())])
+            self.assertIn('https://storage.bizyair.ai/inputs/poster-v1.png', m1_raw)
 
             plain_out = Path(tmp) / 'plain.png'
             routes_txt = {

@@ -23,6 +23,7 @@ from _harness import (  # noqa: E402
     issues_of,
     load_fixture,
     modelzoo_routes,
+    oss_upload_routes,
     run_cli,
 )
 
@@ -97,7 +98,7 @@ class BatchParityTest(_BatchFiles):
         child_mz = self._batch_child(BG, {'image': self.a, 'param': ['model=Portrait']})
         submits_mz = []
         for argv in (single_mz, child_mz):
-            net = FakeNet(_routes(extra={f'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/{BG}': (500, {'message': 'stop'})}))
+            net = FakeNet(_routes(extra={**oss_upload_routes(), f'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/{BG}': (500, {'message': 'stop'})}))
             self.assertEqual(run_cli(argv, net).code, 1)
             submits_mz.extend(net.submits())
         self.assertEqual(len(submits_mz), 2)
@@ -231,6 +232,7 @@ class BatchPrefillChildAndStatusTest(_BatchFiles):
 
     def test_batch_child_suppresses_wallet_and_emits_request_id(self) -> None:
         net_mz = FakeNet({
+            **oss_upload_routes(),
             f'https://meta.bizyair.ai/v1/modelzoo/detail/{SEEDREAM_ENDPOINT}': SEEDREAM_DETAIL,
             f'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/{SEEDREAM_ENDPOINT}': envelope({'request_id': 'r-77'}),
             'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/r-77': envelope({'request_id': 'r-77', 'status': 'Failed', 'message': 'x'}),

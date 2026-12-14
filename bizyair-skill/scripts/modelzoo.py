@@ -353,7 +353,6 @@ def run_parser():
     for flag in MEDIA_FLAGS:
         p.add_argument(flag, action="append", default=[])
     p.add_argument("--image-url", dest="image_urls", action="append")
-    p.add_argument("--image-mode", choices=("auto", "base64", "oss"), default="auto")
     p.add_argument("-o", "--output", type=api.output_destination)
     p.add_argument("--confirm-run", dest="confirm", action="store_true")
     return p
@@ -366,7 +365,7 @@ def parse_run_args(rest: list[str]) -> dict[str, Any]:
         params["image_urls"] = args.image_urls
     media = {kind: getattr(args, flag[2:]) for flag, kind in MEDIA_FLAGS.items()}
     return {"endpoint": args.target.id, "params": params, "media": media, "output": args.output,
-            "image_mode": args.image_mode, "confirm": args.confirm, "api_key": args.api_key, "issues": issues}
+            "confirm": args.confirm, "api_key": args.api_key, "issues": issues}
 
 
 def plan_modelzoo(api_key: str, run: dict[str, Any]) -> dict[str, Any]:

@@ -391,27 +391,6 @@ def commit_input(api_key: str, file_name: str, object_key: str) -> str:
         sys.exit(1)
     return url
 
-BASE64_IMAGE_MAX_BYTES = 1_500_000
-
-
-def image_data_url(file_path: str) -> str:
-    data = Path(file_path).read_bytes()
-    suffix = Path(file_path).suffix.lower().lstrip('.')
-    mime = {'jpg': 'jpeg', 'jpeg': 'jpeg', 'png': 'png', 'webp': 'webp', 'bmp': 'bmp', 'gif': 'gif'}.get(suffix, 'jpeg')
-    return f'data:image/{mime};base64,' + base64.b64encode(data).decode('ascii')
-
-
-def media_input_value(api_key: str, file_path: str, *, mode: str='auto', kind: str='image') -> str:
-    path = Path(file_path)
-    if not path.exists():
-        print(json.dumps({'error': 'FILE_NOT_FOUND', 'message': f'Local upload file does not exist: {file_path}'}, ensure_ascii=False), file=sys.stderr)
-        sys.exit(2)
-    if kind == 'image' and mode in {'auto', 'base64'}:
-        if mode == 'base64' or path.stat().st_size <= BASE64_IMAGE_MAX_BYTES:
-            return image_data_url(file_path)
-    return upload_input_file(api_key, file_path)
-
-
 def local_file_issues(files: dict[str, list[str]]) -> list[dict[str, Any]]:
     issues = []
     for flag, paths in files.items():

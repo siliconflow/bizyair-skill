@@ -23,6 +23,7 @@ from _harness import (  # noqa: E402
     envelope,
     fact_line,
     issues_of,
+    oss_upload_routes,
     load_fixture,
     modelzoo_routes,
     run_cli,
@@ -252,7 +253,7 @@ class ModelZooValidationAndMediaTest(unittest.TestCase):
                 self.assertEqual(res.code, 3, res.err)
                 self.assertNotIn('https://example.test/demo.wav', res.out)
 
-    def test_local_media_routing_base64_vs_oss_via_cli(self) -> None:
+    def test_local_media_always_uploads_via_oss_and_rejects_removed_image_mode(self) -> None:
         detail = load_fixture('bugs', 'runs', 'detail_kling-4-0-official_reference-to-video.json')
         for param in detail.get('data', detail)['input_params']:
             if param['field_name'] == 'first_frame_url':
@@ -267,21 +268,15 @@ class ModelZooValidationAndMediaTest(unittest.TestCase):
             ]
             return base + list(extra)
 
-        net_small = FakeNet(_kling_routes())
+        net_small = FakeNet(_kling_routes(_oss_upload_routes('https://storage.bizyair.ai/a.png')))
         res_small = run_cli(['modelzoo-run', KLING, '--param', 'prompt=x', '--image', str(self.dir / 'a.png'), '--confirm-run'], net_small)
         self.assertEqual(res_small.code, 0, res_small.err)
-        self.assertTrue(net_small.submits()[0][2]['first_frame_url'][0].startswith('data:image/png;base64,'))
-        self.assertFalse(any('/upload/token' in u for u in net_small.urls()))
+        self.assertEqual(net_small.submits()[0][2]['first_frame_url'][0], 'https://storage.bizyair.ai/a.png')
+        self.assertTrue(any(m == 'PUT' and 'oss.test' in u for m, u, _ in net_small.requests))
+        self.assertNotIn('data:image/', json.dumps(net_small.submits()[0][2]))
 
-        net_large = FakeNet(_kling_routes(_oss_upload_routes('https://storage.bizyair.ai/a.png')))
-        res_large = run_cli(
-            ['modelzoo-run', KLING, '--param', 'prompt=x', '--image', str(self.dir / 'a.png'), '--confirm-run'],
-            net_large,
-            patches=(mock.patch('api.BASE64_IMAGE_MAX_BYTES', 1),),
-        )
-        self.assertEqual(res_large.code, 0, res_large.err)
-        self.assertEqual(net_large.submits()[0][2]['first_frame_url'][0], 'https://storage.bizyair.ai/a.png')
-        self.assertTrue(any(m == 'PUT' and 'oss.test' in u for m, u, _ in net_large.requests))
+        res_removed_flag = run_cli(['modelzoo-run', KLING, '--param', 'prompt=x', '--image', str(self.dir / 'a.png'), '--image-mode', 'base64'], FakeNet())
+        self.assertEqual(res_removed_flag.code, 2)
 
         tts = 'bizyair/index-tts/text-to-speech'
         audio_routes = [
@@ -366,6 +361,7 @@ class ModelZooCardSummaryAndStatusTest(unittest.TestCase):
     def test_post_run_result_facts_and_summary_card(self) -> None:
         def _exec(final: dict, balances: list[int | None], *, extra_args: list[str] = (), extra_patches=(), estimate: str | None = None):
             routes = {
+                **oss_upload_routes(),
                 f'https://meta.bizyair.ai/v1/modelzoo/detail/{ENDPOINT}': DETAIL,
                 'https://api.bizyair.ai/v1/wallet': _wallet_route(balances),
                 f'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/{ENDPOINT}': envelope({'request_id': 'req-mz-1'}),

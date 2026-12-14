@@ -31,7 +31,6 @@ ModelZoo is BizyAir's pay-per-run model API: explicit parameters, covering image
 | `modelzoo-run <endpoint>` | `--param name=value` | Repeatable. There is no `--prompt`; the prompt is `--param prompt=...`. `seed=-1` is random. Clear an optional media field holding an example URL with `--param <field>=` |
 | | `--image <file>`, `--audio <file>`, `--video <file>` | Repeatable; they replace the example media. `--image` fills only the first image field; set any other image field with `--param <field>=<url>`, using `cli.py upload <file>` for a local file |
 | | `--image-url <url>` | Repeatable; fills only a field named `image_urls` |
-| | `--image-mode` | `auto` (default) sends images up to 1.5 MB inline as base64 and uploads larger ones; `base64` always sends inline; `oss` always uploads |
 | | `-o`, `--output` | A media file name such as `out.png` names the output file, and several outputs become `out-01.png`, `out-02.png`; any other path is a folder, and results go into `<dir>/<request_id>/`. When iterating across multiple revisions of the same asset, use incrementing version names (such as `poster-v1.png`, `poster-v2.png`) instead of overwriting earlier files; each `run.json` records `source_files` so you can trace or branch from any earlier revision. See `tasks.md` |
 | | `--confirm-run` | Submits and waits up to 15 minutes, downloads the outputs, prints `RESULT:` |
 
