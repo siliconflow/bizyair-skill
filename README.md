@@ -27,21 +27,6 @@ No model shopping. No prompt engineering. No surprise reruns.
 Also supports balance and billing checks, browsing the works gallery, and publishing models. The catalog updates live,
 and the agent picks from what is online.
 
-## Example prompts
-
-| You say | You get |
-|---|---|
-| “Remove the background. Keep only the sofa.” | A clean cutout, ready for a listing or a deck. |
-| “Expand this photo to 16:9 without changing the room.” | A wider shot with matched edges. |
-| “Give this product photo a clean studio look.” | A brighter, retouched e-commerce image. |
-| “Turn this still into a five-second cinematic clip.” | A short video. |
-| “Read this script in a warm, natural voice.” | A voiceover file. |
-| “Make a cyberpunk cat poster.” | An image from scratch. |
-| “What can I use for image style transfer?” | Live model options first, with an offer to check AI apps and workflows. |
-
-You can name a specific model, or simply describe the outcome and let the agent choose across 300+ live models,
-community AI apps, and ComfyUI workflows.
-
 ## Many models, one skill
 
 <p align="center">
