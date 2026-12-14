@@ -9,7 +9,7 @@ Use this for the user's own profile, what they published, favorited, forked or g
 | Their profile | `cli.py my-profile` (same as `my-profile show`) | Nickname, email, level, description, homepage links, avatar, profile page link. |
 | What they published | `cli.py my-profile published` | Gallery works, AI apps, workflows and models. Models still under review show here, not in `models`. |
 | What they favorited or forked | `cli.py my-profile forked` | Works they favorited, and apps, workflows and models they forked. |
-| Their generated outputs | `cli.py my-profile generated` | Outputs of AI app runs, each marked `published` (already has a work page, `work_url`), `unpublished`, `unknown` or `not_publishable`. |
+| Their generated outputs | `cli.py my-profile generated` | Outputs of AI app runs (`WEBAPP`, `API`, or `PLAYGROUND`), each marked `published` (already has a work page, `work_url`), `unpublished`, or `unknown`. |
 | Their profile page link | `cli.py my-profile share` | |
 | Notifications | `cli.py notifications` | The list, with the unread count per type. |
 
@@ -39,5 +39,5 @@ Use this for the user's own profile, what they published, favorited, forked or g
 ## Limitations
 
 - List ModelZoo runs. `my-profile generated` does not show them, with any `--type`. To look one up, use its `request_id` with `tasks.md`.
-- Publish a generated output as a gallery work.
+- Publish a generated output as a gallery work (only web-run `WEBAPP` outputs appear in bizyair.ai's publish list; CLI `API` outputs do not).
 - Change the email, third-party bindings or API key.

@@ -175,10 +175,6 @@ def main():
         print(__doc__)
         return
 
-    if cmd == 'gallery-publish':
-        import gallery
-        gallery.reject_gallery_publish()
-
     spec = _CLI_COMMANDS.get(cmd)
     if spec:
         module_name, function_name, kwargs = spec

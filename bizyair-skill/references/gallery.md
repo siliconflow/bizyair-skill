@@ -40,4 +40,4 @@ For more results, raise `--limit`.
 ## Limitations
 
 - Unlike a work, delete a work, or change a work's public status.
-- Publish a generated result as a gallery work. Tell the user to publish it from bizyair.ai. `my-profile generated` shows which of their outputs already have a work page.
+- Publish a generated result as a gallery work. Publishing is done on bizyair.ai from web-run AI app outputs (CLI/API outputs do not appear in the website's publish list). `my-profile generated` shows which outputs already have a work page.

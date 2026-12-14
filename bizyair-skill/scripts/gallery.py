@@ -565,7 +565,6 @@ def summarize_output(item: dict[str, Any], published: dict[int, int], *, publish
             expired = datetime.fromisoformat(str(expired_at).replace('Z', '+00:00')) < datetime.now(timezone.utc)
         except Exception:
             expired = False
-    publishable = item.get('task_type') != 'PLAYGROUND'
     return {
         'output_id': output_id,
         'comfy_output_id': item.get('comfy_task_output_id'),
@@ -578,8 +577,7 @@ def summarize_output(item: dict[str, Any], published: dict[int, int], *, publish
         'created_at': item.get('created_at'),
         'expired_at': expired_at,
         'expired': expired,
-        'publishable': publishable,
-        'status': 'published' if work_id else ('not_publishable' if not publishable else ('unpublished' if published_complete else 'unknown')),
+        'status': 'published' if work_id else ('unpublished' if published_complete else 'unknown'),
         'work_id': work_id,
         'work_url': CREATION_PAGE_URL.format(id=work_id) if work_id else None,
     }
@@ -595,19 +593,6 @@ def fork_work(api_key: str, work_id: str | int) -> dict[str, Any]:
 
 def unfork_work(api_key: str, work_id: str | int) -> dict[str, Any]:
     return request('DELETE', f'{CREATIONS_URL}/{work_id}/unfork', api_key)
-
-
-GALLERY_PUBLISH_REMOVED_MESSAGE = (
-    'Publishing generated outputs to the work gallery is not available in this skill. '
-    'Gallery reads, search, like, favorite and unfavorite still work.'
-)
-
-def reject_gallery_publish() -> None:
-    print(json.dumps({
-        'error': 'GALLERY_PUBLISH_REMOVED',
-        'message': GALLERY_PUBLISH_REMOVED_MESSAGE,
-    }, ensure_ascii=False), file=sys.stderr)
-    raise SystemExit(2)
 
 
 def _fmt_size(size: Any) -> str:
@@ -889,8 +874,6 @@ def build_my_generated_markdown(payload: dict[str, Any]) -> str:
     for index, item in enumerate(results, start=1):
         if item.get('status') == 'published':
             badge = '✅ published'
-        elif item.get('status') == 'not_publishable':
-            badge = '🚫 ModelZoo output (no work page)'
         elif item.get('status') == 'unknown':
             badge = '❔ publication status unknown (published list incomplete)'
         else:
@@ -898,6 +881,8 @@ def build_my_generated_markdown(payload: dict[str, Any]) -> str:
         if item.get('expired'):
             badge += ' · expired'
         bits = [item.get('task_name') or '(untitled task)', item.get('kind') or 'file']
+        if item.get('task_type'):
+            bits.append(str(item['task_type']))
         if item.get('created_at'):
             bits.append(str(item['created_at'])[:10])
         lines.append(f"{index}. {badge} — {' · '.join(bits)}")
@@ -912,8 +897,6 @@ def build_my_generated_markdown(payload: dict[str, Any]) -> str:
 
 
 def cmd_my_generated(rest: list[str]) -> None:
-    if any(flag in rest for flag in ('--publish', '--output-id', '--confirm-publish')):
-        reject_gallery_publish()
     p = cliargs.parser('my-profile generated')
     p.add_argument('--status', choices=('all', 'published', 'unpublished'), default='all')
     p.add_argument('--type', dest='types', type=_output_types, action='extend')

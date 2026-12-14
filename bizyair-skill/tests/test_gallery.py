@@ -241,8 +241,8 @@ class MyGeneratedTest(unittest.TestCase):
 
         self.assertTrue(by_id[11329]['expired'])
 
-        self.assertFalse(by_id[11330]['publishable'])
-        self.assertEqual(by_id[11330]['status'], 'not_publishable')
+        self.assertNotIn('publishable', by_id[11330])
+        self.assertEqual((by_id[11330]['task_type'], by_id[11330]['status']), ('PLAYGROUND', 'unpublished'))
 
         self.assertEqual(by_id[11331]['kind'], 'video')
         self.assertEqual(by_id[11331]['url'], 'https://x/v.mp4')
@@ -252,7 +252,7 @@ class MyGeneratedTest(unittest.TestCase):
             FakeNet(self._routes([OUTPUT_ITEM, dict(OUTPUT_ITEM, id=11201), dict(OUTPUT_ITEM, id=11202, task_type='PLAYGROUND')], {11201: 509})),
         )
         self.assertEqual(res_unpub.code, 0, res_unpub.err)
-        self.assertEqual([r['output_id'] for r in json.loads(res_unpub.out)['results']], [11327])
+        self.assertEqual([r['output_id'] for r in json.loads(res_unpub.out)['results']], [11327, 11202])
 
     def test_incomplete_published_scan_marks_unknown_and_empty_hides_playground(self) -> None:
         routes_inc = {
@@ -268,20 +268,16 @@ class MyGeneratedTest(unittest.TestCase):
         self.assertEqual(res_empty.code, 0, res_empty.err)
         self.assertNotIn('PLAYGROUND', res_empty.out)
 
-    def test_bad_filters_and_removed_gallery_publish_exit_2_without_request(self) -> None:
-        for argv, err_code in (
-            (['my-profile', 'generated', '--status', 'draft'], None),
-            (['my-profile', 'generated', '--type', 'COMFYUI'], None),
-            (['my-profile', 'generated', '--publish', '814', '--name', 'Title'], 'GALLERY_PUBLISH_REMOVED'),
-            (['gallery-publish', '--output-id', '814'], 'GALLERY_PUBLISH_REMOVED'),
+    def test_bad_filters_exit_2_without_request(self) -> None:
+        for argv in (
+            ['my-profile', 'generated', '--status', 'draft'],
+            ['my-profile', 'generated', '--type', 'COMFYUI'],
         ):
             with self.subTest(argv=argv):
                 net = FakeNet()
                 res = run_cli(argv, net)
                 self.assertEqual(res.code, 2)
                 self.assertEqual(net.requests, [])
-                if err_code:
-                    self.assertIn(err_code, res.err)
 
 
 if __name__ == '__main__':

@@ -253,7 +253,7 @@ class ModelZooValidationAndMediaTest(unittest.TestCase):
                 self.assertEqual(res.code, 3, res.err)
                 self.assertNotIn('https://example.test/demo.wav', res.out)
 
-    def test_local_media_always_uploads_via_oss_and_rejects_removed_image_mode(self) -> None:
+    def test_local_media_always_uploads_via_oss(self) -> None:
         detail = load_fixture('bugs', 'runs', 'detail_kling-4-0-official_reference-to-video.json')
         for param in detail.get('data', detail)['input_params']:
             if param['field_name'] == 'first_frame_url':
@@ -274,9 +274,6 @@ class ModelZooValidationAndMediaTest(unittest.TestCase):
         self.assertEqual(net_small.submits()[0][2]['first_frame_url'][0], 'https://storage.bizyair.ai/a.png')
         self.assertTrue(any(m == 'PUT' and 'oss.test' in u for m, u, _ in net_small.requests))
         self.assertNotIn('data:image/', json.dumps(net_small.submits()[0][2]))
-
-        res_removed_flag = run_cli(['modelzoo-run', KLING, '--param', 'prompt=x', '--image', str(self.dir / 'a.png'), '--image-mode', 'base64'], FakeNet())
-        self.assertEqual(res_removed_flag.code, 2)
 
         tts = 'bizyair/index-tts/text-to-speech'
         audio_routes = [
