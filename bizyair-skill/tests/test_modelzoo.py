@@ -361,10 +361,10 @@ class ModelZooCardSummaryAndStatusTest(unittest.TestCase):
         })
         res_confirm = run_cli([*self.base_args, '--confirm-run'], net_confirm)
         self.assertEqual(res_confirm.code, 1)
-        self.assertFalse(any('/price_table/' in u or '/indicative_price/' in u for u in net_confirm.urls()))
+        self.assertFalse(any('/price_table/' in u for u in net_confirm.urls()))
 
     def test_post_run_result_facts_and_summary_card(self) -> None:
-        def _exec(final: dict, balances: list[int | None], *, extra_args: list[str] = (), extra_patches=()):
+        def _exec(final: dict, balances: list[int | None], *, extra_args: list[str] = (), extra_patches=(), estimate: str | None = None):
             routes = {
                 f'https://meta.bizyair.ai/v1/modelzoo/detail/{ENDPOINT}': DETAIL,
                 'https://api.bizyair.ai/v1/wallet': _wallet_route(balances),
@@ -372,6 +372,8 @@ class ModelZooCardSummaryAndStatusTest(unittest.TestCase):
                 'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/req-mz-1': envelope(final),
                 'https://files.test/out.png': (200, PNG),
             }
+            if estimate is not None:
+                routes[f'https://pricing.bizyair.ai/v1/modelzoo/indicative_price/{ENDPOINT}'] = {'data': {'result': estimate}}
             return run_cli([*self.base_args, *extra_args, '--confirm-run'], FakeNet(routes), patches=extra_patches)
 
         out_dir = self.dir / 'out'
@@ -379,27 +381,44 @@ class ModelZooCardSummaryAndStatusTest(unittest.TestCase):
             {'status': 'Success', 'cost_times': {'total_cost_time': 7432}, 'outputs': {'images': ['https://files.test/out.png']}},
             [67, 64],
             extra_args=['-o', str(out_dir)],
+            estimate='3',
         )
         self.assertEqual(res_ok.code, 0, res_ok.err)
         ok_facts = fact_line(res_ok.out, 'RESULT')
         self.assertEqual(ok_facts['model'], 'ByteDance Seedream 5.5 Image to Image Edit')
-        self.assertEqual((ok_facts['id'], ok_facts['seconds'], ok_facts['balance_change_usd'], ok_facts['balance_usd']), (ENDPOINT, 7.4, -0.003, 0.064))
+        self.assertEqual((ok_facts['id'], ok_facts['seconds'], ok_facts['quoted_usd'], ok_facts['balance_change_usd'], ok_facts['balance_usd']), (ENDPOINT, 7.4, 0.003, -0.003, 0.064))
         self.assertTrue(ok_facts['balance_note'])
         self.assertNotIn('next', ok_facts)
 
         card = res_ok.out[res_ok.out.rindex('**Run summary'):]
-        for token in (ENDPOINT, 'sunny cat', 'cat.png', '7.4s', '-$0.003', '$0.064', 'https://files.test/out.png'):
+        for token in (ENDPOINT, 'sunny cat', 'cat.png', '7.4s', '$0.003 (balance $0.064)', 'https://files.test/out.png'):
             self.assertIn(token, card)
+        self.assertNotIn('wallet change', card)
         non_output = '\n'.join(line for line in card.splitlines() if not line.startswith('- Output:'))
         self.assertNotIn('req-mz-1', non_output)
         self.assertNotIn('request_id', card.lower())
         self.assertNotIn('data:image/', card)
         self.assertNotIn('credits', card.lower())
 
-        res_fail = _exec({'status': 'Failed', 'message': 'bad input', 'error_code': 'E42', 'cost_times': {'total_cost_time': 2000}}, [68, 68])
+        res_conc = _exec(
+            {'status': 'Success', 'cost_times': {'total_cost_time': 14000}, 'outputs': {'images': ['https://files.test/out.png']}},
+            [100, 40],
+            extra_args=['-o', str(self.dir / 'out-conc')],
+            estimate='25',
+        )
+        self.assertEqual(res_conc.code, 0, res_conc.err)
+        conc_facts = fact_line(res_conc.out, 'RESULT')
+        self.assertEqual((conc_facts['quoted_usd'], conc_facts['balance_change_usd'], conc_facts['balance_usd']), (0.025, -0.06, 0.04))
+        conc_card = res_conc.out[res_conc.out.rindex('**Run summary'):]
+        self.assertIn('quoted $0.025 · wallet change -$0.060 (balance $0.040)', conc_card)
+
+        # 失败任务遇同期并发扣费时，不输出任何全局余额差额，只保留当前账户余额
+        res_fail = _exec({'status': 'Failed', 'message': 'bad input', 'error_code': 'E42', 'cost_times': {'total_cost_time': 2000}}, [68, 33], estimate='25')
         self.assertEqual(res_fail.code, 1)
         f_fail = fact_line(res_fail.out, 'RESULT')
-        self.assertEqual((f_fail['message'], f_fail['error_code'], f_fail['balance_change_usd']), ('bad input', 'E42', 0))
+        self.assertEqual((f_fail['message'], f_fail['error_code'], f_fail['balance_usd']), ('bad input', 'E42', 0.033))
+        for omitted in ('balance_change_usd', 'balance_before_usd', 'balance_note', 'quoted_usd'):
+            self.assertNotIn(omitted, f_fail)
 
         res_no_code = _exec({'status': 'Failed', 'message': 'Server error', 'cost_times': {'total_cost_time': 1000}}, [68, 68])
         self.assertEqual(res_no_code.code, 1)
@@ -411,10 +430,12 @@ class ModelZooCardSummaryAndStatusTest(unittest.TestCase):
         self.assertNotIn('balance_change_usd', f_unr)
         self.assertEqual(f_unr['notes'], ['balance_unreadable'])
 
-        res_timeout = _exec({'status': 'Running'}, [68, 68], extra_patches=(mock.patch('modelzoo.MAX_POLL_SECONDS', 0),))
+        res_timeout = _exec({'status': 'Running'}, [68, 33], extra_patches=(mock.patch('modelzoo.MAX_POLL_SECONDS', 0),), estimate='25')
         self.assertEqual(res_timeout.code, 1)
         f_to = fact_line(res_timeout.out, 'RESULT')
         self.assertEqual(f_to['notes'], ['timeout_may_still_charge'])
+        self.assertEqual(f_to['balance_usd'], 0.033)
+        self.assertNotIn('balance_change_usd', f_to)
         self.assertIn('modelzoo-status', f_to.get('next', ''))
 
     def test_modelzoo_status_target_validation_and_download_behavior(self) -> None:

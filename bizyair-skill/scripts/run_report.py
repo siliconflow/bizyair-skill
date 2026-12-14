@@ -102,28 +102,36 @@ def price_facts(*, estimate_credits: str | None = None, price_data: dict | None 
     return {"basis": "price_table", "tables": tables} if tables else {"basis": "unknown"}
 
 
-BALANCE_NOTE = "balance_change_usd = balance after minus before; it includes other charges in the same window and leaves out ones posted later; this run's price is PRICE"
+BALANCE_NOTE = "balance_change_usd = balance after minus before; it includes other charges in the same window and leaves out ones posted later; this run's price is quoted_usd (or PRICE)"
+
+
+def balance_snapshot(after) -> tuple[dict, list[str]]:
+    facts: dict = {}
+    notes: list[str] = []
+    if after is None:
+        notes.append("balance_unreadable")
+    else:
+        facts["balance_usd"] = _usd(after)
+        if after < 0:
+            notes.append("overdrawn")
+    return facts, notes
 
 
 def balance_window(before, after) -> tuple[dict, list[str]]:
-    facts: dict = {}
-    notes: list[str] = []
+    facts, notes = balance_snapshot(after)
     if before is None or after is None:
-        notes.append("balance_unreadable")
+        if "balance_unreadable" not in notes:
+            notes.append("balance_unreadable")
     else:
         facts["balance_change_usd"] = _usd(after - before)
     if before is not None:
         facts["balance_before_usd"] = _usd(before)
-    if after is not None:
-        facts["balance_usd"] = _usd(after)
-        if after < 0:
-            notes.append("overdrawn")
     facts["balance_note"] = BALANCE_NOTE
     return facts, notes
 
 
 def result_facts(*, status, model: str, id: str, request_id, millis=None, message=None, error_code=None,
-                 before=None, after=None, batch_child: bool = False, next=None) -> dict:
+                 before=None, after=None, quoted_credits=None, batch_child: bool = False, next=None) -> dict:
     facts: dict = {"status": status, "model": model, "id": id}
     if isinstance(millis, (int, float)):
         facts["seconds"] = round(millis / 1000, 1)
@@ -133,24 +141,31 @@ def result_facts(*, status, model: str, id: str, request_id, millis=None, messag
         if error_code is not None:
             facts["error_code"] = error_code
     facts["request_id"] = request_id
+    quoted = _usd(quoted_credits) if quoted_credits else None
+    if status == "Success" and quoted is not None:
+        facts["quoted_usd"] = quoted
     notes: list[str] = []
     if batch_child:
         notes.append("batch_task_cost_in_batch_total")
+    elif status == "Success":
+        window, window_notes = balance_window(before, after)
+        facts.update(window)
+        notes += window_notes
     else:
         if status == "Timeout":
             notes.append("timeout_may_still_charge")
             if next:
                 facts["next"] = next
-        window, window_notes = balance_window(before, after)
-        facts.update(window)
-        notes += window_notes
+        snap, snap_notes = balance_snapshot(after)
+        facts.update(snap)
+        notes += snap_notes
     if notes:
         facts["notes"] = notes
     return facts
 
 
 def batch_facts(*, tasks: int, succeeded: int, before=None, after=None) -> dict:
-    window, notes = balance_window(before, after)
+    window, notes = balance_window(before, after) if succeeded > 0 else balance_snapshot(after)
     facts: dict = {"status": "BatchDone", "tasks": tasks, "succeeded": succeeded, **window}
     if notes:
         facts["notes"] = notes
@@ -271,15 +286,22 @@ def summary_card(
     cost_bits: list[str] = []
     if facts.get("seconds") is not None:
         cost_bits.append(f"{facts['seconds']}s")
-    if facts.get("balance_change_usd") is not None:
-        change = _format_signed_usd(facts["balance_change_usd"])
-        if facts.get("balance_usd") is not None:
-            bal = _format_signed_usd(facts["balance_usd"]).lstrip("+")
-            cost_bits.append(f"balance change {change} (balance {bal})")
+    quoted = facts.get("quoted_usd")
+    change = facts.get("balance_change_usd")
+    bal_raw = facts.get("balance_usd")
+    bal = _format_signed_usd(bal_raw).lstrip("+") if bal_raw is not None else None
+    bal_suffix = f" (balance {bal})" if bal is not None else ""
+
+    if quoted is not None and change is not None:
+        if abs(change + quoted) < 1e-6:
+            cost_bits.append(f"${quoted:.3f}{bal_suffix}")
         else:
-            cost_bits.append(f"balance change {change}")
-    elif facts.get("balance_usd") is not None:
-        bal = _format_signed_usd(facts["balance_usd"]).lstrip("+")
+            cost_bits.append(f"quoted ${quoted:.3f} · wallet change {_format_signed_usd(change)}{bal_suffix}")
+    elif quoted is not None:
+        cost_bits.append(f"quoted ${quoted:.3f}{bal_suffix}")
+    elif change is not None:
+        cost_bits.append(f"wallet change {_format_signed_usd(change)}{bal_suffix}")
+    elif bal is not None:
         cost_bits.append(f"balance {bal}")
     if cost_bits:
         lines.append(f"- Time & cost: {' · '.join(cost_bits)}")

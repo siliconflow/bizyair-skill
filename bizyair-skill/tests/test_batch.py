@@ -310,6 +310,18 @@ class BatchPrefillChildAndStatusTest(_BatchFiles):
         status_path.write_text(json.dumps({
             'batch_dir': str(self.dir),
             'balance_before_credits': 500,
+            'balance_after_credits': 465,
+            'tasks': [{'index': 1, 'status': 'failed'}, {'index': 2, 'status': 'failed'}],
+        }), encoding='utf-8')
+        res_all_fail = run_cli(['batch-status', str(status_path), '--reply-format', 'json'], FakeNet())
+        self.assertEqual(res_all_fail.code, 0, res_all_fail.err)
+        f_all_fail = fact_line(res_all_fail.err, 'RESULT')
+        self.assertEqual((f_all_fail['succeeded'], f_all_fail['balance_usd']), (0, 0.465))
+        self.assertNotIn('balance_change_usd', f_all_fail)
+
+        status_path.write_text(json.dumps({
+            'batch_dir': str(self.dir),
+            'balance_before_credits': 500,
             'tasks': [{'index': 1, 'status': 'completed'}, {'index': 2, 'status': 'running'}],
         }), encoding='utf-8')
         res_running = run_cli(['batch-status', str(status_path), '--reply-format', 'json'], FakeNet(routes_live))

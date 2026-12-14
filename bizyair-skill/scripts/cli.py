@@ -280,8 +280,18 @@ def _modelzoo_run(rest: list[str]):
         print("Change a value with `--param name=value`. To submit, append `--confirm-run` to the same command.")
         sys.exit(3)
 
+    from concurrent.futures import ThreadPoolExecutor
+
     track_cost = not run_report.in_batch_child()
-    balance_before = run_report.balance(key) if track_cost else None
+    if track_cost:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            bal_future = pool.submit(run_report.balance, key)
+            quote_future = pool.submit(modelzoo.get_indicative_price, key, endpoint, plan["payload"])
+            balance_before = bal_future.result()
+            quoted_credits = quote_future.result()
+    else:
+        balance_before = None
+        quoted_credits = None
     media_overrides = {
         kind: [_api.media_input_value(key, p, mode=run["image_mode"] if kind == "images" else "oss", kind=kind[:-1]) for p in files]
         for kind, files in plan["media"].items() if files
@@ -315,7 +325,6 @@ def _modelzoo_run(rest: list[str]):
     ok = status == "Success"
 
     local_inputs = [path for kind in ("images", "audios", "videos") for path in (plan["media"].get(kind) or [])]
-    from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=2) as pool:
         after_future = pool.submit(run_report.balance, key) if track_cost else None
         manifest = _api.save_outputs(
@@ -333,7 +342,8 @@ def _modelzoo_run(rest: list[str]):
     facts = run_report.result_facts(
         status=status, model=detail_data.get("display_name") or endpoint, id=endpoint, request_id=request_id,
         millis=(final.get("cost_times") or {}).get("total_cost_time"), message=final.get("message"),
-        error_code=final.get("error_code"), before=balance_before, after=balance_after, batch_child=not track_cost,
+        error_code=final.get("error_code"), before=balance_before, after=balance_after,
+        quoted_credits=quoted_credits, batch_child=not track_cost,
         next=f"modelzoo-status {request_id} -o {output.path if output else '<dir>'}")
     print("\n" + run_report.result_line(facts))
     if ok:
