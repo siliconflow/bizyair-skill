@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -13,24 +14,38 @@ from _harness import FakeNet, envelope, run_cli  # noqa: E402
 
 
 class CheckAuthTest(unittest.TestCase):
-    def test_check_reads_env_only_and_ignores_config_json(self) -> None:
-        net_env = FakeNet({'https://api.bizyair.ai/v1/wallet': (401, {'code': 40100, 'message': 'invalid'})})
-        res_env = run_cli(['check'], net_env, env={'BIZYAIR_API_KEY': 'sk-stale1234'})
-        self.assertEqual(res_env.code, 1)
-        payload_env = json.loads(res_env.out)
-        self.assertEqual(payload_env['status'], 'invalid_key')
-        self.assertEqual(payload_env['source'], 'env')
+    def test_check_key_precedence_and_ignores_config_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            key_file = Path(tmp) / 'bizyair' / 'api_key'
+            key_file.parent.mkdir(parents=True)
+            key_file.write_text('\ufeff# local key\nsk-file1234\n', encoding='utf-8')
 
-        net_cfg = FakeNet()
-        res_cfg = run_cli(
-            ['check'],
-            net_cfg,
-            env={'BIZYAIR_API_KEY': None},
-            config={'credentials': {'api_key': 'sk-cfg1234'}},
-        )
-        self.assertEqual(res_cfg.code, 1)
-        self.assertEqual(net_cfg.requests, [])
-        self.assertEqual(json.loads(res_cfg.out)['status'], 'no_key')
+            net_file = FakeNet({'https://api.bizyair.ai/v1/wallet': (401, {'code': 40100, 'message': 'invalid'})})
+            res_file = run_cli(['check'], net_file, env={'BIZYAIR_API_KEY': None, 'XDG_CONFIG_HOME': tmp})
+            self.assertEqual(res_file.code, 1)
+            payload_file = json.loads(res_file.out)
+            self.assertEqual((payload_file['status'], payload_file.get('source')), ('invalid_key', 'file'))
+            self.assertEqual(net_file.header(0, 'Authorization'), 'Bearer sk-file1234')
+
+            net_env = FakeNet({'https://api.bizyair.ai/v1/wallet': (401, {'code': 40100, 'message': 'invalid'})})
+            res_env = run_cli(['check'], net_env, env={'BIZYAIR_API_KEY': 'sk-stale1234', 'XDG_CONFIG_HOME': tmp})
+            self.assertEqual(res_env.code, 1)
+            payload_env = json.loads(res_env.out)
+            self.assertEqual((payload_env['status'], payload_env['source']), ('invalid_key', 'env'))
+
+            key_file.write_text('  \n# empty\n', encoding='utf-8')
+            net_cfg = FakeNet()
+            res_cfg = run_cli(
+                ['check'],
+                net_cfg,
+                env={'BIZYAIR_API_KEY': None, 'XDG_CONFIG_HOME': tmp},
+                config={'credentials': {'api_key': 'sk-cfg1234'}},
+            )
+            self.assertEqual(res_cfg.code, 1)
+            self.assertEqual(net_cfg.requests, [])
+            payload_cfg = json.loads(res_cfg.out)
+            self.assertEqual(payload_cfg['status'], 'no_key')
+            self.assertIn('file', payload_cfg['supported_inputs'])
 
     def test_check_reports_unreadable_and_negative_balances(self) -> None:
         bad_net = FakeNet({'https://api.bizyair.ai/v1/wallet': envelope({'recharge_balance_amount': '12.5', 'gift_balance_amount': 'n/a'})})

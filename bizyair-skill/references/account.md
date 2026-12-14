@@ -4,12 +4,12 @@ Use this to check the API key and read the user's balance, top-up and gift recor
 
 ## API key verification
 
-Run `cli.py check` when setting up the API key, checking key status on request, or after a `NO_API_KEY` or authentication error. Normal tasks do not need a separate `check` call first. The key is read from `--api-key`, then the `BIZYAIR_API_KEY` environment variable. `source` in the output says which one was used.
+Run `cli.py check` when setting up the API key, checking key status on request, or after a `NO_API_KEY` or authentication error. Normal tasks do not need a separate `check` call first. The key is read from `--api-key`, then the `BIZYAIR_API_KEY` environment variable, then the user key file (`~/.config/bizyair/api_key` on macOS/Linux, `$XDG_CONFIG_HOME/bizyair/api_key` if set, or `%APPDATA%\bizyair\api_key` on Windows). `source` in the output says which one was used (`cli`, `env`, or `file`).
 
 | `status` | Do this |
 |---|---|
 | `ok` | Continue. |
-| `no_key` | Ask the user to set the `BIZYAIR_API_KEY` environment variable in their own shell or system environment (`export BIZYAIR_API_KEY="sk-..."` on macOS/Linux; `$env:BIZYAIR_API_KEY="sk-..."` or `setx BIZYAIR_API_KEY "sk-..."` on Windows) rather than pasting the key into chat. Run `check` again. |
+| `no_key` | Ask the user to set `BIZYAIR_API_KEY` in their shell or system environment, or save the key in `~/.config/bizyair/api_key` (`chmod 600` on macOS/Linux; `%APPDATA%\bizyair\api_key` on Windows) when using agent tools that strip environment variables. Never ask them to paste the key into chat or write it into `config.json`. Run `check` again. |
 | `invalid_key` | The key is wrong or expired. Ask for a new one. |
 | `no_balance` | The key works but the balance is zero or negative (negative means overdrawn). Tell the user to top up on bizyair.ai before anything is run. |
 | `balance_unreadable` | The key is accepted but the balance could not be read. Run `wallet` and look at it. |

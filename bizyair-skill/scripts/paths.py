@@ -64,6 +64,33 @@ def resolve_config_path_for_read() -> Path:
     return preferred_config_path()
 
 
+def resolve_api_key_path() -> Path:
+    # 遵循 XDG / Windows APPDATA 惯例，默认落在用户主目录下的私密文件，不进技能仓库
+    xdg_config = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    if xdg_config:
+        return (_expand_path(xdg_config) / APP_NAME / "api_key").resolve()
+    if os.name == "nt":
+        appdata = os.environ.get("APPDATA", "").strip()
+        if appdata:
+            return (_expand_path(appdata) / APP_NAME / "api_key").resolve()
+    return (Path.home() / ".config" / APP_NAME / "api_key").resolve()
+
+
+def read_api_key_file() -> str | None:
+    path = resolve_api_key_path()
+    try:
+        if not path.is_file():
+            return None
+        # 用 utf-8-sig 兼容 Windows 记事本带 BOM 的文件，跳过空行与 # 注释行
+        for line in path.read_text(encoding="utf-8-sig").splitlines():
+            value = line.strip()
+            if value and not value.startswith("#"):
+                return value
+    except OSError:
+        return None
+    return None
+
+
 def resolve_runtime_root() -> Path:
     state_override = os.environ.get(STATE_DIR_ENV, "").strip()
     if state_override:

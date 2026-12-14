@@ -98,8 +98,9 @@ Copy this to your agent:
 > to verify that `BIZYAIR_API_KEY` is configured.
 
 Set `BIZYAIR_API_KEY` in your own shell or system environment (`export BIZYAIR_API_KEY="sk-..."` on
-macOS/Linux; `setx BIZYAIR_API_KEY "sk-..."` on Windows). Never store your API key inside the skill folder
-or paste it into a public chat.
+macOS/Linux; `setx BIZYAIR_API_KEY "sk-..."` on Windows), or save the key to `~/.config/bizyair/api_key`
+(`chmod 600`; `%APPDATA%\bizyair\api_key` on Windows) if your agent tool strips environment variables. Never
+store your API key inside the skill folder or paste it into a public chat.
 
 ### First prompt
 
@@ -114,7 +115,7 @@ Or start from scratch:
 ## Requirements
 
 - **BizyAir account and API key:** requires an account at [bizyair.ai](https://www.bizyair.ai) with `BIZYAIR_API_KEY`
-  set in your environment; usage is billed in US dollars (`$`).
+  set in your environment or saved in `~/.config/bizyair/api_key`; usage is billed in US dollars (`$`).
 - **Python runtime:** Python 3.9+ (3.10+ recommended), standard library only with zero `pip install` dependencies.
 - **Compatible agent:** any AI agent capable of loading a skill folder and running local shell commands.
 - **Local storage:** outputs are saved locally; remote download URLs expire, so keep your downloaded files.
@@ -152,13 +153,17 @@ python3 scripts/cli.py outputs <request_id> -o ./results
 
 ### Configuration
 
-Set your BizyAir API key via the `BIZYAIR_API_KEY` environment variable (API keys are never read from `config.json`):
+Set your BizyAir API key via `BIZYAIR_API_KEY`, or store it in a private per-user key file (API keys are never read from `config.json`):
 
 ```bash
-# macOS / Linux (add to ~/.zshrc or ~/.bashrc to persist)
+# macOS / Linux: environment variable (add to ~/.zshrc or ~/.bashrc to persist)
 export BIZYAIR_API_KEY="sk-..."
 
-# Windows PowerShell (current session / persistent)
+# macOS / Linux: private key file (works even in agent tools that strip *_API_KEY env vars)
+mkdir -p ~/.config/bizyair && chmod 700 ~/.config/bizyair
+printf '%s\n' 'sk-...' > ~/.config/bizyair/api_key && chmod 600 ~/.config/bizyair/api_key
+
+# Windows PowerShell (environment variable or %APPDATA%\bizyair\api_key)
 $env:BIZYAIR_API_KEY="sk-..."
 setx BIZYAIR_API_KEY "sk-..."
 ```

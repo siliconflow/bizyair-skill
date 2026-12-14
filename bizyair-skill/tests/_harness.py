@@ -222,9 +222,11 @@ def run_cli(argv: list[str], net=None, *, env: dict[str, str | None] | None = No
         state = root / 'state'
         outputs = root / 'outputs'
         cache = root / 'cache'
+        xdg_config = root / 'xdg_config'
         state.mkdir()
         outputs.mkdir()
         cache.mkdir()
+        xdg_config.mkdir()
         cfg_path = root / 'config.json'
         if config is not None:
             cfg_path.write_text(json.dumps(config), encoding='utf-8')
@@ -234,6 +236,7 @@ def run_cli(argv: list[str], net=None, *, env: dict[str, str | None] | None = No
             'BIZYAIR_STATE_DIR': str(state),
             'BIZYAIR_OUTPUT_DIR': str(outputs),
             'BIZYAIR_CACHE_DIR': str(cache),
+            'XDG_CONFIG_HOME': str(xdg_config),
         })
         for key, value in (env or {}).items():
             if value is None:

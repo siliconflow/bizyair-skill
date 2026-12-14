@@ -2,6 +2,7 @@ from __future__ import annotations
 import argparse, base64, functools, hashlib, hmac, json, mimetypes, os, random, re, sys, time, urllib.parse, urllib.request
 from email.utils import formatdate
 from pathlib import Path
+import paths
 from paths import resolve_output_root
 from typing import Any, Callable, NamedTuple
 
@@ -301,38 +302,56 @@ def _load_retryable_codes() -> tuple[set[int], set[int]]:
 
 _RETRYABLE_BIZ_CODES, _RETRYABLE_HTTP_CODES = _load_retryable_codes()
 
-def resolve_api_key(provided: str | None) -> str | None:
-    if provided:
-        normalized = provided.strip()
-        if normalized and (not is_placeholder_api_key(normalized)):
-            return normalized
-    env = os.environ.get('BIZYAIR_API_KEY', '').strip()
-    if env and (not is_placeholder_api_key(env)):
-        return env
+def _valid_key(value: str | None) -> str | None:
+    normalized = str(value or '').strip()
+    if normalized and (not is_placeholder_api_key(normalized)):
+        return normalized
     return None
 
+def _resolve_key_with_source(provided: str | None) -> tuple[str | None, str]:
+    # 惰性按优先级查找：CLI 参数 > 环境变量 > 用户私密文件，命中前两项时不读磁盘
+    key = _valid_key(provided)
+    if key:
+        return key, 'cli'
+    key = _valid_key(os.environ.get('BIZYAIR_API_KEY'))
+    if key:
+        return key, 'env'
+    key = _valid_key(paths.read_api_key_file())
+    if key:
+        return key, 'file'
+    return None, 'none'
+
+def resolve_api_key(provided: str | None) -> str | None:
+    return _resolve_key_with_source(provided)[0]
+
 def get_key_source(provided: str | None) -> str:
-    if provided:
-        normalized = provided.strip()
-        if normalized and (not is_placeholder_api_key(normalized)):
-            return 'cli'
-    env = os.environ.get('BIZYAIR_API_KEY', '').strip()
-    if env and (not is_placeholder_api_key(env)):
-        return 'env'
-    return 'none'
+    return _resolve_key_with_source(provided)[1]
+
+def no_key_guidance() -> dict[str, Any]:
+    key_file = paths.display_path(paths.resolve_api_key_path())
+    return {
+        'supported_inputs': {
+            'env': 'BIZYAIR_API_KEY',
+            'file': key_file,
+            'cli': '--api-key YOUR_BIZYAIR_KEY',
+        },
+        'recommended': f'Set BIZYAIR_API_KEY in your environment, or save the key in {key_file} (chmod 600)',
+    }
 
 def require_api_key(provided: str | None) -> str:
     key = resolve_api_key(provided)
     if key:
         return key
+    guidance = no_key_guidance()
+    key_file = guidance['supported_inputs']['file']
     print(json.dumps({
         'error': 'NO_API_KEY',
         'message': 'No BizyAir API key configured',
-        'supported_inputs': {'env': 'BIZYAIR_API_KEY', 'cli': '--api-key YOUR_BIZYAIR_KEY'},
-        'recommended': 'Set the BIZYAIR_API_KEY environment variable in your shell or system environment',
+        **guidance,
         'steps': [
             '1. Get a BizyAir API key from https://www.bizyair.ai',
             '2. Set BIZYAIR_API_KEY in your terminal (macOS/Linux: export BIZYAIR_API_KEY="sk-..."; Windows PowerShell: $env:BIZYAIR_API_KEY="sk-..." or setx BIZYAIR_API_KEY "sk-...")',
+            f'   Or save the key to {key_file} (chmod 600 on macOS/Linux; useful in agent tools that strip environment variables)',
             f"3. Verify: {common.local_script_command('cli.py', 'check')}",
         ],
     }, ensure_ascii=False))

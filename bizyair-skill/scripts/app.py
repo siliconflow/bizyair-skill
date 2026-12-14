@@ -94,22 +94,21 @@ def cmd_check(rest: list[str]):
         print(json.dumps({
             'status': 'no_key',
             'message': 'No BizyAir API key configured',
-            'supported_inputs': {'env': 'BIZYAIR_API_KEY', 'cli': '--api-key YOUR_BIZYAIR_KEY'},
-            'recommended': 'Set the BIZYAIR_API_KEY environment variable in your shell or system environment',
+            **api.no_key_guidance(),
         }, ensure_ascii=False))
         sys.exit(1)
     resp = _wallet_request(key)
     http_status = (resp or {}).get('status')
     if not api.result_is_ok(resp):
         if http_status in (401, 403):
-            print(json.dumps({'status': 'invalid_key', 'key_prefix': key[:4] + '****', 'source': api.get_key_source(api_key_arg), 'message': 'The API key is invalid or expired; check BIZYAIR_API_KEY and configure it again', 'http_status': http_status}, ensure_ascii=False))
+            print(json.dumps({'status': 'invalid_key', 'key_prefix': key[:4] + '****', 'source': api.get_key_source(api_key_arg), 'message': 'The API key is invalid or expired; check your configured key and update it', 'http_status': http_status}, ensure_ascii=False))
             sys.exit(1)
         print(json.dumps({'status': 'request_failed', 'error': 'REMOTE_REQUEST_FAILED', 'key_prefix': key[:4] + '****', 'source': api.get_key_source(api_key_arg), 'http_status': http_status, 'message': api.request_error_message(resp)}, ensure_ascii=False), file=sys.stderr)
         sys.exit(1)
     inner = resp.get('data') if isinstance(resp, dict) else {}
     biz_code = inner.get('code') if isinstance(inner, dict) else None
     if biz_code != 20000:
-        print(json.dumps({'status': 'invalid_key', 'key_prefix': key[:4] + '****', 'source': api.get_key_source(api_key_arg), 'message': 'The API key is invalid or expired; check BIZYAIR_API_KEY and configure it again', 'http_status': http_status, 'server_code': biz_code}, ensure_ascii=False))
+        print(json.dumps({'status': 'invalid_key', 'key_prefix': key[:4] + '****', 'source': api.get_key_source(api_key_arg), 'message': 'The API key is invalid or expired; check your configured key and update it', 'http_status': http_status, 'server_code': biz_code}, ensure_ascii=False))
         sys.exit(1)
     data = api.extract_result_data(resp)
     total_amount = _wallet_total(data)
