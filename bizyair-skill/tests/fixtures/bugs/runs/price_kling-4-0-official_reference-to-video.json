@@ -1,0 +1,84 @@
+{
+ "price_tables": [
+  {
+   "columns": [
+    {
+     "variable_name": "resolution",
+     "field_label": "Resolution"
+    },
+    {
+     "variable_name": "Count(ref_videos)",
+     "field_label": "Ref Videos Count"
+    }
+   ],
+   "sort": 10,
+   "cells_v2": [
+    [
+     "720p",
+     "> 0"
+    ],
+    [
+     "1080p",
+     "> 0"
+    ]
+   ],
+   "pricing_values": [
+    "141",
+    "211"
+   ],
+   "pricing_name": "Input",
+   "unit_name": "second",
+   "additional_price_text": "With video references or video elements, billing is based on the input plus output length; the minimum billed length is 2x the output duration."
+  },
+  {
+   "columns": [
+    {
+     "variable_name": "resolution",
+     "field_label": "Resolution"
+    },
+    {
+     "variable_name": "Count(ref_videos)",
+     "field_label": "Ref Videos Count"
+    }
+   ],
+   "sort": 20,
+   "cells_v2": [
+    [
+     "720p",
+     "0"
+    ],
+    [
+     "1080p",
+     "0"
+    ],
+    [
+     "720p",
+     "> 0"
+    ],
+    [
+     "1080p",
+     "> 0"
+    ]
+   ],
+   "pricing_values": [
+    "235",
+    "385",
+    "141",
+    "211"
+   ],
+   "pricing_name": "Output",
+   "unit_name": "second",
+   "remarks": [
+    "",
+    "",
+    "With video references or video elements, billing is based on the input plus output length; the minimum billed length is 2x the output duration.",
+    "With video references or video elements, billing is based on the input plus output length; the minimum billed length is 2x the output duration."
+   ]
+  }
+ ],
+ "benefit": {
+  "rpd": 60,
+  "rph": 30,
+  "rpm": 6
+ }
+}

@@ -1,79 +1,110 @@
-"""api.py — BizyAir HTTP 客户端 + 任务执行管线。
-
-职责：
-  - API key 解析与读取（CLI / env / config.json 三层 fallback，见 resolve_api_key）
-  - 远端 HTTP 调用：bizy_models 列表 / 单个模型 detail / webapp_detail / version_detail / workflow
-  - 任务执行管线：upload_input_file → build_remote_run_payload → create_remote_task_attempt
-                → poll_until_done → download_outputs
-  - NO_API_KEY 错误时给用户的引导提示（require_api_key 里那段 quick test 命令）
-
-build_remote_run_payload 构建远端 AI 应用的执行 payload：
-  遍历 webapp input_nodes，媒体槽绑定上传文件，标准参数（duration/resolution 等）
-  走 override，seed 自动随机，--prompt 写入所有 customtext 类型的非负向文本字段，
-  --param key=value 精确覆盖任意字段（最高优先级）。
-"""
 from __future__ import annotations
-import argparse, base64, hashlib, hmac, json, mimetypes, os, random, sys, time, urllib.parse, urllib.request
+import argparse, base64, functools, hashlib, hmac, json, mimetypes, os, random, re, sys, time, urllib.parse, urllib.request
 from email.utils import formatdate
 from pathlib import Path
-from paths import load_config_json, resolve_output_root
-from typing import Any
+import paths
+from paths import resolve_output_root
+from typing import Any, Callable, NamedTuple
 
-import contract
 import remote
 import search
 import common
+from target import number
+import oss_multipart
 from common import (
     BIZY_MODEL_DETAIL_URL, CREATE_URL, DEFAULT_TIMEOUT, DETAIL_URL,
-    INPUT_COMMIT_URL, MAX_POLL_SECONDS, OUTPUTS_URL, POLL_INTERVAL,
-    RESOLVE_VERSION_URL, UPLOAD_TOKEN_URL,
+    INPUT_COMMIT_URL, MAX_POLL_SECONDS, OUTPUTS_URL, poll_delay,
+    RESOLVE_VERSION_URL, UPLOAD_TOKEN_URL, WEBAPP_DETAIL_URL_TEMPLATE,
 )
 
-def fetch_remote_models(api_key: str, *, remote_source: str='community', page: int=1, page_size: int=10, keyword: str | None=None, sort: str | None=None, model_types: str | None=None, base_models: str | None=None) -> dict[str, Any]:
-    params: dict[str, Any] = {'current': page, 'page_size': page_size}
-    if keyword is not None:
-        params['keyword'] = keyword
-    if sort:
-        params['sort'] = sort
-    if model_types:
-        params['model_types'] = model_types
-    if base_models:
-        params['base_models'] = base_models
-    if common.normalized_text(remote_source) == 'official':
-        params['mode'] = 'official'
-    return request_json('GET', remote.remote_list_endpoint(remote_source), api_key, params=params)
+USER_AGENT = 'BizyAir-Skill/1.0'
 
-def find_remote_model_by_id(api_key: str, bizy_model_id: str | int, *, remote_source: str='community') -> dict[str, Any] | None:
-    """在社区/官方列表中按 ID 查找对象。先不限类型搜一页（100 条），找不到再按类型各搜一页。"""
+_PLACEHOLDER_API_KEYS = {
+    'your_api_key_here',
+    'your_bizyair_api_key_here',
+    'your_api_key',
+    'your_bizyair_key',
+    'your_bizyair_api_key',
+    '<your_api_key>',
+    '<your_bizyair_api_key>',
+    'bizyair_api_key',
+    'replace_me',
+}
+
+def is_placeholder_api_key(value: str | None) -> bool:
+    normalized = str(value or '').strip()
+    if not normalized:
+        return True
+    plain = normalized.strip('<>').strip()
+    lowered = plain.lower()
+    if lowered in _PLACEHOLDER_API_KEYS:
+        return True
+    token = re.sub(r'[\s_-]+', '_', lowered)
+    return token.startswith('your_') and 'key' in token
+
+def comma_values(value: str | list[str] | tuple[str, ...] | None) -> list[str]:
+    if not value:
+        return []
+    if isinstance(value, str):
+        raw = value.split(',')
+    else:
+        raw = list(value)
+    result: list[str] = []
+    for item in raw:
+        text = str(item or '').strip()
+        if text and text not in result:
+            result.append(text)
+    return result
+
+def fetch_remote_models(*, remote_source: str='community', page: int=1, page_size: int=10, keyword: str | None=None, sort: str | None=None, model_types: str | list[str] | tuple[str, ...] | None=None, base_models: str | list[str] | None=None) -> dict[str, Any]:
+    resolved_sort = sort or ('Auto' if common.normalized_text(remote_source) == 'official' else 'Most Used')
+    params: list[tuple[str, Any]] = [('current', page), ('page_size', page_size), ('sort', resolved_sort)]
+    if keyword is not None:
+        params.append(('keyword', keyword))
+    for model_type in comma_values(model_types):
+        params.append(('model_types', model_type))
+    for base_model in comma_values(base_models):
+        params.append(('base_models', base_model))
+    return safe_request_json_public('GET', remote.remote_list_endpoint(remote_source), params=params)
+
+def collect_rows(fetch_page: Callable[[int, int], tuple[list[Any], int | None]], limit: int | None, max_page_size: int) -> tuple[list[Any], int | None]:
+    size = min(limit or max_page_size, max_page_size)
+    rows: list[Any] = []
+    page = 1
+    while True:
+        batch, total = fetch_page(page, size)
+        rows += batch
+        ended = not batch or (len(rows) >= total if total is not None else len(batch) < size)
+        if ended or (limit is not None and len(rows) >= limit):
+            return rows[:limit], total
+        page += 1
+
+def list_page(result: dict[str, Any], action: str, key: str='list') -> tuple[list[Any], int | None]:
+    data = extract_result_data(require_ok(result, action))
+    return [item for item in data.get(key) or [] if isinstance(item, dict)], data.get('total')
+
+@functools.lru_cache(maxsize=64)
+def find_remote_model_by_id(bizy_model_id: str | int, *, remote_source: str='community') -> dict[str, Any] | None:
     target = str(bizy_model_id)
     sort = 'Auto' if common.normalized_text(remote_source) == 'official' else 'Most Used'
-    # 第一轮：不限类型，覆盖面最广
-    resp = fetch_remote_models(api_key, remote_source=remote_source, page=1, page_size=100, keyword='', sort=sort, model_types=None)
-    items = extract_result_data(resp).get('list', [])
-    for item in items:
-        if str(item.get('id')) == target:
-            return item
-    # 第二轮：按类型各搜一页（某些类型可能不在默认排序前 100）
-    for model_type in ['Application', 'Workflow']:
-        resp = fetch_remote_models(api_key, remote_source=remote_source, page=1, page_size=100, keyword='', sort=sort, model_types=model_type)
-        items = extract_result_data(resp).get('list', [])
-        for item in items:
-            if str(item.get('id')) == target:
-                return item
+    for model_types, limit in ((None, 100), ('Application', None), ('Workflow', None)):
+        def fetch(page: int, size: int) -> tuple[list[Any], int | None]:
+            data = extract_result_data(fetch_remote_models(remote_source=remote_source, page=page, page_size=size, keyword='', sort=sort, model_types=model_types))
+            return data.get('list') or [], data.get('total')
+        match = next((item for item in collect_rows(fetch, limit, 100)[0] if str(item.get('id')) == target), None)
+        if match:
+            return match
     return None
-
-def resolve_public_remote_target_from_draft_id(api_key: str | None, draft_id: str | int) -> dict[str, Any]:
-    """comfy-ui 链接的 draft_id 无公开 API 可还原为 bizy_model_id，直接返回不支持。"""
-    return {'draft_id': str(draft_id), 'matched': False, 'resolved_bizy_model_id': None, 'reason': 'comfy_ui_workflow_not_supported'}
 
 def fetch_remote_detail(api_key: str, bizy_model_id: str | int) -> dict[str, Any]:
     return safe_request_json('GET', f'{BIZY_MODEL_DETAIL_URL}/{bizy_model_id}/detail', api_key)
 
-def safe_request_json_public(method: str, url: str, *, params: dict[str, Any] | None=None, payload: dict[str, Any] | None=None, headers: dict[str, str] | None=None, timeout: int=DEFAULT_TIMEOUT) -> dict[str, Any]:
+def safe_request_json_public(method: str, url: str, *, params: dict[str, Any] | list[tuple[str, Any]] | None=None, payload: dict[str, Any] | None=None, headers: dict[str, str] | None=None, timeout: int=DEFAULT_TIMEOUT) -> dict[str, Any]:
+    url = common.apply_host_override(url)
     if params:
-        url = url + '?' + urllib.parse.urlencode(params)
+        url = url + '?' + urllib.parse.urlencode(params, doseq=True)
     body = None
-    req_headers = {'Content-Type': 'application/json', 'Accept': 'application/json', 'User-Agent': 'BizyAir-Skill/1.0', 'lang': 'zh'}
+    req_headers = {'Content-Type': 'application/json', 'Accept': 'application/json', 'User-Agent': USER_AGENT, 'lang': common.request_lang()}
     if headers:
         req_headers.update(headers)
     if payload is not None:
@@ -122,9 +153,53 @@ def result_is_ok(result: dict[str, Any] | None) -> bool:
         return status
     return True
 
+def request_error_message(result: dict[str, Any] | None) -> str:
+    if not isinstance(result, dict):
+        return 'request failed'
+    error = result.get('error')
+    if isinstance(error, dict):
+        message = error.get('message') or error.get('detail')
+        if message:
+            return str(message)
+        if error:
+            return json.dumps(error, ensure_ascii=False)
+    elif error:
+        return str(error)
+    status = result.get('status')
+    return f'HTTP {status}' if status else 'request failed'
+
+def auth_error_status(result: dict[str, Any] | None) -> int | None:
+    if not isinstance(result, dict):
+        return None
+    status = result.get('status')
+    if status in (401, 403):
+        return int(status)
+    return None
+
+def auth_error_from_raw(raw: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not isinstance(raw, dict):
+        return None
+    for key in ('detail_error', 'webapp_detail_error'):
+        error = raw.get(key)
+        if isinstance(error, dict) and error.get('status') in (401, 403):
+            return {'status': int(error.get('status')), 'source': key, 'message': request_error_message({'error': error.get('error')})}
+    return None
+
+def require_ok(result: dict[str, Any] | None, action: str) -> dict[str, Any]:
+    if result_is_ok(result):
+        return result or {}
+    payload = {
+        'error': 'REMOTE_REQUEST_FAILED',
+        'action': action,
+        'http_status': result.get('status') if isinstance(result, dict) else None,
+        'message': request_error_message(result),
+    }
+    print(json.dumps(payload, ensure_ascii=False), file=sys.stderr)
+    sys.exit(1)
+
 def fetch_remote_webapp_detail(api_key: str, webapp_id: str | int) -> dict[str, Any]:
-    headers = {'Accept': 'application/json', 'User-Agent': 'BizyAir-Skill/1.0'}
-    return safe_request_json_public('GET', f'https://bizyair.cn/api/x/v1/webapp/{webapp_id}', headers=headers)
+    url = WEBAPP_DETAIL_URL_TEMPLATE.format(webapp_id=webapp_id)
+    return request_json('GET', url, api_key)
 
 def fetch_remote_version_detail(api_key: str, version_id: str | int) -> dict[str, Any]:
     return request_json('GET', f'{BIZY_MODEL_DETAIL_URL}/versions/{version_id}', api_key)
@@ -132,7 +207,7 @@ def fetch_remote_version_detail(api_key: str, version_id: str | int) -> dict[str
 def fetch_remote_workflow(api_key: str, version_id: str | int) -> dict[str, Any]:
     return request_json('GET', f'{RESOLVE_VERSION_URL}/{version_id}', api_key)
 
-_WORKFLOW_URL_ALLOWED_HOSTS = {'bizyair-prod.oss-cn-shanghai.aliyuncs.com', 'bizyair.cn', 'api.bizyair.cn'}
+_WORKFLOW_URL_ALLOWED_HOSTS = common.WORKFLOW_URL_ALLOWED_HOSTS
 
 def fetch_remote_workflow_from_url(url: str | None) -> dict[str, Any]:
     target = str(url or '').strip()
@@ -142,7 +217,7 @@ def fetch_remote_workflow_from_url(url: str | None) -> dict[str, Any]:
     host = (parsed.hostname or '').lower()
     if not any(host == allowed or host.endswith('.' + allowed) for allowed in _WORKFLOW_URL_ALLOWED_HOSTS):
         return {'ok': False, 'error': f'blocked_host: {host}'}
-    req = urllib.request.Request(target, headers={'User-Agent': 'Mozilla/5.0'})
+    req = urllib.request.Request(target, headers={'User-Agent': USER_AGENT})
     try:
         with urllib.request.urlopen(req, timeout=DEFAULT_TIMEOUT) as resp:
             raw = resp.read().decode('utf-8')
@@ -153,10 +228,11 @@ def fetch_remote_workflow_from_url(url: str | None) -> dict[str, Any]:
         return {'ok': False, 'error': str(exc)}
 
 def safe_request_json(method: str, url: str, api_key: str, *, params: dict[str, Any] | None=None, payload: dict[str, Any] | None=None, headers: dict[str, str] | None=None, timeout: int=DEFAULT_TIMEOUT) -> dict[str, Any]:
+    url = common.apply_host_override(url)
     if params:
         url = url + '?' + urllib.parse.urlencode(params)
     body = None
-    req_headers = {'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json', 'lang': 'zh'}
+    req_headers = {'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json', 'lang': common.request_lang(), 'User-Agent': USER_AGENT}
     if headers:
         req_headers.update(headers)
     if payload is not None:
@@ -179,139 +255,109 @@ def safe_request_json(method: str, url: str, api_key: str, *, params: dict[str, 
         return {'ok': False, 'status': None, 'error': {'message': str(e)}}
 
 def diagnose_remote_numeric_id(api_key: str | None, raw_id: str) -> dict[str, Any]:
-    result: dict[str, Any] = {'input_id': str(raw_id), 'is_numeric': str(raw_id).isdigit(), 'matched_remote_bizy_model': None, 'matched_local_web_app': None, 'suspected_id_kind': None, 'guidance': []}
-    if not str(raw_id).isdigit():
+    result: dict[str, Any] = {'input_id': str(raw_id), 'is_numeric': bool(number(raw_id)), 'matched_remote_bizy_model': None, 'matched_webapp': None, 'matched_local_web_app': None, 'suspected_id_kind': None, 'guidance': []}
+    if not number(raw_id):
         result['suspected_id_kind'] = 'non_numeric'
-        result['guidance'] = ['我看了一下，你给的这个 ID 不是纯数字，系统没法直接精准定位哦。', '最稳妥的办法是你直接把完整的网页链接发给我，或者多告诉我一点它是干嘛的，我再去帮你找～']
+        result['guidance'] = ['I checked and the ID you gave is not purely numeric, so the system cannot pinpoint it directly.', 'The safest way is to send me the full page link, or tell me a bit more about what it does, and I will look it up for you~']
         return result
     if api_key:
-        community = find_remote_model_by_id(api_key, str(raw_id), remote_source='community')
-        official = None if community else find_remote_model_by_id(api_key, str(raw_id), remote_source='official')
+        webapp = fetch_remote_webapp_detail(api_key, str(raw_id))
+        webapp_data = extract_result_data(webapp)
+        if webapp_data.get('id'):
+            result['matched_webapp'] = {
+                'id': webapp_data.get('id'),
+                'name': webapp_data.get('name'),
+                'base_model': webapp_data.get('base_model'),
+                'ref_bizy_model_id': webapp_data.get('ref_bizy_model_id'),
+            }
+            result['suspected_id_kind'] = 'webapp_version_id'
+            result['guidance'] = ['This numeric ID is the version ID of an app page (webapp version) and can be used directly for info / prefill / run.', 'It may collide with some model asset ID in the model hub; use model-detail to look up model hub objects.']
+            model_detail = fetch_remote_detail(api_key, str(raw_id))
+            model_data = extract_result_data(model_detail)
+            if model_data.get('id'):
+                result['id_collision'] = {'requested_id': str(raw_id), 'model': {'id': model_data.get('id'), 'name': model_data.get('name'), 'type': model_data.get('type')}, 'webapp': result['matched_webapp'], 'resolution': 'webapp_app_version'}
+        community = find_remote_model_by_id(str(raw_id), remote_source='community')
+        official = None if community else find_remote_model_by_id(str(raw_id), remote_source='official')
         matched = community or official
         if matched:
             result['matched_remote_bizy_model'] = search.summarize_remote_candidate(matched)
-            result['suspected_id_kind'] = 'remote_bizy_model_id'
-            result['guidance'] = ['对上号啦～这个数字 ID 在库里是有的，我接着顺藤摸瓜去帮你查它的详细信息。稍等哈～']
+            if result['suspected_id_kind'] == 'webapp_version_id':
+                result['id_collision'] = {'requested_id': str(raw_id), 'model': {'id': matched.get('id'), 'name': matched.get('name'), 'type': matched.get('type')}, 'webapp': result['matched_webapp'], 'resolution': 'webapp_app_version'}
+            else:
+                result['suspected_id_kind'] = 'remote_bizy_model_id'
+                result['guidance'] = ['Matched it~ this numeric ID exists in the catalog, so I will follow the thread and fetch its details. One moment~']
             return result
+    if result['suspected_id_kind'] == 'webapp_version_id':
+        return result
     result['suspected_id_kind'] = 'unknown_numeric_id_or_web_app_id'
-    result['guidance'] = ['哎呀，这个数字 ID 在公开库里没找到对应的东西。', '为了稳妥起见，我先不闭着眼睛瞎跑了。', '你看看手头有没有完整的链接，直接发给我，咱们再试一次！']
+    result['guidance'] = ['Hmm, this numeric ID has no match in the public catalog.', 'To be on the safe side, I will not run blind.', 'Check whether you have the full link and send it over, so we can try again!']
     return result
 
-def read_bizyair_entry_from_skill_config() -> dict[str, Any]:
-    cfg = load_config_json()
-    entry = cfg.get('credentials', {})
-    return entry if isinstance(entry, dict) else {}
-
-def read_key_from_skill_config() -> str | None:
-    entry = read_bizyair_entry_from_skill_config()
-    api_key = entry.get('api_key')
-    if isinstance(api_key, str) and api_key.strip():
-        return api_key.strip()
-    # 多 key 模式：取第一个
-    api_keys = entry.get('api_keys')
-    if isinstance(api_keys, list) and api_keys:
-        first = api_keys[0]
-        if isinstance(first, str) and first.strip():
-            return first.strip()
-    return None
-
-def read_all_keys_from_skill_config() -> list[str]:
-    """读取所有配置的 API Key（支持单 key 和多 key 模式）。"""
-    entry = read_bizyair_entry_from_skill_config()
-    keys: list[str] = []
-    # 多 key 模式
-    api_keys = entry.get('api_keys')
-    if isinstance(api_keys, list):
-        for k in api_keys:
-            if isinstance(k, str) and k.strip():
-                keys.append(k.strip())
-    # 单 key 模式（兼容）
-    api_key = entry.get('api_key')
-    if isinstance(api_key, str) and api_key.strip():
-        if api_key.strip() not in keys:
-            keys.insert(0, api_key.strip())
-    return keys
-
-def resolve_all_api_keys(provided: str | None) -> list[str]:
-    """解析所有可用 key（CLI > env > config），返回列表。"""
-    keys: list[str] = []
-    placeholders = {'your_api_key_here', '<your_api_key>', 'YOUR_API_KEY', 'BIZYAIR_API_KEY'}
-    if provided:
-        normalized = provided.strip()
-        if normalized and normalized not in placeholders:
-            keys.append(normalized)
-    env = os.environ.get('BIZYAIR_API_KEY', '').strip()
-    if env and env not in keys:
-        keys.append(env)
-    for k in read_all_keys_from_skill_config():
-        if k not in keys:
-            keys.append(k)
-    return keys
-
 def _load_retryable_codes() -> tuple[set[int], set[int]]:
-    """从 config/error_codes.json 加载可重试错误码。"""
     config_dir = Path(__file__).resolve().parent.parent / 'config'
-    ec_file = config_dir / 'error_codes.json'
-    if ec_file.exists():
-        data = json.loads(ec_file.read_text(encoding='utf-8'))
-        biz = {int(k) for k in (data.get('retryable_biz_codes') or {}).keys()}
-        http = set(data.get('retryable_http_codes') or [])
-        return biz, http
-    # fallback
-    return {20049, 20050, 20051, 30039, 30040, 30015, 30016, 30018, 50600, 50601, 50602, 50603, 50604}, {429, 402}
+    data = json.loads((config_dir / 'error_codes.json').read_text(encoding='utf-8'))
+    biz = {int(k) for k in (data.get('retryable_biz_codes') or {}).keys()}
+    http = set(data.get('retryable_http_codes') or [])
+    return biz, http
 
 _RETRYABLE_BIZ_CODES, _RETRYABLE_HTTP_CODES = _load_retryable_codes()
 
-def is_retryable_error(result: dict[str, Any]) -> bool:
-    """判断一个 safe_request_json 的返回是否是可重试错误（换 key 可能恢复）。"""
-    if result.get('ok'):
-        return False
-    http_status = result.get('status')
-    if http_status in _RETRYABLE_HTTP_CODES:
-        return True
-    error = result.get('error') or {}
-    biz_code = error.get('code') if isinstance(error, dict) else None
-    if isinstance(biz_code, int) and biz_code in _RETRYABLE_BIZ_CODES:
-        return True
-    return False
+def _valid_key(value: str | None) -> str | None:
+    normalized = str(value or '').strip()
+    if normalized and (not is_placeholder_api_key(normalized)):
+        return normalized
+    return None
+
+def _resolve_key_with_source(provided: str | None) -> tuple[str | None, str]:
+    # 惰性按优先级查找：CLI 参数 > 环境变量 > 用户私密文件，命中前两项时不读磁盘
+    key = _valid_key(provided)
+    if key:
+        return key, 'cli'
+    key = _valid_key(os.environ.get('BIZYAIR_API_KEY'))
+    if key:
+        return key, 'env'
+    key = _valid_key(paths.read_api_key_file())
+    if key:
+        return key, 'file'
+    return None, 'none'
 
 def resolve_api_key(provided: str | None) -> str | None:
-    if provided:
-        normalized = provided.strip()
-        placeholders = {'your_api_key_here', '<your_api_key>', 'YOUR_API_KEY', 'BIZYAIR_API_KEY'}
-        if normalized and normalized not in placeholders:
-            return normalized
-    env = os.environ.get('BIZYAIR_API_KEY', '').strip()
-    if env:
-        return env
-    return read_key_from_skill_config()
+    return _resolve_key_with_source(provided)[0]
 
 def get_key_source(provided: str | None) -> str:
-    if provided:
-        normalized = provided.strip()
-        placeholders = {'your_api_key_here', '<your_api_key>', 'YOUR_API_KEY', 'BIZYAIR_API_KEY'}
-        if normalized and normalized not in placeholders:
-            return 'cli'
-    if os.environ.get('BIZYAIR_API_KEY', '').strip():
-        return 'env'
-    if read_key_from_skill_config():
-        return 'skill_config'
-    return 'none'
+    return _resolve_key_with_source(provided)[1]
+
+def no_key_guidance() -> dict[str, Any]:
+    key_file = paths.display_path(paths.resolve_api_key_path())
+    return {
+        'supported_inputs': {
+            'env': 'BIZYAIR_API_KEY',
+            'file': key_file,
+            'cli': '--api-key YOUR_BIZYAIR_KEY',
+        },
+        'recommended': f'Set BIZYAIR_API_KEY in your environment, or save the key in {key_file} (chmod 600)',
+    }
 
 def require_api_key(provided: str | None) -> str:
     key = resolve_api_key(provided)
     if key:
         return key
-    print(json.dumps({'error': 'NO_API_KEY', 'message': 'No BizyAir API key configured', 'supported_inputs': {'cli': '--api-key YOUR_BIZYAIR_KEY', 'env': 'BIZYAIR_API_KEY', 'skill_config': f'{common.config_display_path()} -> credentials.api_key'}, 'recommended': f'Save the key to {common.config_display_path()} at credentials.api_key for reusable local skill runs', 'steps': ['1. Get BizyAir API key', f"2. Quick test: {common.local_script_command('dispatch.py', '--check', '--api-key', 'YOUR_BIZYAIR_KEY')}", f'3. Recommended: save it to {common.config_display_path()} under credentials.api_key', '4. Or set env BIZYAIR_API_KEY for the current shell/session']}, ensure_ascii=False))
+    guidance = no_key_guidance()
+    key_file = guidance['supported_inputs']['file']
+    print(json.dumps({
+        'error': 'NO_API_KEY',
+        'message': 'No BizyAir API key configured',
+        **guidance,
+        'steps': [
+            '1. Get a BizyAir API key from https://www.bizyair.ai',
+            '2. Set BIZYAIR_API_KEY in your terminal (macOS/Linux: export BIZYAIR_API_KEY="sk-..."; Windows PowerShell: $env:BIZYAIR_API_KEY="sk-..." or setx BIZYAIR_API_KEY "sk-...")',
+            f'   Or save the key to {key_file} (chmod 600 on macOS/Linux; useful in agent tools that strip environment variables)',
+            f"3. Verify: {common.local_script_command('cli.py', 'check')}",
+        ],
+    }, ensure_ascii=False))
     sys.exit(1)
 
 def request_json(method: str, url: str, api_key: str, *, params: dict[str, Any] | None=None, payload: dict[str, Any] | None=None, headers: dict[str, str] | None=None, timeout: int=DEFAULT_TIMEOUT) -> dict[str, Any]:
-    """向 BizyAir 发起认证请求，返回与 safe_request_json 相同的信封格式。
-
-    成功时返回 {ok: True, status: 200, data: {...}}；
-    失败时返回 {ok: False, status: ..., error: ...}。
-    所有调用方统一使用 extract_result_data() 解包业务数据。
-    """
     return safe_request_json(method, url, api_key, params=params, payload=payload, headers=headers, timeout=timeout)
 
 def generate_seed() -> int:
@@ -321,7 +367,6 @@ def get_upload_token(api_key: str, file_name: str) -> dict[str, Any]:
     return request_json('GET', UPLOAD_TOKEN_URL, api_key, params={'file_name': file_name, 'file_type': 'inputs'})
 
 def upload_to_oss(file_path: str, token_inner: dict[str, Any]) -> None:
-    """上传文件到 OSS。token_inner 是 extract_result_data(token_resp) 解包后的内层数据。"""
     file_info = token_inner['file']
     storage = token_inner['storage']
     object_key = file_info['object_key']
@@ -365,12 +410,21 @@ def commit_input(api_key: str, file_name: str, object_key: str) -> str:
         sys.exit(1)
     return url
 
+def local_file_issues(files: dict[str, list[str]]) -> list[dict[str, Any]]:
+    issues = []
+    for flag, paths in files.items():
+        for path in paths or []:
+            if not Path(str(path)).is_file():
+                reason = 'is a URL; download it first, or put the URL straight into the field with --param <key>=<url>' if '://' in str(path) else 'does not exist'
+                issues.append({'error': 'FILE_NOT_FOUND', 'param': flag, 'file': str(path), 'message': f'{flag} needs a local file; {str(path)!r} {reason}.'})
+    return issues
+
+
 def upload_input_file(api_key: str, file_path: str) -> str:
-    """上传文件到 OSS，返回真实 HTTP URL。所有文件统一走 OSS 直传 + commit。"""
     p = Path(file_path)
     if not p.exists():
-        print(json.dumps({'error': 'FILE_NOT_FOUND', 'message': str(file_path)}, ensure_ascii=False), file=sys.stderr)
-        sys.exit(1)
+        print(json.dumps({'error': 'FILE_NOT_FOUND', 'message': f'Local upload file does not exist: {file_path}'}, ensure_ascii=False), file=sys.stderr)
+        sys.exit(2)
     token_resp = get_upload_token(api_key, p.name)
     if not result_is_ok(token_resp):
         print(json.dumps({'error': 'UPLOAD_FAILED', 'message': 'Failed to get upload token', 'detail': token_resp.get('error') if isinstance(token_resp, dict) else str(token_resp)}, ensure_ascii=False), file=sys.stderr)
@@ -378,6 +432,121 @@ def upload_input_file(api_key: str, file_path: str) -> str:
     token_inner = extract_result_data(token_resp)
     upload_to_oss(str(p), token_inner)
     return commit_input(api_key, p.name, token_inner['file']['object_key'])
+
+
+_CRC64_ECMA_POLY = 0xC96C5795D7870F42
+
+
+def _crc64_tables() -> tuple[list[int], ...]:
+    base: list[int] = []
+    for index in range(256):
+        value = index
+        for _ in range(8):
+            value = (value >> 1) ^ (_CRC64_ECMA_POLY if value & 1 else 0)
+        base.append(value)
+    tables = [base]
+    for _ in range(7):
+        previous = tables[-1]
+        tables.append([base[previous[index] & 0xFF] ^ (previous[index] >> 8) for index in range(256)])
+    return tuple(tables)
+
+
+_CRC64_TABLES = _crc64_tables()
+
+
+def _crc64_update(crc: int, data: bytes) -> int:
+    length = len(data)
+    end = length - (length % 8)
+    tables = _CRC64_TABLES
+    index = 0
+    while index < end:
+        crc ^= int.from_bytes(data[index:index + 8], 'little')
+        crc = (tables[7][crc & 0xFF] ^ tables[6][(crc >> 8) & 0xFF]
+               ^ tables[5][(crc >> 16) & 0xFF] ^ tables[4][(crc >> 24) & 0xFF]
+               ^ tables[3][(crc >> 32) & 0xFF] ^ tables[2][(crc >> 40) & 0xFF]
+               ^ tables[1][(crc >> 48) & 0xFF] ^ tables[0][(crc >> 56) & 0xFF])
+        index += 8
+    table = tables[0]
+    for byte in data[end:]:
+        crc = table[(crc ^ byte) & 0xFF] ^ (crc >> 8)
+    return crc
+
+
+def crc64_ecma(data: bytes) -> int:
+    return _crc64_update(0xFFFFFFFFFFFFFFFF, data) ^ 0xFFFFFFFFFFFFFFFF
+
+
+def model_file_signature(file_path: str, *, chunk_size: int = 4 * 1024 * 1024,
+                         progress: Any = None, progress_interval: int = 64 * 1024 * 1024) -> dict[str, Any]:
+    md5 = hashlib.md5()
+    crc = 0xFFFFFFFFFFFFFFFF
+    size = 0
+    total = Path(file_path).stat().st_size
+    reported = 0
+    with open(file_path, 'rb') as handle:
+        while True:
+            chunk = handle.read(chunk_size)
+            if not chunk:
+                break
+            size += len(chunk)
+            md5.update(chunk)
+            crc = _crc64_update(crc, chunk)
+            if progress and size - reported >= progress_interval:
+                reported = size
+                progress(size, total)
+    crc ^= 0xFFFFFFFFFFFFFFFF
+    md5_b64 = base64.b64encode(md5.digest()).decode('ascii')
+    sign = hashlib.sha256(f'{md5_b64}{crc}'.encode('ascii')).hexdigest()
+    if progress:
+        progress(size, total)
+    return {'sign': sign, 'md5_b64': md5_b64, 'size': size}
+
+
+def clear_model_upload_checkpoint(checkpoint_path: str) -> None:
+    oss_multipart.delete_checkpoint(Path(checkpoint_path))
+
+
+def fetch_model_file_token(api_key: str, sign: str, model_type: str) -> dict[str, Any]:
+    url = common.MODEL_FILE_SIGN_URL.format(sign=sign)
+    return safe_request_json('GET', url, api_key, params={'type': model_type})
+
+
+def commit_model_file(api_key: str, *, sign: str, object_key: str, md5_b64: str, model_type: str) -> dict[str, Any]:
+    return safe_request_json('POST', common.MODEL_FILE_COMMIT_URL, api_key, payload={
+        'sign': sign,
+        'object_key': object_key,
+        'md5_hash': md5_b64,
+        'type': model_type,
+    })
+
+
+def create_model(api_key: str, *, name: str, model_type: str, versions: list[dict[str, Any]]) -> dict[str, Any]:
+    return safe_request_json('POST', common.MODEL_CREATE_URL, api_key, payload={
+        'name': name,
+        'type': model_type,
+        'versions': versions,
+    })
+
+
+def model_exists(api_key: str, name: str, model_type: str) -> bool:
+    resp = safe_request_json('GET', common.MODEL_EXISTS_URL, api_key, params={'name': name, 'type': model_type})
+    if result_is_ok(resp):
+        return True
+    error = resp.get('error')
+    if resp.get('status') == 404 or (isinstance(error, dict) and error.get('code') == 20224):
+        return False
+    require_ok(resp, 'model-exists')
+
+
+def fetch_base_models(api_key: str) -> list[str]:
+    data = extract_result_data(require_ok(safe_request_json('GET', common.BASE_MODEL_DICT_URL, api_key), 'base-model-dictionary'))
+    models = []
+    for item in data.get('base_models') or []:
+        value = item.get('value') if isinstance(item, dict) else item
+        text = str(value or '').strip()
+        if text and text not in models:
+            models.append(text)
+    return models
 
 def coerce_value(value: str) -> Any:
     low = value.lower()
@@ -392,158 +561,25 @@ def coerce_value(value: str) -> Any:
     except ValueError:
         return value
 
-def build_remote_run_payload(bizy_model_id: str, preflight: dict[str, Any], args: argparse.Namespace, uploaded_urls: list[str] | None=None, uploaded_audios: list[str] | None=None, uploaded_videos: list[str] | None=None) -> dict[str, Any]:
-    detail_data = extract_result_data(preflight.get('detail'))
-    execution_target = preflight.get('execution_target') or {}
-    runtime_webapp_detail = execution_target.get('webapp_detail') or preflight.get('webapp_detail')
-    webapp_detail_data = extract_result_data(runtime_webapp_detail)
-    version_data = extract_result_data(preflight.get('version_detail'))
-    resolved_contract = preflight.get('resolved_contract') or (preflight.get('summary') or {}).get('resolved_contract') or contract.resolve_remote_input_contract(execution_target=execution_target, webapp_detail=preflight.get('webapp_detail'), workflow=preflight.get('workflow'))
-    input_values: dict[str, Any] = {}
-    uploaded_urls = list(uploaded_urls or [])
-    uploaded_audios = list(uploaded_audios or [])
-    uploaded_videos = list(uploaded_videos or [])
-    contract_bindings = resolved_contract.get('bindings') or {}
-    logical_bindings = contract_bindings.get('logical') or {}
-    media_slot_bindings = contract_bindings.get('media_slots') or {}
-    binding_field_map = contract.contract_field_by_binding_key(resolved_contract)
-    if webapp_detail_data:
-        image_index = 0
-        audio_index = 0
-        video_index = 0
-        field_alias_map: dict[str, str] = {}
-        bound_media_keys = {'image': set(), 'audio': set(), 'video': set()}
-        for node in webapp_detail_data.get('input_nodes', []) or []:
-            variable_name = node.get('variable_name')
-            if not variable_name:
-                continue
-            variable_key = str(variable_name)
-            field_name = str(node.get('field_name') or '').lower()
-            field_label = str(node.get('field_label') or '').lower()
-            field_type = str(node.get('field_type') or '').lower()
-            field_value = node.get('field_value')
-            media_slot_type = contract.classify_remote_media_slot(node)
-            contract_field = binding_field_map.get(variable_key) or {}
-            logical_name = str(contract_field.get('logical_name') or '')
-            if field_name:
-                field_alias_map[field_name] = variable_key
-            if field_label:
-                field_alias_map[field_label] = variable_key
-            # 媒体槽绑定
-            if uploaded_urls and image_index < len(uploaded_urls) and (media_slot_type == 'image' or variable_key in (media_slot_bindings.get('image') or [])):
-                input_values[variable_key] = uploaded_urls[image_index]
-                image_index += 1
-                bound_media_keys['image'].add(variable_key)
-                continue
-            if uploaded_audios and audio_index < len(uploaded_audios) and (media_slot_type == 'audio' or variable_key in (media_slot_bindings.get('audio') or [])):
-                input_values[variable_key] = uploaded_audios[audio_index]
-                audio_index += 1
-                bound_media_keys['audio'].add(variable_key)
-                continue
-            if uploaded_videos and video_index < len(uploaded_videos) and (media_slot_type == 'video' or variable_key in (media_slot_bindings.get('video') or [])):
-                input_values[variable_key] = uploaded_videos[video_index]
-                video_index += 1
-                bound_media_keys['video'].add(variable_key)
-                continue
-            # 标准参数 override（duration/aspect_ratio 等）
-            override_value = None
-            if logical_name and logical_name in logical_bindings and (variable_key in (logical_bindings.get(logical_name) or [])):
-                override_value = remote.match_remote_field_override(logical_name, args)
-            if override_value is None:
-                override_value = remote.match_remote_field_override(field_name or field_label, args)
-            if override_value is not None:
-                input_values[variable_key] = override_value
-                continue
-            # 隐藏的媒体槽跳过
-            if media_slot_type is not None and field_type == 'hidden':
-                continue
-            # seed 字段兜底
-            is_seed_field = logical_name == 'seed' or contract.is_remote_seed_field(field_name, field_label)
-            empty_seed_value = field_value is None or field_value == '' or (not isinstance(field_value, bool) and field_value == 0) or field_value == '0'
-            if is_seed_field and empty_seed_value:
-                input_values[variable_key] = generate_seed()
-                continue
-            # 默认值保留
-            input_values[variable_key] = field_value
-        # 补充未绑定的媒体槽
-        for key in list(media_slot_bindings.get('image') or []):
-            if key in bound_media_keys['image'] or image_index >= len(uploaded_urls):
-                continue
-            input_values[str(key)] = uploaded_urls[image_index]
-            image_index += 1
-        for key in list(media_slot_bindings.get('audio') or []):
-            if key in bound_media_keys['audio'] or audio_index >= len(uploaded_audios):
-                continue
-            input_values[str(key)] = uploaded_audios[audio_index]
-            audio_index += 1
-        for key in list(media_slot_bindings.get('video') or []):
-            if key in bound_media_keys['video'] or video_index >= len(uploaded_videos):
-                continue
-            input_values[str(key)] = uploaded_videos[video_index]
-            video_index += 1
-        # --prompt 兼容：写入所有 customtext 类型的非负向文本字段（会被后面的 --param 覆盖）
-        user_prompt = getattr(args, 'prompt', None)
-        if user_prompt:
-            text_field_types = {'customtext', 'textarea', 'text', 'string'}
-            for node in webapp_detail_data.get('input_nodes', []) or []:
-                vn = node.get('variable_name')
-                if not vn:
-                    continue
-                ft = str(node.get('field_type') or '').lower()
-                fn = str(node.get('field_name') or '').lower()
-                fl = str(node.get('field_label') or '').lower()
-                if ft not in text_field_types:
-                    continue
-                if contract.is_negative_prompt_key(fn, fl):
-                    continue
-                input_values[str(vn)] = user_prompt
-        # --param 精确覆盖（最高优先级）
-        for item in getattr(args, 'param', None) or []:
-            if '=' not in item:
-                continue
-            (key, value) = item.split('=', 1)
-            resolved_key = field_alias_map.get(str(key).strip().lower(), key)
-            input_values[resolved_key] = coerce_value(value)
-        return {'web_app_id': webapp_detail_data.get('id'), 'backend_id': 0, 'client_id': ''.join((random.choice('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789') for _ in range(25))), 'suppress_preview_output': False, 'input_values': input_values}
-    # 无 webapp_detail 的 fallback 路径
-    for (key, url) in zip(list(media_slot_bindings.get('image') or []), uploaded_urls):
-        input_values[str(key)] = url
-    for (key, url) in zip(list(media_slot_bindings.get('audio') or []), uploaded_audios):
-        input_values[str(key)] = url
-    for (key, url) in zip(list(media_slot_bindings.get('video') or []), uploaded_videos):
-        input_values[str(key)] = url
-    for item in getattr(args, 'param', None) or []:
-        if '=' not in item:
-            continue
-        (key, value) = item.split('=', 1)
-        input_values[str(key)] = coerce_value(value)
-    payload: dict[str, Any] = {'bizy_model_id': int(bizy_model_id) if str(bizy_model_id).isdigit() else bizy_model_id, 'input_values': input_values}
-    identity_candidates = {'version_id': preflight.get('version_id') or version_data.get('id') or detail_data.get('bizy_model_version_id') or detail_data.get('version_id'), 'sign': version_data.get('sign') or detail_data.get('sign'), 'draft_id': version_data.get('draft_id') or detail_data.get('draft_id'), 'web_app_id': detail_data.get('web_app_id') or version_data.get('web_app_id'), 'bizy_model_version_id': version_data.get('bizy_model_version_id') or detail_data.get('bizy_model_version_id'), 'path': version_data.get('path') or detail_data.get('path'), 'file_name': version_data.get('file_name') or detail_data.get('file_name')}
-    for (key, value) in identity_candidates.items():
-        if value not in (None, '', [], {}):
-            payload[key] = value
-    media_slot_bindings = contract_bindings.get('media_slots') or {}
-    if media_slot_bindings.get('image'):
-        payload['expected_image_slots'] = len(media_slot_bindings['image'])
-    if media_slot_bindings.get('audio'):
-        payload['expected_audio_slots'] = len(media_slot_bindings['audio'])
-    if media_slot_bindings.get('video'):
-        payload['expected_video_slots'] = len(media_slot_bindings['video'])
-    return payload
+def build_remote_run_payload(webapp_detail_data: dict[str, Any], args: argparse.Namespace, media: dict[str, list[str]]) -> dict[str, Any]:
+    plan = remote.plan_app_inputs(remote.app_input_nodes(webapp_detail_data), args, media=media)
+    input_values = {row['key']: row['value'] for row in plan['rows'] if row['set_by'] or not row['hidden_media']}
+    return {'web_app_id': webapp_detail_data.get('id'), 'backend_id': 0, 'client_id': ''.join((random.choice('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789') for _ in range(25))), 'suppress_preview_output': False, 'input_values': input_values}
 
-def create_remote_task_attempt(api_key: str, bizy_model_id: str, preflight: dict[str, Any], args: argparse.Namespace, uploaded_urls: list[str] | None=None, uploaded_audios: list[str] | None=None, uploaded_videos: list[str] | None=None, *, use_async: bool=True) -> dict[str, Any]:
+def create_remote_task_attempt(api_key: str, webapp_detail_data: dict[str, Any], args: argparse.Namespace, media: dict[str, list[str]], *, use_async: bool=True) -> dict[str, Any]:
     headers = {}
     if use_async:
         headers['X-Bizyair-Task-Async'] = 'enable'
-    payload = build_remote_run_payload(bizy_model_id, preflight, args, uploaded_urls=uploaded_urls, uploaded_audios=uploaded_audios, uploaded_videos=uploaded_videos)
+    payload = build_remote_run_payload(webapp_detail_data, args, media)
     result = safe_request_json('POST', CREATE_URL, api_key, payload=payload, headers=headers, timeout=120)
     return {'payload': payload, 'result': result, 'auth_mode': 'api_key', 'submit_route': 'openapi_create_api_key'}
 
 def query_detail(api_key: str, request_id: str) -> dict[str, Any]:
-    return request_json('GET', DETAIL_URL, api_key, params={'requestId': request_id})
+    return request_json('GET', DETAIL_URL.format(request_id=request_id), api_key)
+
 
 def query_outputs(api_key: str, request_id: str) -> dict[str, Any]:
-    return request_json('GET', OUTPUTS_URL, api_key, params={'requestId': request_id})
+    return request_json('GET', OUTPUTS_URL.format(request_id=request_id), api_key)
 
 def normalize_output_extension(ext: str | None) -> str | None:
     if not ext:
@@ -584,95 +620,123 @@ def resolve_download_output_path(output_path: str, *, content_type: str | None=N
     return out.with_name(f'{out.name}{inferred_ext}')
 
 def download_file(url: str, output_path: str, *, preferred_ext: str | None=None) -> str:
+    import http.client
     import shutil as _shutil
-    with urllib.request.urlopen(url, timeout=300) as resp:
-        final_url = resp.geturl() or url
-        content_type = resp.headers.get('Content-Type')
-        out = resolve_download_output_path(output_path, content_type=content_type, source_url=final_url, preferred_ext=preferred_ext)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        with open(out, 'wb') as f:
-            _shutil.copyfileobj(resp, f, length=8 * 1024 * 1024)
-    return str(out.resolve())
+    import urllib.error
+    attempts = 3
+    last_exc: Exception | None = None
+    for attempt in range(attempts):
+        try:
+            req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT})
+            with urllib.request.urlopen(req, timeout=300) as resp:
+                final_url = resp.geturl() or url
+                content_type = resp.headers.get('Content-Type')
+                out = resolve_download_output_path(output_path, content_type=content_type, source_url=final_url, preferred_ext=preferred_ext)
+                out.parent.mkdir(parents=True, exist_ok=True)
+                with open(out, 'wb') as f:
+                    _shutil.copyfileobj(resp, f, length=8 * 1024 * 1024)
+            return str(out.resolve())
+        except urllib.error.HTTPError as exc:
+            last_exc = exc
+            if exc.code < 500 or attempt >= attempts - 1:
+                raise
+        except (urllib.error.URLError, TimeoutError, ConnectionResetError, http.client.HTTPException) as exc:
+            last_exc = exc
+            if attempt >= attempts - 1:
+                raise
+        time.sleep(0.8 * (attempt + 1))
+    if last_exc is not None:
+        raise last_exc
+    raise RuntimeError(f'Download failed: {url}')
 
-def resolve_indexed_output_path(output_path: str | None, *, index: int, total: int, preferred_ext: str | None=None) -> str:
-    default_output_root = resolve_output_root()
-    if total <= 1:
-        if output_path:
-            return output_path
-        inferred_ext = normalize_output_extension(preferred_ext) or '.bin'
-        return str((default_output_root / f'result{inferred_ext}').resolve())
-    if output_path:
-        base_path = Path(output_path)
-        if base_path.exists() and base_path.is_dir():
-            base_path = base_path / 'result'
-    else:
-        base_path = default_output_root / 'result'
-    preferred = normalize_output_extension(preferred_ext)
-    suffix = preferred or base_path.suffix
-    if base_path.suffix:
-        base_name = base_path.stem
-        return str(base_path.with_name(f'{base_name}-{index:02d}{suffix or base_path.suffix}').resolve())
-    return str(base_path.with_name(f"{base_path.name}-{index:02d}{suffix or ''}").resolve())
+OUTPUT_FILE_EXTENSIONS = frozenset({'.png', '.jpg', '.jpeg', '.webp', '.gif', '.mp4', '.mov', '.webm', '.mkv', '.m4v', '.mp3', '.wav', '.flac', '.m4a', '.ogg', '.txt', '.json'})
 
-def download_outputs(outputs: list[dict[str, Any]], output_path: str | None) -> list[str]:
-    saved_paths: list[str] = []
-    total = len(outputs)
-    for (index, item) in enumerate(outputs, start=1):
-        object_url = item.get('object_url')
-        if not object_url:
-            raise ValueError(f'output #{index} missing object_url')
-        target_path = resolve_indexed_output_path(output_path, index=index, total=total, preferred_ext=item.get('output_ext'))
-        saved_paths.append(download_file(object_url, target_path, preferred_ext=item.get('output_ext')))
-    return saved_paths
+class Output(NamedTuple):
+    path: Path
+    is_file: bool
 
-def _is_auxiliary_output(object_url: str, saved_path: str) -> bool:
-    """识别过程图 / 占位缩略图（如 rgthree.compare 的 _temp_ 节点输出）。"""
-    url_lower = (object_url or '').lower()
-    if '_temp_' in url_lower or 'rgthree.compare' in url_lower:
-        return True
-    # 文件 < 10KB 且是图片格式，大概率是占位缩略图
-    try:
-        size = Path(saved_path).stat().st_size
-        if size < 10240 and any(saved_path.lower().endswith(ext) for ext in ('.png', '.jpg', '.jpeg', '.webp')):
-            return True
-    except Exception:
-        pass
-    return False
+    def folder(self, request_id: str | None) -> Path:
+        token = re.sub(r'[^0-9A-Za-z._-]+', '-', str(request_id or '')).strip('-')
+        return self.path.parent if self.is_file else self.path / token if token else self.path
 
+    def manifest(self, request_id: str | None) -> Path:
+        return self.path.with_name(self.path.name + '.run.json') if self.is_file else self.folder(request_id) / 'run.json'
 
-def emit_downloaded_outputs(outputs: list[dict[str, Any]], saved_paths: list[str]) -> None:
-    video_exts = ('.mp4', '.mov', '.webm', '.mkv', '.m4v')
-    main_outputs = []
-    aux_outputs = []
-    for (index, saved) in enumerate(saved_paths, start=1):
-        output_meta = outputs[index - 1] if index - 1 < len(outputs) else {}
-        object_url = output_meta.get('object_url') or ''
-        if _is_auxiliary_output(object_url, saved):
-            aux_outputs.append((index, saved, output_meta))
+def output_destination(text: str) -> Output:
+    path = Path(text).expanduser().resolve()
+    named_file = not text.endswith(('/', os.sep)) and not path.is_dir() and path.suffix.lower() in OUTPUT_FILE_EXTENSIONS
+    return Output(path, named_file)
+
+def new_run_dir(slug: str | None, request_id: str | None=None) -> Path:
+    token = re.sub(r'[^0-9A-Za-z._-]+', '-', str(request_id or '')).strip('-') or str(time.time_ns())
+    run_dir = (resolve_output_root() / f"{time.strftime('%Y%m%d-%H%M%S')}-{slug or 'run'}-{token}").resolve()
+    run_dir.mkdir(parents=True, exist_ok=True)
+    return run_dir
+
+def flatten_outputs(outputs: list[dict[str, Any]] | dict[str, Any] | None) -> tuple[list[dict[str, Any]], list[str]]:
+    if isinstance(outputs, dict):
+        media = [{'media_type': kind, 'object_url': str(url), 'output_ext': normalize_output_extension(Path(urllib.parse.urlparse(str(url)).path).suffix)}
+                 for kind in ('images', 'videos', 'audios') for url in outputs.get(kind) or []]
+        return media, [str(text) for text in outputs.get('texts') or []]
+    return [item for item in outputs or [] if isinstance(item, dict)], []
+
+def save_outputs(outputs: list[dict[str, Any]] | dict[str, Any] | None, out: Output | None, request_id: str | None, *, slug: str | None=None, endpoint: str | None=None, prompt: str | None=None, params: dict[str, Any] | None=None, source_files: list[str] | None=None) -> dict[str, Any]:
+    folder = out.folder(request_id) if out else new_run_dir(slug, request_id)
+    manifest_path = out.manifest(request_id) if out else folder / 'run.json'
+    items, texts = flatten_outputs(outputs)
+    saved: list[dict[str, Any]] = []
+    errors: list[dict[str, Any]] = []
+    for index, item in enumerate(items, start=1):
+        ext = normalize_output_extension(item.get('output_ext')) or ''
+        if out and out.is_file:
+            target = out.path if len(items) == 1 else out.path.with_name(f'{out.path.stem}-{index:02d}{ext or out.path.suffix}')
         else:
-            main_outputs.append((index, saved, output_meta))
+            target = folder / (f'result{ext}' if len(items) == 1 else f'result-{index:02d}{ext}')
+        try:
+            if not item.get('object_url'):
+                raise ValueError('missing object_url')
+            saved.append({'file': download_file(item['object_url'], str(target), preferred_ext=item.get('output_ext')), 'output': item})
+        except Exception as exc:
+            errors.append({'index': index, 'media_type': item.get('media_type'), 'url': item.get('object_url'), 'error': str(exc)})
+    prefix = f'{out.path.stem}-text' if out and out.is_file else 'text'
+    for index, text in enumerate(texts, start=1):
+        text_path = folder / f'{prefix}-{index:02d}.txt'
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            text_path.write_text(text, encoding='utf-8')
+            saved.append({'file': str(text_path.resolve()), 'output': {'media_type': 'texts'}})
+        except Exception as exc:
+            errors.append({'index': index, 'media_type': 'texts', 'error': str(exc)})
+    manifest: dict[str, Any] = {
+        'slug': slug, 'endpoint': endpoint, 'request_id': request_id, 'status': 'Success', 'saved_at': int(time.time()),
+        'output_path': str(folder), 'outputs': outputs or [], 'saved_files': [entry['file'] for entry in saved],
+        'download_errors': errors, 'prompt': prompt, 'params': params or {}, 'manifest_path': str(manifest_path),
+    }
+    resolved_sources = [str(Path(path).expanduser().resolve()) for path in (source_files or []) if path]
+    if resolved_sources:
+        manifest['source_files'] = resolved_sources
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    return {**manifest, 'saved': saved}
 
-    print(f'OUTPUT_COUNT:{len(main_outputs)}')
-    for (index, saved, output_meta) in main_outputs:
+def emit_downloaded_outputs(manifest: dict[str, Any]) -> None:
+    video_exts = ('.mp4', '.mov', '.webm', '.mkv', '.m4v')
+    saved_entries = manifest['saved']
+    print(f'OUTPUT_COUNT:{len(saved_entries)}')
+    for (index, entry) in enumerate(saved_entries, start=1):
+        saved, output_meta = entry['file'], entry['output']
         object_url = output_meta.get('object_url') or ''
         print(f'OUTPUT_FILE:{saved}')
         if object_url:
             print(f'OUTPUT_URL:{object_url}')
         url_lower = object_url.lower().split('?', 1)[0]
-        saved_lower = saved.lower()
-        is_video = url_lower.endswith(video_exts) or saved_lower.endswith(video_exts)
+        is_video = url_lower.endswith(video_exts) or saved.lower().endswith(video_exts)
         if is_video and object_url:
             print(object_url)
         else:
-            display_src = object_url or saved
-            print(f'![生成结果]({display_src})')
+            print(f'![Generated result]({object_url or saved})')
         if output_meta.get('cost_time') is not None:
             print(f"OUTPUT_{index:02d}_DURATION_MS:{output_meta['cost_time']}")
-
-    if aux_outputs:
-        print(f'AUX_OUTPUT_COUNT:{len(aux_outputs)}')
-        for (index, saved, output_meta) in aux_outputs:
-            print(f'AUX_OUTPUT_FILE:{saved}')
 
 def poll_until_done(api_key: str, request_id: str) -> dict[str, Any]:
     start = time.time()
@@ -680,12 +744,11 @@ def poll_until_done(api_key: str, request_id: str) -> dict[str, Any]:
     consecutive_errors = 0
     while time.time() - start < MAX_POLL_SECONDS:
         resp = query_detail(api_key, request_id)
-        # query_detail 返回错误（网络抖动等）→ 容忍几次后放弃
         if isinstance(resp, dict) and resp.get('ok') is False:
             consecutive_errors += 1
             if consecutive_errors >= 3:
                 return {'ok': False, 'error': 'POLL_QUERY_FAILED', 'detail': resp.get('error'), 'request_id': request_id}
-            time.sleep(POLL_INTERVAL)
+            time.sleep(poll_delay(time.time() - start))
             continue
         consecutive_errors = 0
         data = extract_result_data(resp)
@@ -697,8 +760,8 @@ def poll_until_done(api_key: str, request_id: str) -> dict[str, Any]:
             outputs_resp = query_outputs(api_key, request_id)
             if isinstance(outputs_resp, dict) and outputs_resp.get('ok') is False:
                 return {'ok': False, 'error': 'OUTPUTS_QUERY_FAILED', 'detail': outputs_resp.get('error'), 'request_id': request_id}
-            return outputs_resp
+            return {**outputs_resp, 'task': data}
         if status in {'Failed', 'Canceled'}:
             return {'ok': False, 'error': 'TASK_FAILED', 'status': status, 'detail': data, 'request_id': request_id}
-        time.sleep(POLL_INTERVAL)
+        time.sleep(poll_delay(time.time() - start))
     return {'ok': False, 'error': 'TIMEOUT', 'message': 'Polling timed out', 'request_id': request_id}

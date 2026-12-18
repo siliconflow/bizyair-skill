@@ -1,0 +1,51 @@
+{
+ "task": {
+  "code": 20000,
+  "message": "Ok",
+  "status": true,
+  "data": {
+   "type": "API",
+   "status": "Success",
+   "created_at": "2026-12-08T08:05:56Z",
+   "updated_at": "2026-12-08T08:07:49Z",
+   "executed_at": "2026-12-08T08:05:56Z",
+   "ended_at": "2026-12-08T08:07:49Z",
+   "expired_at": "2026-12-23T00:00:00Z",
+   "cost_times": {
+    "inference_cost_time": 112092,
+    "running_cost_time": 112781,
+    "total_cost_time": 112789,
+    "real_cpu_cost_time": 4773,
+    "real_gpu_cost_time": 98973,
+    "real_total_cost_time": 103746
+   },
+   "group_id": 54
+  }
+ },
+ "outputs": {
+  "code": 20000,
+  "message": "Ok",
+  "status": true,
+  "data": {
+   "request_id": "8a24bfaf-0e69-4adc-ba97-da0d32baeddd",
+   "status": "Success",
+   "outputs": [
+    {
+     "object_url": "https://storage.bizyair.ai/outputs/8a24bfaf-0e69-4adc-ba97-da0d32baeddd_d7f0871584ec05eaa8fa40f982e53855_ComfyUI_c4e34789_00001_.png",
+     "output_ext": ".png",
+     "cost_time": 51557,
+     "error_type": "NOT_ERROR"
+    },
+    {
+     "object_url": "https://storage.bizyair.ai/outputs/8a24bfaf-0e69-4adc-ba97-da0d32baeddd_5fb3465e8a9b9398475512d3b7e1ab4a_ComfyUI_baf219ce_00001_.png",
+     "output_ext": ".png",
+     "cost_time": 112029,
+     "error_type": "NOT_ERROR"
+    }
+   ]
+  }
+ },
+ "balance_before": 63,
+ "balance_after": -16,
+ "note": "live run of AI app 57862 on 2026-12-08"
+}

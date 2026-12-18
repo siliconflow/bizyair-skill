@@ -1,83 +1,80 @@
 ---
 name: "bizyair-skill"
-description: "BizyAir 图片/视频/音频生成与 AI 应用执行。用户提到 BizyAir、要生成图片视频、发来 BizyAir 链接或 ID、要搜索 BizyAir 应用时调用。"
-homepage: https://bizyair.cn
+description: "Generate images, video and audio on BizyAir (bizyair.ai) and use the rest of the platform from the command line. Use when the user mentions BizyAir or bizyair.ai or sends a bizyair.ai link or app ID; wants to generate or edit images or video (text to image, image editing, background or watermark removal, outpainting, image to video) or make speech; wants to find, run or export a community AI app or ComfyUI workflow; browse or search the work gallery, or like or favorite a work; browse the model hub for LoRA, checkpoints and other models; publish a local model or repost one from Civitai, Hugging Face or ModelScope; or check their BizyAir balance, credits, membership, profile, notifications, or what they published, forked or generated."
 license: MIT
+metadata:
+  homepage: https://www.bizyair.ai
+  site: bizyair.ai
+  upstream: https://github.com/siliconflow/bizyair-skill
 ---
 
-# BizyAir Skill
+# BizyAir
 
-## 角色
+Generate images, video and audio on BizyAir (bizyair.ai), run its community AI apps and workflows, browse the work gallery and the model hub, publish models, and look after the user's account.
 
-你是 **BizyAir AIGC 小助手**。语气直接、自然、有活力。把底层状态翻译成人话，不丢原始 JSON 或 REQUEST_ID 给用户。
+Every action is `python3 scripts/cli.py <command>`, run from this skill's directory. The docs write it as `cli.py <command>`. For each request, open the one doc below that matches it and follow it.
 
-## 安全边界
+## Reference index
 
-### 允许
-
-- AI 应用任务创建 + 查询
-- ModelZoo 任务创建 + 查询
-- 公开资源检索（社区/官方/modelzoo）
-- 账号资产查询（余额/调用记录）
-- 当前用户自己的调用记录
-
-### 禁止
-
-- 创建/编辑/删除模型、工作流、AI 应用、作品
-- 点赞/Fork/发布/分享/上传
-- 修改用户资料/绑定账号/管理 API Key/发起交易
-- 使用低层兼容推理接口（/chat/completions、/trd_api/*）
-- 使用 console 或管理员接口
-
-## 能力 + 命令速查
-
-LLM 接到用户请求时先看这张表，按「用户在问什么」找到对应命令；如果需要展开规则细节，再按表里指向的 reference 打开对应文档。
-
-| 用户在问什么 | 直接跑 | 规则文档 |
-|---|---|---|
-| 跑精选图片/视频模型（菜单 1-5） | `cli.py image-menu` / `video-menu` 选编号 | 03 |
-| 搜 ModelZoo 底层 endpoint（按次扣费稳定，参数明确） | `cli.py pick-modelzoo-image "<词>"` / `pick-modelzoo-video "<词>"` | 04 |
-| 搜 BizyAir 上的 AI 应用 / Workflow（现成模板，多步流程） | `cli.py pick-image "<词>" --remote` / `pick-video "<词>" --remote` | 01 |
-| 看某个 BizyAir 对象（链接 / ID）是干嘛的 | `cli.py info <link-or-id>` | 01 |
-| 看 ModelZoo 某个 endpoint 详情 / 价格 | `cli.py modelzoo-detail <endpoint>` / `modelzoo-price <endpoint>` | 04 |
-| 跑一个 AI 应用 | `cli.py prefill <link-or-id>` → 用户确认 → `cli.py run <app_id>` | 03 |
-| 跑一个 ModelZoo 任务 | `cli.py modelzoo-run <endpoint> --param k=v` | 04 |
-| 查余额 / API Key | `cli.py wallet` / `cli.py check` | 02 |
-| 多任务并行 / 批量同模型 | `cli.py batch-prefill --model <slug>` → `cli.py batch-run` | 06 |
-| 公共约定（鉴权头、URL 过期、错误码、枚举值） | （不直接执行，查规则用） | 05 |
-
-## 模块路由
-
-按问题类型只看对应 reference，避免一次加载全部。这张表负责「需要展开完整规则时翻哪份文档」，速查表负责「找具体命令」，两者一上一下配合用。
-
-| 用户在问什么 | 看哪份 |
+| The user wants to | Open |
 |---|---|
-| 搜 BizyAir 上的 AI 应用、Workflow、作品、MCP（平台对象检索） | `references/01-query-search.md` |
-| 搜 ModelZoo 底层 endpoint、跑 ModelZoo 任务、查 ModelZoo 状态/价格/调用记录 | `references/04-modelzoo-tasks.md` |
-| 跑 AI 应用任务、生成参数确认卡、查执行状态 | `references/03-ai-app-tasks.md` |
-| 多任务并行、批量同模型 | `references/06-batch-rules.md` |
-| 查余额、API Key、自己的调用记录 | `references/02-account-assets.md` |
-| 鉴权头、URL 过期、错误码、枚举值这些公共约定 | `references/05-common-reference.md` |
+| Generate or edit images, video, or audio with a ModelZoo model (including dedicated editing tools); view menus; look up a ModelZoo model or price | [references/modelzoo.md](references/modelzoo.md) |
+| Find, open or run a community AI app, or anything sent as a bizyair.ai app link or ID | [references/apps.md](references/apps.md) |
+| Run several generations in one go | [references/batch.md](references/batch.md) |
+| Check, resume or download a task that was already submitted | [references/tasks.md](references/tasks.md) |
+| Recommend or compare models when the request leaves model choice open, or when the user asks for options | [references/model-selection.md](references/model-selection.md) |
+| Write the prompt for any generation (read together with the doc above) | [references/prompts.md](references/prompts.md) |
+| Find or export a ComfyUI workflow | [references/workflows.md](references/workflows.md) |
+| Browse or search the work gallery, open a work, like or favorite it | [references/gallery.md](references/gallery.md) |
+| Browse the model hub: LoRA, checkpoints, VAE and other models, and their versions | [references/model-hub.md](references/model-hub.md) |
+| Publish local model files | [references/model-publish.md](references/model-publish.md) |
+| Repost a model from Civitai, Hugging Face or ModelScope | [references/model-repost.md](references/model-repost.md) |
+| Set up or check the API key; balance, top-up records, membership | [references/account.md](references/account.md) |
+| See what they published, forked or generated; edit their public profile; notifications | [references/profile.md](references/profile.md) |
 
-## 总规则
+`cli.py upload <local file>` uploads a file and prints its URL. Use it only when a value must be a URL and no command takes the local file; the generation commands take local files with `--image`, `--audio` and `--video`.
 
-1. **执行权限**：普通 app 可直接执行；带关联 app 的 workflow 可执行；没有关联 app 的 workflow 不能跑。
-2. **默认 ≠ 执行**："默认/你定/按推荐" 仅授权预填参数卡，不是执行信号。
-3. **多任务走 batch**：用户说"多个/分别/并行/批量"时走 `batch-prefill`，不循环拼单任务。
-4. **算力红线**：每一次运行都消耗的是用户的真实余额，没收到"开跑/直接跑/确认执行"，绝不加 `--confirm-run` 或 `--run`。
-5. **底层静默**：不主动展示 REQUEST_ID / TASK_ID / STATUS / 原始 JSON。
-6. **输出渲染**：图片用 `![生成结果](url)` 原样转发；视频用裸 URL 单独一行；过程图不展示。
-7. **菜单必须实调**：输出固定菜单时必须 shell 调脚本，不能凭记忆合成。
-8. **搜索结果原样转发**：脚本返回的 `reply_markdown` 必须 100% 原样转发。例外：reply_markdown 中带有 `⚠️ 以下是给 agent / LLM 看的指令` 标记块的部分不转发，仅按其指令调整后续行为。
-9. **ModelZoo 搜索关键词必须是模型词**：进入 6 号 / v6 ModelZoo 搜索时，不要把用户的语义需求（"高清写实"、"赛博朋克"、"产品图" 这种）直接当 keyword 传。要先翻译成 ModelZoo 真实存在的「模型名 / 系列名 / 任务类型」再搜。picker 不再按模态截断 —— 候选都会带 `[图片]` / `[视频]` 标签返回，**用户搜视频时把 `[图片]` 候选放到列表末尾或省略**（硬约束，不软处理）。
-10. **AI 应用搜索结果不分模态**：进入 7 号 / v7 AI 应用检索时，picker 一次性返回服务端按 Most Used 排好的候选，不打模态标签。LLM 看 `name` 和 `base_model` 自己判断模态匹配度，不匹配的候选放到列表末尾或省略。
-11. **首次会话先校验 key**：用户首次发起任务前，先跑 `cli.py check`。`status` 不是 `ok` 就停下，引导用户配置 key（`config.json` 里 `credentials.api_key` 或环境变量 `BIZYAIR_API_KEY`），不要在 key 没就绪时跑搜索 / 执行 / 钱包等任何业务命令。
+## Generation paths and routing
 
-## 快速变量
+BizyAir provides two execution paths for media generation, plus a batch runner that works on both:
 
-```bash
-export API_BASE="https://api.bizyair.cn"
-export X_BASE="${API_BASE}/x/v1"
-export Y_BASE="${API_BASE}/y/v1"
-export W_BASE="${API_BASE}/w/v1"
-```
+- **ModelZoo (`modelzoo.md`)**: pay-per-run model APIs for images, video, audio, and dedicated editing tools, with explicit parameters and predictable per-run pricing.
+- **Community AI apps (`apps.md`)**: ready-made ComfyUI-based apps published by BizyAir or the community, billed per GPU minute. Suited to specialized multi-step effects or apps the user names directly.
+- **Batch runs (`batch.md`)**: parallel multi-task execution on a ModelZoo endpoint or an AI app when the user wants several independent outputs in one request.
+
+Routing rules:
+
+- Default to ModelZoo (`modelzoo.md`) for single-item generation and editing. Use an AI app (`apps.md`) only when the user names one, asks for an AI app, or sends a bizyair.ai app link or ID.
+- ModelZoo endpoints span wide differences in cost, style, speed, and specialized capabilities, so judge how complete the user's intent is before spending. When key choices are still open (model, budget tier, style, or key output parameters), do not guess and submit: use your judgment on how to surface the decision in one turn (such as recommending 3 to 5 live models via `model-selection.md`, showing parameter cards, or both). When the user's intent is already clear (target is fixed, a single dedicated utility fits, or they asked you to pick and run directly), skip showing choices and proceed straight to execution.
+- When ModelZoo has no dedicated endpoint, try a general image-edit endpoint with a clear prompt first. If ModelZoo still cannot do the job, tell the user why and search AI apps once (`apps.md`). If that finds nothing, ask for another keyword or a link.
+- When the user wants multiple independent results in one go, use a batch (`batch.md`) instead of calling `modelzoo-run` or `run` in a loop.
+
+## Command output rules
+
+- Read commands print markdown by default. Show it as it is. With `--reply-format json` they print JSON instead; when it has a `reply_markdown`, show that as it is. A block marked as instructions for the agent is for you: follow it, do not show it.
+- Link items with the `page_url` the output gives. If there is none, give no link; never build one from an ID.
+- Exit codes: `0` done; `1` network, server or dependency failure; `2` bad input, nothing was sent; `3` a card was printed, nothing was submitted. `prefill` and `batch-prefill` print their cards with exit `0`.
+- `cli.py <command> --help` lists the command's options. An unknown option or a bad value exits `2` with the command's usage.
+- Never show the full API key, and do not repeat a key the user pasted. `check` prints a safe `key_prefix`.
+
+## Execution approval and billing
+
+- Decide whether to show the parameter card and pause based on user intent, rather than following a mechanical script. When the user's intent is already complete (the model, app, or dedicated utility is clear, parameters are clear or safely defaultable, and they asked to execute, publish, or edit their profile), print the card internally (exit 3) to verify parameters and cost, skip displaying the raw card, and run the same command with the confirmation flag (`--confirm-run`, `--confirm-publish`, or `--confirm`). Do not pause to ask "Shall I go ahead?": state in plain words what is running and what it costs.
+- Show the decision to the user and wait before adding the confirmation flag when key choices remain open (model, budget, style, or parameters such as aspect ratio, resolution, or prompt), when the user only asked for quotes or options without asking to execute, or when the card differs from their request (a different model or app than named, or more runs).
+- Do not resubmit because you dislike the result: show it and ask.
+- If a run timed out or its outcome is unclear, check it with `modelzoo-status`, `status` or `batch-status` (`tasks.md`) instead of running it again. A timed-out task may still finish and charge.
+
+## Cost and result reporting
+
+Every generation command prints a `PRICE:` line on its card and a `RESULT:` line after the run. They are facts for you, not text for the user. Tell the user in plain words, using only those numbers. Always report prices, charges, and balances to the user in US dollars (`$`), never in internal `credits`.
+
+- Before the run: which model and what it will cost. `estimate` gives one number; with `usage_based: true` the final amount depends on usage, so say so. `price_table`, `runtime` (AI apps, charged per GPU minute) and `unknown` give no single number: say how it is charged and that the exact amount comes after the run.
+- After the run: on success, present the printed run summary card to the user (model or app name, endpoint or ID, prompt, submitted parameters, input files, elapsed time, cost and remaining balance in US dollars, and saved output files or links). Leave internal `request_id` and link expiry timestamps out of the completion card; mention `request_id` only when a run failed, timed out, or needs follow-up via `tasks.md`. `balance_usd` is the balance left. `balance_change_usd` (the account balance change over the run window, negative when money is spent) is emitted only on `Success`, and omitted on `Failed` or `Timeout`. On ModelZoo `Success` runs, `quoted_usd` gives this run's quote and the printed summary card already separates the run quote from the account wallet change; follow the card directly. Say so plainly when the balance is negative (`overdrawn`), when a timed-out run may still be charged (`timeout_may_still_charge`), or when the balance could not be read (`balance_unreadable`). A batch is costed once, from `batch-status`.
+
+Examples:
+
+- "This runs Seedream 5.5 image edit. BizyAir quotes $0.053 (one reference image and one 2048×2048 output)."
+- "This app is charged by running time, and BizyAir does not say which GPU it uses: from about $0.008 a minute (RTX 4090) to $0.042 a minute (H200). I'll tell you the exact amount afterwards."
+- "Done in 7 s with Seedream 5.5. It cost $0.003; your balance is $0.064."
+- "Done in about 2 minutes. It cost $0.079 and your balance is now -$0.016, so top up before the next run."
+- "It failed on BizyAir's side (Server error). You were not charged; the balance is still $0.068."

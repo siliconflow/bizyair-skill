@@ -1,0 +1,1040 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+import api
+import cliargs
+import common
+import paths
+from target import accepting, number
+
+META_BASE = 'https://meta.bizyair.ai'
+CREATIONS_URL = META_BASE + '/v1/creations'
+COMMUNITY_URL = CREATIONS_URL + '/community'
+MY_URL = CREATIONS_URL + '/my'
+MY_FORK_URL = CREATIONS_URL + '/my_fork'
+CREATION_PAGE_URL = 'https://www.bizyair.ai/creation/{id}'
+USER_INFO_URL = META_BASE + '/v1/user/info'
+USER_OUTPUTS_URL = META_BASE + '/v1/userspace/{user_id}/task/outputs'
+
+SORT_ALIASES = {
+    'recent': 'Recently',
+    'recently': 'Recently',
+    'new': 'Recently',
+    'latest': 'Recently',
+    'recommend': 'Recommend',
+    'recommended': 'Recommend',
+}
+DEFAULT_SORT = 'Recently'
+SUPPORTED_SORTS = {'Recently', 'Recommend'}
+OUTPUT_TYPES = ('WEBAPP', 'API', 'PLAYGROUND')
+MODEL_SCAN_PAGE_SIZE = 50
+MAX_SCAN_PAGES = 20
+MAX_SCANNED_OUTPUTS = 500
+
+IMAGE_EXTS = {'.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'}
+VIDEO_EXTS = {'.mp4', '.webm', '.mov', '.m4v'}
+
+MAX_MARKDOWN_IMAGES = 12
+
+
+def request(method: str, url: str, api_key: str, *, payload: dict[str, Any] | None=None, params: dict[str, Any] | None=None) -> dict[str, Any]:
+    return api.safe_request_json(method, url, api_key, payload=payload, params=params)
+
+
+def resolve_sort(value: str | None) -> str:
+    raw = str(value or '').strip()
+    if not raw:
+        return DEFAULT_SORT
+    return SORT_ALIASES.get(raw.lower(), raw)
+
+
+def pick_object(item: dict[str, Any]) -> dict[str, Any]:
+    objects = item.get('objects') or []
+    if not isinstance(objects, list):
+        return {}
+    images = [o for o in objects if isinstance(o, dict) and str(o.get('ext') or '').lower() in IMAGE_EXTS]
+    picked = (images or [o for o in objects if isinstance(o, dict)] or [{}])[0]
+    return {
+        'url': picked.get('key'),
+        'ext': str(picked.get('ext') or ''),
+        'width': picked.get('width'),
+        'height': picked.get('height'),
+        'size': picked.get('size'),
+        'comfy_task_output_id': picked.get('comfy_task_output_id'),
+    }
+
+
+def object_kind(obj: dict[str, Any]) -> str:
+    ext = str(obj.get('ext') or '').lower()
+    if ext in VIDEO_EXTS:
+        return 'video'
+    if ext in IMAGE_EXTS:
+        return 'image'
+    return 'file'
+
+
+def owner_of(item: dict[str, Any]) -> dict[str, Any]:
+    owner = item.get('owner') or item.get('author') or {}
+    if not isinstance(owner, dict):
+        owner = {}
+    return {
+        'id': owner.get('owner_id') or owner.get('id'),
+        'name': owner.get('owner_nick_name') or owner.get('nick_name') or owner.get('name'),
+        'avatar': owner.get('owner_avatar') or owner.get('avatar'),
+    }
+
+
+def counter_of(item: dict[str, Any]) -> dict[str, Any]:
+    counter = item.get('counter') or {}
+    if not isinstance(counter, dict):
+        counter = {}
+    return {
+        'likes': common.safe_int(counter.get('liked_count')),
+        'favorites': common.safe_int(counter.get('forked_count')),
+        'views': common.safe_int(counter.get('viewed_count')),
+    }
+
+
+def summarize_work(item: dict[str, Any], *, owner_fallback: str | None=None) -> dict[str, Any]:
+    obj = pick_object(item)
+    work_id = item.get('id')
+    owner = owner_of(item)
+    if not owner.get('name') and owner_fallback:
+        owner['name'] = owner_fallback
+    return {
+        'id': work_id,
+        'name': item.get('name'),
+        'description': item.get('description'),
+        'public': item.get('public'),
+        'source': item.get('source'),
+        'task_id': item.get('task_id'),
+        'created_at': item.get('created_at'),
+        'kind': object_kind(obj),
+        'url': obj.get('url'),
+        'width': obj.get('width'),
+        'height': obj.get('height'),
+        'size': obj.get('size'),
+        'comfy_task_output_id': obj.get('comfy_task_output_id'),
+        'owner': owner,
+        'counter': counter_of(item),
+        'liked': item.get('liked'),
+        'favorited': item.get('forked'),
+        'page_url': CREATION_PAGE_URL.format(id=work_id) if work_id is not None else None,
+        'related_resources': extract_related_resources(item) if item.get('resources_used') else None,
+    }
+
+
+def extract_related_resources(item: dict[str, Any]) -> dict[str, Any]:
+    raw = item.get('resources_used')
+    if not isinstance(raw, dict):
+        return {'webapp': None, 'models': []}
+
+    def one(entry: Any) -> dict[str, Any] | None:
+        if not isinstance(entry, dict):
+            return None
+        return {
+            'id': entry.get('id'),
+            'bizy_model_version_id': entry.get('bizy_model_version_id'),
+            'ref_bizy_model_id': entry.get('ref_bizy_model_id'),
+            'ref_bizy_model_version_id': entry.get('ref_bizy_model_version_id'),
+            'name': entry.get('name'),
+            'type': entry.get('type'),
+            'base_model': entry.get('base_model'),
+            'version': entry.get('version'),
+            'usable': entry.get('usable'),
+            'cover_url': entry.get('cover_url'),
+        }
+
+    models = [one(entry) for entry in (raw.get('models') or []) if isinstance(entry, dict)]
+    return {'webapp': one(raw.get('webapp')), 'models': [m for m in models if m]}
+
+
+def resource_labels(resources: dict[str, Any] | None) -> list[str]:
+    if not isinstance(resources, dict):
+        return []
+    labels: list[str] = []
+    webapp = resources.get('webapp') or {}
+    if isinstance(webapp, dict) and (webapp.get('name') or webapp.get('id')):
+        kind = webapp.get('type') or 'Application'
+        base = webapp.get('base_model')
+        label = f'{kind} · {webapp.get("name") or webapp.get("id")}'
+        if base:
+            label += f' ({base})'
+        labels.append(label)
+    for model in resources.get('models') or []:
+        if not isinstance(model, dict):
+            continue
+        kind = model.get('type') or 'Model'
+        line = f'{kind} · {model.get("name") or model.get("id")}'
+        if model.get('base_model'):
+            line += f' ({model.get("base_model")})'
+        labels.append(line)
+    return labels
+
+
+def summarize_works(items: list[Any], *, owner_fallback: str | None=None) -> list[dict[str, Any]]:
+    return [summarize_work(item, owner_fallback=owner_fallback) for item in items or [] if isinstance(item, dict)]
+
+
+def _norm_model_text(value: Any) -> str:
+    return re.sub(r'[^a-z0-9]+', '', str(value or '').lower())
+
+
+def _match_one_text(candidate: str, query: str) -> bool:
+    norm_candidate = _norm_model_text(candidate)
+    norm_query = _norm_model_text(query)
+    return bool(norm_candidate) and norm_candidate == norm_query
+
+
+def _resource_ids(resource: dict[str, Any]) -> set[str]:
+    ids: set[str] = set()
+    for field in ('id', 'bizy_model_version_id', 'ref_bizy_model_id', 'ref_bizy_model_version_id'):
+        value = resource.get(field)
+        if value not in (None, ''):
+            ids.add(str(value))
+    return ids
+
+
+def match_resource(resources: dict[str, Any] | None, query: str) -> str | None:
+    if not isinstance(resources, dict) or not str(query or '').strip():
+        return None
+    query = str(query).strip()
+    webapp = resources.get('webapp') or {}
+    models = [m for m in (resources.get('models') or []) if isinstance(m, dict)]
+    candidates = ([webapp] if isinstance(webapp, dict) and webapp else []) + models
+    if number(query):
+        for resource in candidates:
+            if query in _resource_ids(resource):
+                return str(resource.get('name') or resource.get('id') or '')
+        return None
+    for resource in candidates:
+        name = resource.get('name')
+        if name and _match_one_text(str(name), query):
+            return str(name)
+    return None
+
+
+def match_base_model(resources: dict[str, Any] | None, query: str) -> str | None:
+    if not isinstance(resources, dict) or not str(query or '').strip():
+        return None
+    norm_query = _norm_model_text(query)
+    if not norm_query:
+        return None
+    webapp = resources.get('webapp') or {}
+    models = [m for m in (resources.get('models') or []) if isinstance(m, dict)]
+    candidates = ([webapp] if isinstance(webapp, dict) and webapp else []) + models
+    for resource in candidates:
+        base_model = str(resource.get('base_model') or '').strip()
+        if base_model and norm_query in _norm_model_text(base_model):
+            return base_model
+    for resource in candidates:
+        name = str(resource.get('name') or '').strip()
+        if name and norm_query in _norm_model_text(name):
+            return name
+    return None
+
+
+def list_works(api_key: str, *, keyword: str | None=None, sort: str | None=None, page: int=1, page_size: int=20, mine: bool=False, favorites: bool=False) -> dict[str, Any]:
+    keyword = str(keyword or '').strip()
+    resolved_sort = resolve_sort(sort)
+
+    if mine or favorites:
+        url = MY_FORK_URL if favorites else MY_URL
+        params: dict[str, Any] = {'current': page, 'page_size': page_size, 'sort': resolved_sort}
+        if keyword:
+            params['keyword'] = keyword
+        return request('GET', url, api_key, params=params)
+
+    payload: dict[str, Any] = {'current': page, 'page_size': page_size, 'sort': resolved_sort}
+    if keyword:
+        payload['keyword'] = keyword
+    return request('POST', COMMUNITY_URL, api_key, payload=payload)
+
+
+APP_WORKS_URL = CREATIONS_URL + '/bizy_model_version/{version_id}'
+
+
+def resolve_app_version(api_key: str, target_id: str) -> dict[str, Any]:
+    webapp = api.fetch_remote_webapp_detail(api_key, target_id)
+    data = api.extract_result_data(webapp) or {}
+    if api.result_is_ok(webapp) and data.get('id'):
+        return {
+            'ok': True, 'input': target_id, 'input_id': str(target_id),
+            'bizy_model_version_id': str(data['id']), 'name': data.get('name'),
+            'ref_bizy_model_id': data.get('ref_bizy_model_id'), 'resolved_from': 'webapp-detail',
+        }
+    model = api.find_remote_model_by_id(target_id, remote_source='community')
+    if model is None:
+        model = api.find_remote_model_by_id(target_id, remote_source='official')
+    versions = (model or {}).get('versions') or []
+    version_id = versions[0].get('id') if versions and isinstance(versions[0], dict) else None
+    if version_id is not None:
+        webapp2 = api.fetch_remote_webapp_detail(api_key, version_id)
+        data2 = api.extract_result_data(webapp2) or {}
+        return {
+            'ok': True, 'input': target_id, 'input_id': str(target_id),
+            'bizy_model_version_id': str(version_id),
+            'name': data2.get('name') or (model or {}).get('name'),
+            'bizy_model_id': str((model or {}).get('id') or target_id),
+            'ref_bizy_model_id': data2.get('ref_bizy_model_id'),
+            'resolved_from': 'model-list',
+        }
+    return {
+        'ok': True, 'input': target_id, 'input_id': str(target_id),
+        'bizy_model_version_id': str(target_id), 'name': None,
+        'resolved_from': 'as-version-id',
+    }
+
+
+def list_works_by_app(api_key: str, version_id: str | int, *, page: int=1, page_size: int=20,
+                      sort: str | None=None) -> dict[str, Any]:
+    params = {'current': page, 'page_size': page_size, 'sort': resolve_sort(sort)}
+    return request('GET', APP_WORKS_URL.format(version_id=version_id), api_key, params=params)
+
+
+def app_works_page(result: dict[str, Any]) -> dict[str, Any]:
+    data = api.extract_result_data(result) or {}
+    if isinstance(data, dict) and isinstance(data.get('data'), (list, dict)):
+        data = data['data']
+    if isinstance(data, list):
+        return {'list': [item for item in data if isinstance(item, dict)], 'total': len(data)}
+    items = data.get('list') if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        items = []
+    total = data.get('total') if isinstance(data, dict) else None
+    try:
+        total = int(total) if total is not None else None
+    except (TypeError, ValueError):
+        total = None
+    return {'list': [item for item in items if isinstance(item, dict)], 'total': total}
+
+
+RESOURCE_CACHE_TTL_SECONDS = 7 * 24 * 3600
+RESOURCE_CACHE_MAX_ENTRIES = 3000
+
+
+def _resource_cache_candidates() -> list[Path]:
+    candidates: list[Path] = []
+    env_dir = os.environ.get('BIZYAIR_CACHE_DIR', '').strip()
+    if env_dir:
+        candidates.append(Path(env_dir).expanduser() / 'creation_resources.json')
+    candidates.append(paths.resolve_runtime_root() / 'creation_resources_cache.json')
+    return candidates
+
+
+def _resource_cache_path() -> Path:
+    for candidate in _resource_cache_candidates():
+        try:
+            candidate.parent.mkdir(parents=True, exist_ok=True)
+            probe = candidate.parent / '.write-probe'
+            probe.write_text('ok', encoding='utf-8')
+            probe.unlink(missing_ok=True)
+            return candidate
+        except Exception:
+            continue
+    return _resource_cache_candidates()[0]
+
+
+def load_resource_cache() -> dict[str, Any]:
+    raw: Any = None
+    for candidate in _resource_cache_candidates():
+        try:
+            raw = json.loads(candidate.read_text(encoding='utf-8'))
+            break
+        except Exception:
+            continue
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    now = time.time()
+    cleaned: dict[str, Any] = {}
+    for key, entry in raw.items():
+        if not isinstance(entry, dict):
+            continue
+        cached_at = entry.get('cached_at')
+        if not isinstance(cached_at, (int, float)) or now - cached_at > RESOURCE_CACHE_TTL_SECONDS:
+            continue
+        cleaned[str(key)] = entry
+    return cleaned
+
+
+def save_resource_cache(cache: dict[str, Any]) -> None:
+    try:
+        items = sorted(cache.items(), key=lambda kv: kv[1].get('cached_at') or 0, reverse=True)[:RESOURCE_CACHE_MAX_ENTRIES]
+        path = _resource_cache_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(dict(items), ensure_ascii=False), encoding='utf-8')
+    except Exception:
+        pass
+
+
+def work_detail(api_key: str, work_id: str | int) -> dict[str, Any]:
+    return request('GET', f'{CREATIONS_URL}/{work_id}/detail', api_key)
+
+
+def search_works_by_model(api_key: str, *, model_query: str='', base_model_query: str='', keyword: str | None=None, sort: str | None=None,
+                          page_size: int=20, limit: int=10, max_scan: int=2,
+                          workers: int=4, refresh: bool=False) -> dict[str, Any]:
+    model_query = str(model_query or '').strip()
+    base_model_query = str(base_model_query or '').strip()
+    scan_pages = 0
+    scanned = 0
+    matches: list[dict[str, Any]] = []
+    family_matches = 0
+    first_error: dict[str, Any] | None = None
+    current = 1
+    total: Any = None
+    cache = {} if refresh else load_resource_cache()
+    cache_hits = 0
+    new_cache_entries: dict[str, Any] = {}
+
+    while scan_pages < max_scan and len(matches) < limit:
+        result = list_works(api_key, keyword=keyword or None, sort=sort, page=current, page_size=page_size)
+        if not api.result_is_ok(result):
+            first_error = result
+            break
+        page_data = extract_page(result)
+        if total is None:
+            total = page_data.get('total')
+        items = [item for item in page_data['list'] if isinstance(item, dict)]
+        if not items:
+            break
+        scan_pages += 1
+
+        def fetch(item: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None, bool]:
+            work_id = item.get('id')
+            entry = cache.get(str(work_id))
+            if isinstance(entry, dict) and isinstance(entry.get('resources_used'), dict):
+                cached_work = entry.get('work') if isinstance(entry.get('work'), dict) else {}
+                return item, {**item, **cached_work, 'resources_used': entry['resources_used']}, True
+            detail = work_detail(api_key, work_id)
+            data = api.extract_result_data(detail) if api.result_is_ok(detail) else None
+            if isinstance(data, dict) and isinstance(data.get('resources_used'), dict):
+                new_cache_entries[str(work_id)] = {
+                    'resources_used': data['resources_used'],
+                    'work': {key: value for key, value in data.items() if key != 'resources_used'},
+                    'cached_at': time.time(),
+                }
+            return item, {**item, **data} if isinstance(data, dict) else item, False
+
+        batch_size = max(1, workers)
+        for start in range(0, len(items), batch_size):
+            chunk = items[start:start + batch_size]
+            with concurrent.futures.ThreadPoolExecutor(max_workers=batch_size) as pool:
+                fetched = list(pool.map(fetch, chunk))
+            scanned += len(chunk)
+            for item, detail, from_cache in fetched:
+                if from_cache:
+                    cache_hits += 1
+                source = detail or item
+                resources = extract_related_resources(source)
+                if base_model_query:
+                    matched = match_base_model(resources, base_model_query)
+                else:
+                    matched = match_resource(resources, model_query)
+                    if not matched and model_query and match_base_model(resources, model_query):
+                        family_matches += 1
+                if not matched:
+                    continue
+                summary = summarize_work(source)
+                summary['matched_resource'] = matched
+                summary['resource_labels'] = resource_labels(resources)
+                matches.append(summary)
+            print(f"Scanned {scanned}/{total or '?'} · matched {len(matches)}{' · cached ' + str(cache_hits) if cache_hits else ''}", file=sys.stderr)
+            if len(matches) >= limit:
+                break
+        if len(matches) >= limit:
+            break
+        current += 1
+
+    if new_cache_entries:
+        cache.update(new_cache_entries)
+        save_resource_cache(cache)
+
+    return {
+        'ok': first_error is None,
+        'error_result': first_error,
+        'total': total,
+        'scanned': scanned,
+        'scan_pages': scan_pages,
+        'cache_hits': cache_hits,
+        'family_matches': family_matches,
+        'results': matches[:limit],
+    }
+
+
+def extract_page(result: dict[str, Any]) -> dict[str, Any]:
+    data = api.extract_result_data(result) or {}
+    if isinstance(data.get('data'), dict):
+        data = data['data']
+    items = data.get('list') or []
+    return {
+        'list': items if isinstance(items, list) else [],
+        'total': data.get('total'),
+        'current': data.get('current'),
+        'page_size': data.get('page_size'),
+    }
+
+
+def current_user_id(api_key: str) -> str | None:
+    data = api.extract_result_data(request('GET', USER_INFO_URL, api_key)) or {}
+    return data.get('id') or data.get('user_id')
+
+
+def fetch_published_output_map(api_key: str, *, max_pages: int=5, page_size: int=50) -> tuple[dict[int, int], bool]:
+    mapping: dict[int, int] = {}
+    complete = True
+    total: int | None = None
+    pages_read = 0
+    for page in range(1, max_pages + 1):
+        result = request('GET', MY_URL, api_key, params={'current': page, 'page_size': page_size, 'sort': 'Recently'})
+        if not api.result_is_ok(result):
+            complete = False
+            break
+        data = api.extract_result_data(result) or {}
+        if total is None:
+            try:
+                total = int(data.get('total')) if data.get('total') is not None else None
+            except (TypeError, ValueError):
+                total = None
+        items = data.get('list') or []
+        pages_read += 1
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            for obj in item.get('objects') or []:
+                if not isinstance(obj, dict):
+                    continue
+                output_id = obj.get('comfy_task_output_id')
+                if output_id in (None, ''):
+                    continue
+                try:
+                    mapping[int(output_id)] = int(item.get('id'))
+                except (TypeError, ValueError):
+                    continue
+        if len(items) < page_size:
+            break
+    if total is not None and pages_read * page_size < total:
+        complete = False
+    return mapping, complete
+
+
+def list_my_outputs(api_key: str, *, user_id: str, page: int=1, page_size: int=20, types: list[str] | None=None) -> dict[str, Any]:
+    params: list[tuple[str, Any]] = [('current', page), ('page_size', page_size)]
+    for type_name in types or []:
+        params.append(('type', type_name))
+    result = request('GET', USER_OUTPUTS_URL.format(user_id=user_id), api_key, params=params)
+    if not api.result_is_ok(result):
+        return {'ok': False, 'error': result, 'outputs': [], 'total': None}
+    data = api.extract_result_data(result) or {}
+    outputs = [item for item in (data.get('outputs') or []) if isinstance(item, dict)]
+    return {'ok': True, 'outputs': outputs, 'total': data.get('total')}
+
+
+def output_kind(item: dict[str, Any]) -> str:
+    ext = str(item.get('output_ext') or '').lower()
+    if ext in VIDEO_EXTS:
+        return 'video'
+    if ext in IMAGE_EXTS:
+        return 'image'
+    return 'file'
+
+
+def summarize_output(item: dict[str, Any], published: dict[int, int], *, published_complete: bool=True) -> dict[str, Any]:
+    output_id = item.get('id')
+    try:
+        work_id = published.get(int(output_id)) if output_id is not None else None
+    except (TypeError, ValueError):
+        work_id = None
+    expired_at = item.get('expired_at')
+    expired = False
+    if expired_at:
+        try:
+            from datetime import datetime, timezone
+            expired = datetime.fromisoformat(str(expired_at).replace('Z', '+00:00')) < datetime.now(timezone.utc)
+        except Exception:
+            expired = False
+    return {
+        'output_id': output_id,
+        'comfy_output_id': item.get('comfy_task_output_id'),
+        'task_id': item.get('task_id'),
+        'task_name': item.get('task_name'),
+        'task_type': item.get('task_type'),
+        'kind': output_kind(item),
+        'url': item.get('object_url'),
+        'ext': item.get('output_ext'),
+        'created_at': item.get('created_at'),
+        'expired_at': expired_at,
+        'expired': expired,
+        'status': 'published' if work_id else ('unpublished' if published_complete else 'unknown'),
+        'work_id': work_id,
+        'work_url': CREATION_PAGE_URL.format(id=work_id) if work_id else None,
+    }
+
+
+def like_work(api_key: str, work_id: str | int) -> dict[str, Any]:
+    return request('PUT', f'{CREATIONS_URL}/{work_id}/like', api_key)
+
+
+def fork_work(api_key: str, work_id: str | int) -> dict[str, Any]:
+    return request('POST', f'{CREATIONS_URL}/{work_id}/fork', api_key)
+
+
+def unfork_work(api_key: str, work_id: str | int) -> dict[str, Any]:
+    return request('DELETE', f'{CREATIONS_URL}/{work_id}/unfork', api_key)
+
+
+def _fmt_size(size: Any) -> str:
+    try:
+        value = int(size)
+    except Exception:
+        return ''
+    if value <= 0:
+        return ''
+    if value >= 1024 * 1024:
+        return f'{value / 1024 / 1024:.1f}MB'
+    return f'{value / 1024:.0f}KB'
+
+
+def _fmt_dimensions(work: dict[str, Any]) -> str:
+    width, height = work.get('width'), work.get('height')
+    if width and height:
+        return f'{width}×{height}'
+    return ''
+
+
+def build_list_markdown(payload: dict[str, Any]) -> str:
+    scope = payload.get('scope') or 'community'
+    scope_label = {'community': 'Work gallery', 'search': 'Work search', 'app-works': 'App works'}.get(scope, scope)
+    keyword = (payload.get('query') or {}).get('keyword')
+    model_query = (payload.get('query') or {}).get('model')
+    base_model_query = (payload.get('query') or {}).get('base_model')
+    sort_label = {'Recently': 'recent', 'Recommend': 'recommended'}.get((payload.get('query') or {}).get('sort'), payload.get('query', {}).get('sort'))
+    total = payload.get('total')
+    results = payload.get('results') or []
+
+    head = f'**{scope_label}**'
+    if model_query:
+        head += f' · model "{model_query}"'
+    if base_model_query:
+        head += f' · base model "{base_model_query}"'
+    if keyword:
+        head += f' · keyword "{keyword}"'
+    if sort_label:
+        head += f' · sorted by {sort_label}'
+    if total is not None:
+        head += f' · {total} works'
+    if payload.get('scope') == 'model-search' and payload.get('scanned'):
+        head += f" · scanned {payload.get('scanned')} works"
+    lines = [head, '']
+    app_info = payload.get('app')
+    if app_info:
+        lines.insert(1, f"App: {app_info.get('name') or '(unnamed)'} (version ID {app_info.get('bizy_model_version_id')}, resolved from {app_info.get('resolved_from')}, input {app_info.get('input')})")
+
+    if payload.get('error'):
+        lines.append(f"Query failed: {payload.get('message') or 'unknown error'}")
+        return '\n'.join(lines)
+
+    if not results:
+        if scope == 'app-works' and total:
+            lines.append(f'The endpoint reported {total} public works for this app but returned none.')
+        elif scope == 'app-works':
+            lines.append('The endpoint returned 0 works: this means the current version ID has no public works associated, which does not mean exporting the workflow failed, and says nothing about app quality.')
+        elif payload.get('hint'):
+            lines.append(str(payload['hint']))
+        else:
+            lines.append('No works found. Try another keyword, or browse the gallery directly.')
+        return '\n'.join(lines)
+
+    for index, work in enumerate(results, start=1):
+        dims = _fmt_dimensions(work)
+        size = _fmt_size(work.get('size'))
+        counter = work.get('counter') or {}
+        owner = (work.get('owner') or {}).get('name') or 'anonymous'
+        meta_bits = [owner]
+        if dims:
+            meta_bits.append(dims)
+        if size:
+            meta_bits.append(size)
+        meta_bits.append(f"👍{counter.get('likes', 0)} ⭐{counter.get('favorites', 0)}")
+        lines.append(f"{index}. **{work.get('name') or '(untitled)'}** — {' · '.join(meta_bits)}")
+        if work.get('matched_resource'):
+            lines.append(f"   Model: {work['matched_resource']}")
+        if work.get('page_url'):
+            lines.append(f"   {work['page_url']}")
+        if index <= MAX_MARKDOWN_IMAGES and work.get('kind') == 'image' and work.get('url'):
+            lines.append(f"   ![Work {work.get('id')}]({work['url']})")
+        elif index <= MAX_MARKDOWN_IMAGES and work.get('kind') == 'video' and work.get('url'):
+            lines.append(f"   {work['url']}")
+        lines.append('')
+    return '\n'.join(lines).rstrip() + '\n'
+
+
+def build_detail_markdown(payload: dict[str, Any]) -> str:
+    work = payload.get('work') or {}
+    if payload.get('error'):
+        return f"Query failed: {payload.get('message') or 'unknown error'}"
+    lines = [f"**{work.get('name') or '(untitled)'}**", '']
+    owner = (work.get('owner') or {}).get('name') or 'anonymous'
+    counter = work.get('counter') or {}
+    lines.append(f"Author: {owner} · Source: {work.get('source') or 'unknown'}")
+    dims = _fmt_dimensions(work)
+    if dims:
+        lines.append(f"Size: {dims} · file size: {_fmt_size(work.get('size')) or 'unknown'}")
+    lines.append(f"Likes {counter.get('likes', 0)} · favorites {counter.get('favorites', 0)} · views {counter.get('views', 0)}")
+    if work.get('description'):
+        lines.extend(['', work['description']])
+    labels = resource_labels(work.get('related_resources'))
+    if labels:
+        lines.extend(['', 'Related resources:'])
+        lines.extend(f'- {label}' for label in labels)
+    if work.get('url'):
+        lines.extend(['', f"![Work {work.get('id')}]({work['url']})"])
+    if work.get('page_url'):
+        lines.extend(['', f"Work page: {work['page_url']}"])
+    return '\n'.join(lines) + '\n'
+
+
+def _output_types(text: str) -> list[str]:
+    types = [item.upper() for item in cliargs.comma_list(text)]
+    unknown = [item for item in types if item not in OUTPUT_TYPES]
+    if unknown:
+        raise argparse.ArgumentTypeError(f'unknown type {", ".join(unknown)} (supported: {" / ".join(OUTPUT_TYPES)})')
+    return types
+
+
+def _sort_option(p) -> None:
+    p.add_argument('--sort', type=resolve_sort, choices=sorted(SUPPORTED_SORTS))
+
+
+def _list_page(result: dict[str, Any], action: str) -> tuple[list[Any], int | None]:
+    page = extract_page(api.require_ok(result, action))
+    return page['list'], page['total']
+
+
+def _model_search_payload(api_key: str, args: Any) -> dict[str, Any]:
+    found = search_works_by_model(
+        api_key,
+        model_query=args.model,
+        base_model_query=args.base_model,
+        keyword=args.keyword or None,
+        sort=args.sort,
+        page_size=MODEL_SCAN_PAGE_SIZE,
+        limit=args.limit,
+        max_scan=args.max_scan,
+        refresh=args.refresh,
+    )
+    payload: dict[str, Any] = {
+        'scope': 'model-search',
+        'query': {
+            'model': args.model or None,
+            'base_model': args.base_model or None,
+            'keyword': args.keyword or None,
+            'sort': resolve_sort(args.sort),
+            'page_size': MODEL_SCAN_PAGE_SIZE,
+            'max_scan': args.max_scan,
+            'refresh': args.refresh,
+        },
+        'scanned': found['scanned'],
+        'scan_pages': found['scan_pages'],
+        'cache_hits': found.get('cache_hits', 0),
+        'count': len(found['results']),
+        'total': found['total'],
+        'results': found['results'],
+    }
+    if not found['results'] and args.model and found.get('family_matches'):
+        payload['hint'] = f'No exact match for --model "{args.model}", but {found["family_matches"]} scanned work(s) match that model family; try --base-model "{args.model}".'
+    if not found['ok']:
+        error = found['error_result'] or {}
+        payload['error'] = 'REMOTE_REQUEST_FAILED'
+        payload['message'] = api.request_error_message(error)
+        payload['http_status'] = error.get('status')
+    payload['reply_markdown'] = build_list_markdown(payload)
+    return payload
+
+
+def cmd_gallery_app_works(rest: list[str]) -> None:
+    p = cliargs.parser('gallery-app-works')
+    p.add_argument('target', type=accepting('gallery-app-works'))
+    _sort_option(p)
+    p.add_argument('--limit', type=cliargs.positive_int, default=20)
+    args = p.parse_args(rest)
+    key = api.require_api_key(args.api_key)
+    resolved = resolve_app_version(key, args.target.id)
+    version_id = resolved['bizy_model_version_id']
+    resolved_sort = args.sort or 'Recommend'
+
+    def fetch(page: int, size: int) -> tuple[list[Any], int | None]:
+        page_data = app_works_page(api.require_ok(list_works_by_app(key, version_id, page=page, page_size=size, sort=resolved_sort), 'gallery-app-works'))
+        return page_data['list'], page_data['total']
+
+    rows, total = api.collect_rows(fetch, args.limit, 100)
+    results = [summarize_work(item) for item in rows]
+    payload: dict[str, Any] = {
+        'scope': 'app-works',
+        'app': {
+            'input': resolved.get('input'),
+            'bizy_model_version_id': version_id,
+            'bizy_model_id': resolved.get('bizy_model_id'),
+            'name': resolved.get('name'),
+            'ref_bizy_model_id': resolved.get('ref_bizy_model_id'),
+            'resolved_from': resolved.get('resolved_from'),
+        },
+        'query': {'limit': args.limit, 'sort': resolve_sort(resolved_sort)},
+        'total': total,
+        'count': len(results),
+        'results': results,
+    }
+    if not results and not total:
+        payload['note'] = 'The endpoint returned 0 works: this means the current version ID has no public works associated; it does not mean exporting the workflow failed, and says nothing about app quality.'
+    payload['reply_markdown'] = build_list_markdown(payload)
+    print(json.dumps(payload, ensure_ascii=False, indent=2) if args.reply_format == 'json' else payload['reply_markdown'])
+
+
+def cmd_gallery(rest: list[str], *, command: str='gallery') -> None:
+    p = cliargs.parser(command)
+    cliargs.flag_or_positional(p, '--keyword')
+    p.add_argument('--model', '--generated-by', dest='model', default='')
+    p.add_argument('--base-model', dest='base_model', default='')
+    p.add_argument('--max-scan', type=cliargs.positive_int, default=2)
+    p.add_argument('--refresh', action='store_true')
+    _sort_option(p)
+    p.add_argument('--limit', type=cliargs.positive_int, default=20)
+    args = p.parse_args(rest)
+    if args.model and args.base_model:
+        p.error('use either --model or --base-model, not both')
+    if args.max_scan > MAX_SCAN_PAGES:
+        p.error(f'--max-scan is at most {MAX_SCAN_PAGES} pages')
+    key = api.require_api_key(args.api_key)
+    keyword = args.keyword
+
+    if args.model or args.base_model:
+        payload = _model_search_payload(key, args)
+        if args.reply_format == 'json':
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            print(payload['reply_markdown'])
+        if payload.get('error'):
+            raise SystemExit(1)
+        return
+
+    rows, total = api.collect_rows(
+        lambda page, size: _list_page(list_works(key, keyword=keyword or None, sort=args.sort, page=page, page_size=size), command),
+        args.limit, 50)
+    results = summarize_works(rows)
+    payload: dict[str, Any] = {
+        'scope': 'search' if keyword else 'community',
+        'query': {
+            'keyword': keyword or None,
+            'sort': resolve_sort(args.sort),
+            'limit': args.limit,
+        },
+        'count': len(results),
+        'total': total,
+        'results': results,
+    }
+    payload['reply_markdown'] = build_list_markdown(payload)
+    if args.reply_format == 'json':
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print(payload['reply_markdown'])
+
+
+def build_my_generated_markdown(payload: dict[str, Any]) -> str:
+    results = payload.get('results') or []
+    counts = payload.get('counts') or {}
+    status_filter = (payload.get('query') or {}).get('status') or 'all'
+    labels = {'all': 'all', 'published': 'published', 'unpublished': 'unpublished', 'unknown': 'unknown'}
+    head = f"**My generated** · {labels.get(status_filter, status_filter)}"
+    if counts.get('total') is not None:
+        head += f" · {counts['total']} works"
+        scanned = counts.get('scanned') or 0
+        if scanned and scanned < int(counts['total']):
+            head += f" (scanned {scanned}: {counts.get('published', 0)} published / {counts.get('unpublished', 0)} unpublished / {counts.get('unknown', 0)} unknown)"
+        else:
+            head += f" ({counts.get('published', 0)} published / {counts.get('unpublished', 0)} unpublished / {counts.get('unknown', 0)} unknown)"
+    lines = [head, '']
+    if payload.get('error'):
+        lines.append(f"Query failed: {payload.get('message') or 'unknown error'}")
+        return '\n'.join(lines)
+    if not results:
+        lines.append('No works under this filter. Try `--status all` or loosen `--type`.')
+        return '\n'.join(lines)
+    for index, item in enumerate(results, start=1):
+        if item.get('status') == 'published':
+            badge = '✅ published'
+        elif item.get('status') == 'unknown':
+            badge = '❔ publication status unknown (published list incomplete)'
+        else:
+            badge = '⬜ unpublished'
+        if item.get('expired'):
+            badge += ' · expired'
+        bits = [item.get('task_name') or '(untitled task)', item.get('kind') or 'file']
+        if item.get('task_type'):
+            bits.append(str(item['task_type']))
+        if item.get('created_at'):
+            bits.append(str(item['created_at'])[:10])
+        lines.append(f"{index}. {badge} — {' · '.join(bits)}")
+        if item.get('work_url'):
+            lines.append(f"   Work page: {item['work_url']}")
+        if index <= MAX_MARKDOWN_IMAGES and item.get('kind') == 'image' and item.get('url'):
+            lines.append(f"   ![Output {item.get('output_id')}]({item['url']})")
+        elif index <= MAX_MARKDOWN_IMAGES and item.get('kind') == 'video' and item.get('url'):
+            lines.append(f"   {item['url']}")
+        lines.append('')
+    return '\n'.join(lines).rstrip() + '\n'
+
+
+def cmd_my_generated(rest: list[str]) -> None:
+    p = cliargs.parser('my-profile generated')
+    p.add_argument('--status', choices=('all', 'published', 'unpublished'), default='all')
+    p.add_argument('--type', dest='types', type=_output_types, action='extend')
+    p.add_argument('--limit', type=cliargs.positive_int, default=20)
+    args = p.parse_args(rest)
+    types = args.types or ['WEBAPP', 'API']
+
+    key = api.require_api_key(args.api_key)
+    user_id = current_user_id(key)
+    if not user_id:
+        print('Cannot get user_id: first use `cli.py my-profile` to confirm the API Key is valid', file=sys.stderr)
+        raise SystemExit(1)
+
+    published_map, published_complete = fetch_published_output_map(key)
+
+    def fetch(page: int, size: int) -> tuple[list[Any], int | None]:
+        fetched = list_my_outputs(key, user_id=user_id, page=page, page_size=size, types=types)
+        if not fetched['ok']:
+            api.require_ok(fetched['error'], 'my-profile generated')
+        return fetched['outputs'], fetched['total']
+
+    outputs, total = api.collect_rows(fetch, args.limit if args.status == 'all' else MAX_SCANNED_OUTPUTS, 50)
+    scanned = [summarize_output(item, published_map, published_complete=published_complete) for item in outputs]
+    collected = [item for item in scanned if args.status == 'all' or item['status'] == args.status][: args.limit]
+    status_counts = {name: sum(item['status'] == name for item in scanned) for name in ('published', 'unpublished', 'unknown')}
+
+    payload: dict[str, Any] = {
+        'scope': 'my-generated',
+        'query': {
+            'status': args.status,
+            'types': types,
+            'limit': args.limit,
+        },
+        'counts': {'total': total, 'scanned': len(scanned), **status_counts},
+        'count': len(collected),
+        'results': collected,
+    }
+    payload['reply_markdown'] = build_my_generated_markdown(payload)
+    if args.reply_format == 'json':
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print(payload['reply_markdown'])
+
+
+def _work_parser(command: str):
+    p = cliargs.parser(command)
+    target_help = (
+        'Original work ID or /creation/<id> link passed to gallery-favorite (not the forked copy ID)'
+        if command == 'gallery-unfavorite'
+        else 'Work ID or /creation/<id> link'
+    )
+    p.add_argument('target', type=accepting(command), help=target_help)
+    return p
+
+
+def cmd_gallery_detail(rest: list[str]) -> None:
+    args = _work_parser('gallery-detail').parse_args(rest)
+    work_id = args.target.id
+    key = api.require_api_key(args.api_key)
+
+    result = work_detail(key, work_id)
+    payload: dict[str, Any] = {'work_id': work_id}
+    if not api.result_is_ok(result):
+        payload['error'] = 'REMOTE_REQUEST_FAILED'
+        payload['message'] = api.request_error_message(result)
+        payload['http_status'] = result.get('status')
+        payload['reply_markdown'] = build_detail_markdown(payload)
+        print(json.dumps(payload, ensure_ascii=False, indent=2), file=sys.stderr)
+        raise SystemExit(1)
+
+    data = api.extract_result_data(result) or {}
+    payload['work'] = summarize_work(data)
+    payload['reply_markdown'] = build_detail_markdown(payload)
+    if args.reply_format == 'json':
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print(payload['reply_markdown'])
+
+
+def _single_work_command(rest: list[str], *, action: str) -> None:
+    args = _work_parser(action).parse_args(rest)
+    work_id = args.target.id
+    key = api.require_api_key(args.api_key)
+
+    if action == 'gallery-like':
+        result = like_work(key, work_id)
+        verb = 'like'
+    elif action == 'gallery-favorite':
+        result = fork_work(key, work_id)
+        verb = 'favorite'
+    elif action == 'gallery-unfavorite':
+        result = unfork_work(key, work_id)
+        verb = 'unfavorite'
+    else:
+        raise SystemExit(2)
+
+    state = None
+    payload: dict[str, Any] = {
+        'action': action,
+        'work_id': work_id,
+        'verb': verb,
+        'ok': api.result_is_ok(result),
+        'state': state,
+    }
+    if not api.result_is_ok(result):
+        payload['error'] = 'REMOTE_REQUEST_FAILED'
+        message = api.request_error_message(result)
+        if isinstance(message, str) and 'own creation' in message.lower():
+            message = 'This is your own work, and the platform does not allow favoriting (forking) your own works; please pick someone else\'s work.'
+        payload['message'] = message
+        payload['http_status'] = result.get('status')
+
+    if payload['ok']:
+        payload['reply_markdown'] = f'{verb} succeeded: work {work_id}.'
+        if action == 'gallery-like':
+            payload['reply_markdown'] += '\n\nNote: the like endpoint is additive, so liking repeatedly keeps raising the count; there is currently no available endpoint to unlike.'
+        elif action == 'gallery-favorite':
+            payload['reply_markdown'] += f'\n\nThe platform "favorite" forks a copy; see it with `my-profile forked`. To remove that copy later, run `gallery-unfavorite {work_id}` with this original work ID (not the forked copy ID); the original work stays untouched.'
+        elif action == 'gallery-unfavorite':
+            payload['reply_markdown'] += '\n\nThe platform "unfavorite" deletes the copy forked when you favorited it (the original work is untouched).'
+    else:
+        payload['reply_markdown'] = f"{verb} failed: {payload.get('message')}"
+
+    if args.reply_format == 'json':
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print(payload['reply_markdown'])
+    if not payload['ok']:
+        raise SystemExit(1)
+
+
+def cmd_gallery_like(rest: list[str]) -> None:
+    _single_work_command(rest, action='gallery-like')
+
+
+def cmd_gallery_favorite(rest: list[str]) -> None:
+    _single_work_command(rest, action='gallery-favorite')
+
+
+def cmd_gallery_unfavorite(rest: list[str]) -> None:
+    _single_work_command(rest, action='gallery-unfavorite')

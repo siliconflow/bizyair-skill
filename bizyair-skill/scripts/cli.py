@@ -1,30 +1,70 @@
 #!/usr/bin/env python3
-"""cli.py — BizyAir Skill 统一 CLI 入口。
+"""BizyAir skill CLI.
 
-子命令映射到 dispatch.py / app.py 的对应功能。
-旧入口（dispatch.py / app.py）仍然可用，本文件是新增的统一入口。
-
-用法：
+Usage:
+  python3 scripts/cli.py <command> --help              # every option of one command
   python3 scripts/cli.py check
   python3 scripts/cli.py wallet
+  python3 scripts/cli.py status <request_id>          # check task status once (no polling)
+  python3 scripts/cli.py outputs <request_id> [-o dir]  # fetch outputs / download
+  python3 scripts/cli.py upload <local file>            # local file -> OSS URL
   python3 scripts/cli.py image-menu
   python3 scripts/cli.py video-menu
   python3 scripts/cli.py browse --remote-source community --modality Application --sort "Most Used"
-  python3 scripts/cli.py search "<关键词>" --remote
+  python3 scripts/cli.py search "<keyword>"
+  python3 scripts/cli.py search-workflows "<keyword>" [--sort "Recently"] [--limit 20]
   python3 scripts/cli.py info <link_or_id>
+  python3 scripts/cli.py download-workflow <link_or_id> [-o output path] [--version v1.0]
   python3 scripts/cli.py prefill <link_or_id> --prompt "xxx"
-  python3 scripts/cli.py run <app_id> --prompt "xxx"
-  python3 scripts/cli.py pick-image "关键词" --remote
-  python3 scripts/cli.py pick-video "关键词" --remote
+  python3 scripts/cli.py run <app_id> --prompt "xxx" [--confirm-run]
+  python3 scripts/cli.py pick-image "<keyword>"
+  python3 scripts/cli.py pick-video "<keyword>"
   python3 scripts/cli.py batch-prefill --model <route> --batch-json '[...]'
+  python3 scripts/cli.py batch-prefill --model <route> --batch-json-file ./batch.json
   python3 scripts/cli.py batch-run --model <route> --batch-json '[...]' --confirm-run
+  python3 scripts/cli.py batch-status [<batch-dir-or-batch-status.json>]
   python3 scripts/cli.py modelzoo-list --keyword "flux"
   python3 scripts/cli.py modelzoo-detail <endpoint>
   python3 scripts/cli.py modelzoo-price <endpoint>
-  python3 scripts/cli.py modelzoo-run <endpoint> --param key=value
+  python3 scripts/cli.py modelzoo-run <endpoint> --param key=value [--image local.png] --confirm-run
   python3 scripts/cli.py modelzoo-status <request_id>
-  python3 scripts/cli.py pick-modelzoo-image "<关键词>"
-  python3 scripts/cli.py pick-modelzoo-video "<关键词>"
+  python3 scripts/cli.py modelzoo-md [--save] [--out dir]   # export the full ModelZoo catalog
+  python3 scripts/cli.py app-md [--save] [--out dir]        # export the full community AI app catalog
+  python3 scripts/cli.py pick-modelzoo-image "<keyword>"
+  python3 scripts/cli.py pick-modelzoo-video "<keyword>"
+
+Works gallery:
+  python3 scripts/cli.py gallery [--sort Recently|Recommend] [--limit 20]
+  python3 scripts/cli.py gallery-search "<keyword>" [--sort Recently|Recommend]
+  python3 scripts/cli.py gallery-search --model "qwen image 2.1" [--limit 10] [--max-scan 2] [--refresh]
+  python3 scripts/cli.py gallery-detail <work ID or link>
+  python3 scripts/cli.py gallery-app-works <AI app link or ID> [--limit 20]
+  python3 scripts/cli.py gallery-like <work ID or link>
+  python3 scripts/cli.py gallery-favorite <work ID or link>
+  python3 scripts/cli.py gallery-unfavorite <work ID or link>
+
+Personal center:
+  python3 scripts/cli.py my-profile                          # profile lookup
+  python3 scripts/cli.py my-profile published [--kind creation|app|workflow|model|all]
+  python3 scripts/cli.py my-profile forked    [--kind creation|app|workflow|model|all]
+  python3 scripts/cli.py my-profile generated [--status all|published|unpublished]
+  python3 scripts/cli.py my-profile edit --nickname "new nickname" [--description ...] [--avatar URL] [--homepage github=URL]
+  python3 scripts/cli.py my-profile edit ... --confirm      # submit profile changes after confirming
+  python3 scripts/cli.py my-profile share                    # share link for the personal page
+
+Model hub, plan and account:
+  python3 scripts/cli.py models ["keyword"] [--type LoRA] [--base-model Qwen-Image] [--source community|official]
+  python3 scripts/cli.py model-detail <model ID or link>
+  python3 scripts/cli.py model-types
+  python3 scripts/cli.py plan [--with-tiers]
+  python3 scripts/cli.py plan-tiers
+  python3 scripts/cli.py notifications [--limit 20]
+  python3 scripts/cli.py credits [--limit 20]
+
+Model publishing:
+  python3 scripts/cli.py model-repost --source-url https://huggingface.co/owner/repo --confirm-publish
+  python3 scripts/cli.py model-publish -n model-name -t LoRA -p /path/a.safetensors \
+    -b "FLUX.1 D" -cover cover.jpg -i "intro" [--public] [--dry-run] [--confirm-publish]
 """
 from __future__ import annotations
 
@@ -35,8 +75,95 @@ from pathlib import Path
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
+import cliargs
+import common
+from target import accepting
+
+DEFAULT_VALUE_LIMIT = 4000
+
+
+def _truncate_long_values(obj, limit: int | None):
+    if limit is None:
+        return obj
+    if isinstance(obj, str):
+        if len(obj) <= limit:
+            return obj
+        return obj[:limit] + f'...[truncated {len(obj) - limit} characters; pass --full for the complete text]'
+    if isinstance(obj, list):
+        return [_truncate_long_values(item, limit) for item in obj]
+    if isinstance(obj, dict):
+        return {key: _truncate_long_values(value, limit) for key, value in obj.items()}
+    return obj
+
+
+def _dump_json(data, *, value_limit: int | None=DEFAULT_VALUE_LIMIT):
+    print(json.dumps(_truncate_long_values(data, value_limit), ensure_ascii=False, indent=2))
+
+
+def _run_cli_command(module_name: str | None, function_name: str, kwargs: dict, rest: list[str]) -> None:
+    if module_name:
+        import importlib
+        module = importlib.import_module(module_name)
+        handler = getattr(module, function_name)
+    else:
+        handler = globals()[function_name]
+    handler(rest, **kwargs)
+
+
+_CLI_COMMANDS: dict[str, tuple[str | None, str, dict]] = {
+    'check': ('app', 'cmd_check', {}),
+    'wallet': ('app', 'cmd_wallet', {}),
+    'image-menu': ('dispatch', 'cmd_menu', {'modality': 'image'}),
+    'video-menu': ('dispatch', 'cmd_menu', {'modality': 'video'}),
+    'batch-prefill': ('dispatch', 'cmd_batch', {'command': 'batch-prefill'}),
+    'batch-run': ('dispatch', 'cmd_batch', {'command': 'batch-run'}),
+    'batch-status': ('dispatch', 'cmd_batch_status', {}),
+    'info': ('app', 'cmd_info', {}),
+    'browse': ('app', 'cmd_browse', {}),
+    'search': ('app', 'cmd_search', {}),
+    'prefill': ('app', 'cmd_prefill', {}),
+    'run': ('app', 'cmd_run', {}),
+    'pick-image': ('app', 'cmd_pick', {'modality': 'image'}),
+    'pick-video': ('app', 'cmd_pick', {'modality': 'video'}),
+    'search-workflows': (None, '_search_workflows', {}),
+    'download-workflow': ('workflow_download', 'main', {}),
+    'modelzoo-list': (None, '_modelzoo_list', {}),
+    'modelzoo-detail': (None, '_modelzoo_detail', {}),
+    'modelzoo-price': (None, '_modelzoo_price', {}),
+    'modelzoo-run': (None, '_modelzoo_run', {}),
+    'modelzoo-status': (None, '_modelzoo_status', {}),
+    'pick-modelzoo-image': (None, '_modelzoo_pick', {'modality': 'image'}),
+    'pick-modelzoo-video': (None, '_modelzoo_pick', {'modality': 'video'}),
+    'gallery': ('gallery', 'cmd_gallery', {'command': 'gallery'}),
+    'gallery-search': ('gallery', 'cmd_gallery', {'command': 'gallery-search'}),
+    'gallery-app-works': ('gallery', 'cmd_gallery_app_works', {}),
+    'gallery-detail': ('gallery', 'cmd_gallery_detail', {}),
+    'gallery-like': ('gallery', 'cmd_gallery_like', {}),
+    'gallery-favorite': ('gallery', 'cmd_gallery_favorite', {}),
+    'gallery-unfavorite': ('gallery', 'cmd_gallery_unfavorite', {}),
+    'modelzoo-md': ('catalog', 'cmd_modelzoo_md', {}),
+    'app-md': ('catalog', 'cmd_app_md', {}),
+    'status': ('tasks', 'cmd_status', {}),
+    'outputs': ('tasks', 'cmd_outputs', {}),
+    'upload': ('tasks', 'cmd_upload', {}),
+    'models': ('hub', 'cmd_models', {}),
+    'model-detail': ('hub', 'cmd_model_detail', {}),
+    'model-types': ('hub', 'cmd_model_types', {}),
+    'my-profile': ('personal', 'cmd_my_profile', {}),
+    'plan': ('account', 'cmd_plan', {}),
+    'plan-tiers': ('account', 'cmd_plan_tiers', {}),
+    'notifications': ('account', 'cmd_notifications', {}),
+    'credits': ('account', 'cmd_credits', {}),
+    'model-publish': ('publish', 'cmd_model_publish', {}),
+    'model-repost': ('repost', 'cmd_model_repost', {}),
+}
+
 
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(line_buffering=True)
+
     if len(sys.argv) < 2:
         print(__doc__)
         sys.exit(0)
@@ -44,278 +171,232 @@ def main():
     cmd = sys.argv[1]
     rest = sys.argv[2:]
 
-    # ---- dispatch.py 命令 ----
-    if cmd == "check":
-        sys.argv = [str(SCRIPT_DIR / "dispatch.py"), "--check"] + rest
-        import dispatch
-        dispatch.main()
-    elif cmd == "wallet":
-        sys.argv = [str(SCRIPT_DIR / "dispatch.py"), "--wallet"] + rest
-        import dispatch
-        dispatch.main()
-    elif cmd == "image-menu":
-        sys.argv = [str(SCRIPT_DIR / "dispatch.py"), "--image-menu"] + rest
-        import dispatch
-        dispatch.main()
-    elif cmd == "video-menu":
-        sys.argv = [str(SCRIPT_DIR / "dispatch.py"), "--video-menu"] + rest
-        import dispatch
-        dispatch.main()
-    elif cmd == "batch-prefill":
-        sys.argv = [str(SCRIPT_DIR / "dispatch.py"), "--batch-prefill"] + rest
-        import dispatch
-        dispatch.main()
-    elif cmd == "batch-run":
-        sys.argv = [str(SCRIPT_DIR / "dispatch.py"), "--batch-run"] + rest
-        import dispatch
-        dispatch.main()
-
-    # ---- app.py 命令 ----
-    elif cmd == "info":
-        sys.argv = [str(SCRIPT_DIR / "app.py"), "--info-from-link"] + rest
-        import app
-        app.main()
-    elif cmd == "browse":
-        sys.argv = [str(SCRIPT_DIR / "app.py"), "--browse", "--remote"] + rest
-        import app
-        app.main()
-    elif cmd == "search":
-        sys.argv = [str(SCRIPT_DIR / "app.py"), "--search"] + rest
-        import app
-        app.main()
-    elif cmd == "prefill":
-        sys.argv = [str(SCRIPT_DIR / "app.py"), "--prefill-card"] + rest
-        import app
-        app.main()
-    elif cmd == "run":
-        sys.argv = [str(SCRIPT_DIR / "app.py"), "--run"] + rest
-        import app
-        app.main()
-    elif cmd == "pick-image":
-        sys.argv = [str(SCRIPT_DIR / "app.py"), "--pick-image-candidates"] + rest
-        import app
-        app.main()
-    elif cmd == "pick-video":
-        sys.argv = [str(SCRIPT_DIR / "app.py"), "--pick-video-candidates"] + rest
-        import app
-        app.main()
-
-    # ---- modelzoo 命令（新增）----
-    elif cmd == "modelzoo-list":
-        _modelzoo_list(rest)
-    elif cmd == "modelzoo-detail":
-        _modelzoo_detail(rest)
-    elif cmd == "modelzoo-price":
-        _modelzoo_price(rest)
-    elif cmd == "modelzoo-run":
-        _modelzoo_run(rest)
-    elif cmd == "modelzoo-status":
-        _modelzoo_status(rest)
-    elif cmd == "pick-modelzoo-image":
-        _modelzoo_pick(rest, modality="image")
-    elif cmd == "pick-modelzoo-video":
-        _modelzoo_pick(rest, modality="video")
-
-    else:
-        print(f"Unknown command: {cmd}")
+    if cmd in {'help', '--help', '-h'}:
         print(__doc__)
-        sys.exit(1)
+        return
+
+    spec = _CLI_COMMANDS.get(cmd)
+    if spec:
+        module_name, function_name, kwargs = spec
+        _run_cli_command(module_name, function_name, kwargs, rest)
+        return
+
+    print(f"Unknown command: {cmd}")
+    print(__doc__)
+    sys.exit(2)
 
 
-# ---- ModelZoo 子命令实现 ----
-
-def _get_key(rest: list[str]) -> str:
-    import api
-    key_arg = None
-    if "--api-key" in rest:
-        idx = rest.index("--api-key")
-        if idx + 1 < len(rest):
-            key_arg = rest[idx + 1]
-    return api.require_api_key(key_arg)
+def _search_workflows(rest: list[str]):
+    import remote
+    import search
+    p = remote.list_parser('search-workflows', default_limit=20)
+    p.add_argument('query')
+    args = p.parse_args(rest)
+    search.cmd_search_workflows(args)
 
 
 def _modelzoo_list(rest: list[str]):
     import modelzoo
     import api as _api
 
-    key = _get_key(rest)
-    keyword = ""
-    if rest and not rest[0].startswith("--"):
-        keyword = rest[0]
-    elif "--keyword" in rest:
-        idx = rest.index("--keyword")
-        if idx + 1 < len(rest):
-            keyword = rest[idx + 1]
+    p = cliargs.parser('modelzoo-list')
+    cliargs.flag_or_positional(p, '--keyword')
+    p.add_argument('--category', dest='categories', type=cliargs.comma_list, action='extend', default=[])
+    p.add_argument('--limit', type=cliargs.positive_int, default=20)
+    args = p.parse_args(rest)
+    key = _api.require_api_key(args.api_key)
+    items, total = _api.collect_rows(
+        lambda page, size: _api.list_page(
+            modelzoo.list_endpoints(key, keyword=args.keyword, categories=args.categories or None, page=page, page_size=size),
+            'modelzoo-list',
+        ),
+        args.limit, 100)
+    enriched = [{**item, 'min_price_usd': common.format_usd(item.get('min_credits'))} for item in items]
+    if args.reply_format == 'json':
+        _dump_json({'keyword': args.keyword, 'categories': args.categories, 'total': total, 'count': len(enriched), 'results': enriched})
+        return
+    print(f"{total if total is not None else len(enriched)} endpoints in total:")
+    for item in enriched:
+        price = f" | from {item['min_price_usd']}" if item.get('min_price_usd') else ""
+        print(f"  {item.get('endpoint'):50} | {item.get('display_name')} | {item.get('category')}{price}")
 
-    result = modelzoo.list_endpoints(key, keyword=keyword)
-    data = (result.get("data") or {}).get("data") or result.get("data") or {}
-    items = data.get("list") or []
-    print(f"共 {data.get('total', len(items))} 个 endpoint：")
-    for item in items:
-        print(f"  {item.get('endpoint'):50} | {item.get('display_name')} | {item.get('category')}")
+
+def _endpoint_parser(command: str, *, reply_format: bool | str=False):
+    p = cliargs.parser(command, reply_format=reply_format)
+    p.add_argument('target', type=accepting(command))
+    p.add_argument('--full', action='store_true')
+    return p
 
 
 def _modelzoo_detail(rest: list[str]):
     import modelzoo
+    import api as _api
 
-    key = _get_key(rest)
-    endpoint = rest[0] if rest and not rest[0].startswith("--") else ""
-    if not endpoint:
-        print("用法: cli.py modelzoo-detail <endpoint>")
-        sys.exit(1)
-
-    result = modelzoo.get_detail(key, endpoint)
+    args = _endpoint_parser('modelzoo-detail', reply_format='json').parse_args(rest)
+    key = _api.require_api_key(args.api_key)
+    result = _api.require_ok(modelzoo.get_detail(key, args.target.id), 'modelzoo-detail')
     data = (result.get("data") or {}).get("data") or result.get("data") or {}
-    print(json.dumps(data, ensure_ascii=False, indent=2)[:3000])
+    _dump_json(data, value_limit=None if args.full else DEFAULT_VALUE_LIMIT)
 
 
 def _modelzoo_price(rest: list[str]):
     import modelzoo
+    import api as _api
+    import run_report
 
-    key = _get_key(rest)
-    endpoint = rest[0] if rest and not rest[0].startswith("--") else ""
-    if not endpoint:
-        print("用法: cli.py modelzoo-price <endpoint>")
-        sys.exit(1)
-
-    result = modelzoo.get_price(key, endpoint)
-    data = (result.get("data") or {}).get("data") or result.get("data") or {}
-    simple = (data.get("price_table") or {}).get("simple_price_text")
-    if simple:
-        print(f"价格：{simple}")
-    else:
-        print(json.dumps(data, ensure_ascii=False, indent=2)[:1000])
+    args = _endpoint_parser('modelzoo-price', reply_format=True).parse_args(rest)
+    endpoint = args.target.id
+    key = _api.require_api_key(args.api_key)
+    data = _api.extract_result_data(_api.require_ok(modelzoo.get_price(key, endpoint), 'modelzoo-price'))
+    detail = _api.extract_result_data(_api.require_ok(modelzoo.get_detail(key, endpoint), 'modelzoo-detail'))
+    facts = run_report.price_facts(price_data=data, min_credits=detail.get("min_credits"))
+    if args.reply_format == 'json':
+        _dump_json({'endpoint': endpoint, 'price': facts, 'price_table': data}, value_limit=None if args.full else DEFAULT_VALUE_LIMIT)
+        return
+    print(run_report.price_line(facts))
+    if args.full or facts["basis"] == "unknown":
+        _dump_json(data, value_limit=None if args.full else DEFAULT_VALUE_LIMIT)
 
 
 def _modelzoo_run(rest: list[str]):
     import modelzoo
     import api as _api
+    import run_report
 
-    key = _get_key(rest)
-    endpoint = rest[0] if rest and not rest[0].startswith("--") else ""
-    if not endpoint:
-        print("用法: cli.py modelzoo-run <endpoint> --param key=value [--image path ...] [--audio path ...] [--video path ...]")
+    run = modelzoo.parse_run_args(rest)
+    key = _api.require_api_key(run["api_key"])
+    plan = modelzoo.plan_modelzoo(key, run)
+    common.exit_on_issues(plan["issues"])
+    endpoint, detail_data, output = run["endpoint"], plan["detail"], run["output"]
+
+    if not run["confirm"]:
+        print("🧾 **ModelZoo confirmation card (not submitted yet)**")
+        print("\n".join(modelzoo.card_lines(key, plan)))
+        print("")
+        print("Change a value with `--param name=value`. To submit, append `--confirm-run` to the same command.")
+        sys.exit(3)
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    track_cost = not run_report.in_batch_child()
+    if track_cost:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            bal_future = pool.submit(run_report.balance, key)
+            quote_future = pool.submit(modelzoo.get_indicative_price, key, endpoint, plan["payload"])
+            balance_before = bal_future.result()
+            quoted_credits = quote_future.result()
+    else:
+        balance_before = None
+        quoted_credits = None
+    media_overrides = {
+        kind: [_api.upload_input_file(key, p) for p in files]
+        for kind, files in plan["media"].items() if files
+    }
+    payload = modelzoo.build_task_payload(detail_data, plan["normalized"], media_overrides=media_overrides)
+    if not payload:
+        print(json.dumps({
+            "error": "MODELZOO_EMPTY_PAYLOAD",
+            "message": "Parameters are empty; the task was not submitted",
+            "endpoint": endpoint,
+        }, ensure_ascii=False), file=sys.stderr)
         sys.exit(1)
 
-    # 解析 --param / --image / --audio / --video
-    params: dict[str, str] = {}
-    images: list[str] = []
-    audios: list[str] = []
-    videos: list[str] = []
-    i = 1
-    while i < len(rest):
-        if rest[i] == "--param" and i + 1 < len(rest):
-            kv = rest[i + 1]
-            if "=" in kv:
-                k, v = kv.split("=", 1)
-                params[k] = v
-            i += 2
-        elif rest[i] == "--image" and i + 1 < len(rest):
-            images.append(rest[i + 1])
-            i += 2
-        elif rest[i] == "--audio" and i + 1 < len(rest):
-            audios.append(rest[i + 1])
-            i += 2
-        elif rest[i] == "--video" and i + 1 < len(rest):
-            videos.append(rest[i + 1])
-            i += 2
-        else:
-            i += 1
+    print(f"Submitting task: {endpoint}")
+    print(f"Parameters: {json.dumps(payload, ensure_ascii=False)[:500]}")
 
-    # 上传媒体文件 → 构建 media_overrides（整体替换默认示例素材）
-    media_overrides: dict[str, list[str]] = {}
-    if images:
-        media_overrides["images"] = [_api.upload_input_file(key, p) for p in images]
-    if audios:
-        media_overrides["audios"] = [_api.upload_input_file(key, p) for p in audios]
-    if videos:
-        media_overrides["videos"] = [_api.upload_input_file(key, p) for p in videos]
-
-    # 拿 detail 构建 payload
-    detail_result = modelzoo.get_detail(key, endpoint)
-    detail_data = (detail_result.get("data") or {}).get("data") or detail_result.get("data") or {}
-    payload = modelzoo.build_task_payload(detail_data, params, media_overrides=media_overrides)
-
-    print(f"提交任务: {endpoint}")
-    print(f"参数: {json.dumps(payload, ensure_ascii=False)[:500]}")
-
-    create_result = modelzoo.create_task(key, endpoint, payload)
+    create_result = _api.require_ok(modelzoo.create_task(key, endpoint, payload), 'modelzoo-run create')
     create_data = (create_result.get("data") or {}).get("data") or create_result.get("data") or {}
     request_id = create_data.get("request_id")
 
     if not request_id:
-        print(f"创建失败: {json.dumps(create_result, ensure_ascii=False)[:500]}")
+        print(f"Create failed: {json.dumps(create_result, ensure_ascii=False)[:500]}")
         sys.exit(1)
 
-    print(f"request_id: {request_id}")
-    print("轮询中...")
+    print(f"REQUEST_ID:{request_id}")
+    print("Polling...")
 
     final = modelzoo.poll_until_done(key, request_id)
     status = final.get("status")
     outputs = final.get("outputs") or {}
+    ok = status == "Success"
 
-    if status == "Success":
-        print(f"\n✅ 成功！")
+    local_inputs = [path for kind in ("images", "audios", "videos") for path in (plan["media"].get(kind) or [])]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        after_future = pool.submit(run_report.balance, key) if track_cost else None
+        manifest = _api.save_outputs(
+            outputs,
+            output,
+            request_id,
+            slug=endpoint,
+            endpoint=endpoint,
+            prompt=plan["normalized"].get("prompt"),
+            params=payload,
+            source_files=local_inputs,
+        ) if ok else {}
+    balance_after = after_future.result() if after_future else None
+
+    facts = run_report.result_facts(
+        status=status, model=detail_data.get("display_name") or endpoint, id=endpoint, request_id=request_id,
+        millis=(final.get("cost_times") or {}).get("total_cost_time"), message=final.get("message"),
+        error_code=final.get("error_code"), before=balance_before, after=balance_after,
+        quoted_credits=quoted_credits, batch_child=not track_cost,
+        next=f"modelzoo-status {request_id} -o {output.path if output else '<dir>'}")
+    print("\n" + run_report.result_line(facts))
+    if ok:
+        output_urls = []
         for media_type in ("texts", "images", "videos", "audios"):
-            items = outputs.get(media_type) or []
-            for url in items:
+            for url in outputs.get(media_type) or []:
                 print(f"  [{media_type}] {url}")
+                if media_type != "texts":
+                    output_urls.append(url)
+        for saved in manifest.get("saved_files") or []:
+            print(f"  [saved] {saved}")
+        if manifest.get("manifest_path"):
+            print(f"  [manifest] {manifest['manifest_path']}")
+        prompt_text, param_pairs, input_names = run_report.modelzoo_summary_fields(detail_data, payload, plan.get("payload"))
+        print("\n" + run_report.summary_card(
+            facts=facts, prompt=prompt_text, params=param_pairs, inputs=input_names,
+            saved_files=manifest.get("saved_files") or [], output_urls=output_urls,
+        ))
+        for error in manifest.get("download_errors") or []:
+            print(f"  [download_error] {json.dumps(error, ensure_ascii=False)}", file=sys.stderr)
     else:
-        print(f"\n❌ {status}: {final.get('message', '')}")
+        sys.exit(1)
 
 
 def _modelzoo_status(rest: list[str]):
     import modelzoo
+    import api as _api
 
-    key = _get_key(rest)
-    request_id = rest[0] if rest and not rest[0].startswith("--") else ""
-    if not request_id:
-        print("用法: cli.py modelzoo-status <request_id>")
-        sys.exit(1)
-
-    result = modelzoo.query_task(key, request_id)
+    p = _endpoint_parser('modelzoo-status', reply_format='json')
+    p.add_argument('-o', '--output', type=_api.output_destination)
+    args = p.parse_args(rest)
+    request_id = args.target.id
+    key = _api.require_api_key(args.api_key)
+    result = _api.require_ok(modelzoo.query_task(key, request_id), 'modelzoo-status')
     data = (result.get("data") or {}).get("data") or result.get("data") or {}
-    print(json.dumps(data, ensure_ascii=False, indent=2)[:2000])
+    if args.output and data.get("status") == "Success":
+        manifest = _api.save_outputs(data.get("outputs"), args.output, request_id)
+        data = {**data, **{k: manifest[k] for k in ("saved_files", "manifest_path", "download_errors")}}
+    _dump_json(data, value_limit=None if args.full else DEFAULT_VALUE_LIMIT)
+    if data.get("download_errors"):
+        sys.exit(1)
 
 
 def _modelzoo_pick(rest: list[str], *, modality: str):
-    """ModelZoo endpoint 候选搜索（菜单 6 号 / v6）。
-
-    支持 --reply-format json|markdown，默认 json（与 pick-image / pick-video 一致）。
-    --limit 控制候选数量上限。
-    """
     import modelzoo
+    import api as _api
 
-    key = _get_key(rest)
-    query = ""
-    if rest and not rest[0].startswith("--"):
-        query = rest[0]
-
-    # 简单 flag 解析（与现有 _modelzoo_run 风格一致，不引入 argparse）
-    reply_format = "json"
-    limit = 10
-    i = 0
-    while i < len(rest):
-        if rest[i] == "--reply-format" and i + 1 < len(rest):
-            reply_format = rest[i + 1]
-            i += 2
-        elif rest[i] == "--limit" and i + 1 < len(rest):
-            try:
-                # 上限 30：picker 不再做模态过滤，全部召回，所以避免输出爆炸
-                limit = max(1, min(30, int(rest[i + 1])))
-            except ValueError:
-                pass
-            i += 2
-        else:
-            i += 1
-
-    if not query:
-        print("用法: cli.py pick-modelzoo-image|pick-modelzoo-video \"<关键词>\" [--limit N] [--reply-format json|markdown]")
+    p = cliargs.parser(f'pick-modelzoo-{modality}')
+    p.add_argument('query')
+    p.add_argument('--limit', type=cliargs.positive_int, default=10)
+    args = p.parse_args(rest)
+    payload = modelzoo.pick_endpoint_candidates(_api.require_api_key(args.api_key), args.query, modality, limit=args.limit)
+    if payload.get("error"):
+        print(json.dumps(payload, ensure_ascii=False), file=sys.stderr)
         sys.exit(1)
 
-    payload = modelzoo.pick_endpoint_candidates(key, query, modality, limit=limit)
-
-    if reply_format == "markdown":
+    if args.reply_format == "markdown":
         print(payload.get("reply_markdown") or "")
     else:
         print(json.dumps(payload, ensure_ascii=False, indent=2))

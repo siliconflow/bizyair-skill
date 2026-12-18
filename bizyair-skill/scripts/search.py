@@ -1,24 +1,177 @@
-"""search.py — 远端候选搜索 + 评分 + JSON/Markdown 候选回包。
-
-被 app.py --pick-image-candidates / --pick-video-candidates 调起。
-
-主要逻辑：
-  - 接受用户的"几个短词"作为查询（通常 LLM 把用户原话拆出来再喂进来）
-  - 调远端 bizy_models/community 列表 API，按短词逐个搜索（顺序而非并发，速率友好）
-  - 对每个候选打分：query 命中度 + 路由匹配 + 输入需求 + freshness（新发布加权）
-  - 按格式回包：reply_format='markdown' 给用户看、'json' 给 LLM 选
-
-挑选逻辑里有大量启发式（classify_route_match / candidate_freshness_hint 等），
-跟具体业务模型强相关，谨慎修改。
-"""
 from __future__ import annotations
-import json, re
+import json, math, re, sys, time
 from typing import Any
 
 import api
-import contract
 import common
+from target import number
 from common import SEARCH_MAX_ROUNDS, SEARCH_MIN_ROUNDS
+
+APP_SEARCH_MODEL_TYPES = ('Application', 'Workflow')
+
+SEARCH_FALLBACK_STOPWORDS = {
+    'a', 'an', 'the', 'to', 'of', 'for', 'and', 'with', 'in', 'on', 'by',
+    'image', 'images', 'video', 'videos', 'audio', 'text', 'app', 'apps',
+    'workflow', 'workflows', 'application', 'applications', 'lip', 'sync', 'lip-sync',
+}
+
+CANDIDATE_SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
+    ('\u4fee\u56fe', '\u7f16\u8f91', 'edit', 'image edit', 'inpaint', 'retouch', '\u56fe\u50cf\u7f16\u8f91'),
+    ('\u56fe\u751f\u56fe', 'image to image', 'img2img', '\u53c2\u8003\u56fe'),
+    ('\u6362\u80cc\u666f', '\u80cc\u666f', 'background', 'remove background', '\u62a0\u56fe', 'cutout'),
+    ('\u5bf9\u53e3\u578b', '\u53e3\u578b', 'lip sync', 'lip-sync', 'audio to video', 'talk'),
+    ('\u56fe\u751f\u89c6\u9891', 'image to video', 'i2v', '\u7167\u7247\u52a8\u8d77\u6765'),
+    ('\u6587\u751f\u89c6\u9891', 'text to video', 't2v'),
+    ('\u9996\u5c3e\u5e27', '\u9996\u5e27', '\u5c3e\u5e27', 'first last frame', 'first-frame', 'last-frame', 'transition'),
+    ('\u6362\u8138', 'face swap', 'faceswap', '\u4eba\u8138\u66ff\u6362'),
+    ('\u6d77\u62a5', 'poster', 'cover', '\u5c01\u9762'),
+    ('\u5546\u54c1\u56fe', '\u4ea7\u54c1\u56fe', '\u7535\u5546', 'product image', 'ecommerce', 'product'),
+    ('\u8d5b\u535a\u670b\u514b', 'cyberpunk', 'neon', '\u8d5b\u535a'),
+    ('\u52a8\u6f2b', 'anime', '\u4e8c\u6b21\u5143', '\u63d2\u753b'),
+    ('\u5199\u771f', 'portrait', 'photorealistic', '\u5199\u5b9e'),
+    ('\u653e\u5927', 'upscale', 'super resolution', '\u8d85\u5206', '\u9ad8\u6e05'),
+    ('\u53bb\u6c34\u5370', 'watermark', 'remove watermark'),
+    ('\u6269\u56fe', 'outpaint', 'uncrop'),
+    ('kling', '\u53ef\u7075'),
+    ('seedream', '\u5373\u68a6'),
+    ('qwen', '\u901a\u4e49\u5343\u95ee'),
+    ('wan', '\u4e07\u76f8'),
+    ('minimax', '\u6d77\u87ba'),
+    ('hunyuan', '\u6df7\u5143'),
+)
+
+def normalize_match_text(value: Any) -> str:
+    text = common.normalized_text(value)
+    text = re.sub(r'[_\-/]+', ' ', text)
+    text = re.sub(r'[^\w\u4e00-\u9fff]+', ' ', text)
+    return re.sub(r'\s+', ' ', text).strip()
+
+def match_tokens(value: Any) -> list[str]:
+    return [token for token in normalize_match_text(value).split(' ') if token]
+
+def edit_distance(left: str, right: str) -> int:
+    if left == right:
+        return 0
+    if not left:
+        return len(right)
+    if not right:
+        return len(left)
+    previous = list(range(len(right) + 1))
+    for i, left_char in enumerate(left, start=1):
+        current = [i]
+        for j, right_char in enumerate(right, start=1):
+            current.append(min(current[-1] + 1, previous[j] + 1, previous[j - 1] + (left_char != right_char)))
+        previous = current
+    return previous[-1]
+
+def _contains_han(text: str) -> bool:
+    return bool(re.search(r'[\u4e00-\u9fff]', str(text or '')))
+
+
+def synonym_variants(term: str, *, allow_chinese: bool | None = None) -> list[str]:
+    low = normalize_match_text(term)
+    if not low:
+        return []
+    if allow_chinese is None:
+        allow_chinese = _contains_han(term)
+    variants: list[str] = []
+    for group in CANDIDATE_SYNONYM_GROUPS:
+        normalized_group = [normalize_match_text(item) for item in group]
+        if any(key and key in low for key in normalized_group):
+            for item in group:
+                if not allow_chinese and _contains_han(item):
+                    continue
+                common.add_unique_key(variants, item)
+    spaced = re.sub(r'[_\-]+', ' ', str(term or '')).strip()
+    if spaced and spaced != str(term or '').strip():
+        common.add_unique_key(variants, spaced)
+    return [item for item in variants if normalize_match_text(item) != low]
+
+def expand_candidate_search_terms(terms: list[str], modality: str | None=None) -> list[str]:
+    expanded: list[str] = []
+    for term in terms:
+        common.add_unique_key(expanded, term)
+    allow_chinese = any(_contains_han(term) for term in terms)
+    for term in list(terms):
+        for variant in synonym_variants(term, allow_chinese=allow_chinese):
+            if len(expanded) >= SEARCH_MAX_ROUNDS:
+                break
+            common.add_unique_key(expanded, variant)
+        if len(expanded) >= SEARCH_MAX_ROUNDS:
+            break
+    return expanded[:SEARCH_MAX_ROUNDS]
+
+def term_match_score(term: str, item: dict[str, Any]) -> tuple[float, str | None]:
+    term_norm = normalize_match_text(term)
+    if not term_norm:
+        return (0.0, None)
+    versions = item.get('versions') or []
+    first_version = versions[0] if versions else {}
+    fields = [
+        ('name', normalize_match_text(item.get('name')), 1.0),
+        ('base_model', normalize_match_text(first_version.get('base_model')), 0.6),
+    ]
+    best_score = 0.0
+    for _field_name, text, weight in fields:
+        if not text:
+            continue
+        score = 0.0
+        if term_norm == text:
+            score = 120.0
+        elif term_norm in text:
+            score = 85.0 + min(len(term_norm), 20)
+        else:
+            tokens = match_tokens(term_norm)
+            if tokens:
+                hits = sum(1 for token in tokens if token in text)
+                if hits == len(tokens):
+                    score = 70.0
+                elif hits:
+                    score = 45.0 * hits / len(tokens)
+            if score == 0.0 and len(term_norm) >= 4:
+                for token in match_tokens(text):
+                    if abs(len(token) - len(term_norm)) <= 2 and edit_distance(term_norm, token) <= 1:
+                        score = 35.0
+                        break
+        score *= weight
+        if score > best_score:
+            best_score = score
+    if best_score <= 0:
+        return (0.0, None)
+    return (round(best_score, 2), term)
+
+def used_count_bonus(item: dict[str, Any]) -> float:
+    counter = item.get('counter') or {}
+    raw = counter.get('used_count')
+    try:
+        used = max(0, int(raw))
+    except Exception:
+        used = 0
+    return min(18.0, math.log10(used + 1) * 6.0)
+
+def rank_remote_candidates(items: list[dict[str, Any]], terms: list[str], modality: str | None=None) -> list[dict[str, Any]]:
+    ranked: list[tuple[float, int, dict[str, Any]]] = []
+    for index, item in enumerate(items):
+        best_score = 0.0
+        best_term = None
+        for term in terms:
+            score, _ = term_match_score(term, item)
+            if score > best_score:
+                best_score = score
+                best_term = term
+        type_name = str(item.get('type') or '')
+        type_bonus = 6.0 if type_name == 'Application' else 2.0 if type_name == 'Workflow' else 0.0
+        available_bonus = 3.0 if ((item.get('versions') or [{}])[0].get('available') is not False) else 0.0
+        total = best_score + used_count_bonus(item) + type_bonus + available_bonus
+        clone = dict(item)
+        reasons: list[str] = []
+        if best_term:
+            reasons.append(f'match:{best_term}')
+        clone['remote_rank_reason'] = reasons
+        clone['_search_score'] = round(total, 2)
+        ranked.append((total, index, clone))
+    ranked.sort(key=lambda row: (-row[0], row[1]))
+    return [row[2] for row in ranked]
 
 def summarize_remote_candidate(item: dict[str, Any]) -> dict[str, Any]:
     versions = item.get('versions') or []
@@ -33,7 +186,36 @@ def summarize_remote_candidate(item: dict[str, Any]) -> dict[str, Any]:
             preview_image = url
         if preview_video is None and any((low.endswith(ext) or ext in low for ext in ['.mp4', '.mov', '.webm'])):
             preview_video = url
-    return {'id': item.get('id'), 'name': item.get('name'), 'type': item.get('type'), 'base_model': first_version.get('base_model'), 'version_id': first_version.get('id'), 'sign': first_version.get('sign'), 'draft_id': first_version.get('draft_id'), 'used_count': used_count, 'available': first_version.get('available'), 'cover_urls': cover_urls, 'preview_image': preview_image, 'preview_video': preview_video, 'cover_image_url': preview_image, 'cover_video_url': preview_video, 'official_url': f"https://bizyair.cn/community/app/{item.get('id')}" if item.get('type') == 'Application' else None, 'stability': 'remote-only-analysis', 'layer': 'platform-result'}
+    object_type = item.get('type')
+    asset_id = item.get('id')
+    version_id = first_version.get('id')
+    page_id = version_id if object_type == 'Application' and version_id not in (None, '') else asset_id
+    return {
+        'id': page_id,
+        'bizy_model_id': asset_id,
+        'asset_id': asset_id,
+        'bizy_model_version_id': version_id,
+        'version_id': version_id,
+        'page_id': page_id,
+        'run_target_id': page_id if object_type == 'Application' else None,
+        'name': item.get('name'),
+        'type': object_type,
+        'base_model': first_version.get('base_model'),
+        'sign': first_version.get('sign'),
+        'draft_id': first_version.get('draft_id'),
+        'used_count': used_count,
+        'available': first_version.get('available'),
+        'cover_urls': cover_urls,
+        'preview_image': preview_image,
+        'preview_video': preview_video,
+        'cover_image_url': preview_image,
+        'cover_video_url': preview_video,
+        'official_url': common.COMMUNITY_APP_URL.format(id=page_id) if object_type == 'Application' else None,
+        'page_url': common.object_page_url(object_type, asset_id, version_id=version_id),
+        'remote_rank_reason': item.get('remote_rank_reason') or [],
+        'stability': 'remote-only-analysis',
+        'layer': 'platform-result',
+    }
 
 def number_badge(index: int) -> str:
     return f'{index}.'
@@ -42,71 +224,47 @@ def candidate_cover_markdown(item: dict[str, Any]) -> str | None:
     image_url = item.get('preview_image') or item.get('cover_image_url')
     if not image_url:
         return None
-    title = str(item.get('name') or 'BizyAir 候选')
+    title = str(item.get('name') or 'BizyAir candidate')
     return f'![{title}]({image_url})'
 
 def candidate_link(item: dict[str, Any]) -> str:
+    if item.get('page_url'):
+        return str(item.get('page_url'))
     if item.get('official_url'):
         return str(item.get('official_url'))
     if item.get('id'):
-        return f"https://bizyair.cn/community/app/{item.get('id')}"
+        return common.COMMUNITY_APP_URL.format(id=item.get('id'))
     return ''
 
-def candidate_execution_hint(item: dict[str, Any]) -> str:
-    kind = common.normalized_text(item.get('type'))
-    if kind == 'workflow':
-        return '⚠️ 命中的是 workflow，是否支持直接开跑还要继续确认'
-    if item.get('available') is False:
-        return '⚠️ 当前先继续看信息和参数'
-    return '✅ 支持直接开跑'
-
-def candidate_fit_summary(item: dict[str, Any], modality: str | None) -> str:
-    reasons = item.get('remote_rank_reason') or []
-    for raw in reasons:
-        reason = str(raw or '').strip()
-        if reason.startswith('match:'):
-            term = reason.split(':', 1)[1].strip()
-            if term:
-                return f'和你这轮要找的“{term}”更贴近。'
-        if reason == 'route:image-edit':
-            return '更偏图片编辑、换背景、局部重绘这类路线。'
-        if reason == 'route:commercial':
-            return '更偏商品图、电商图、商业视觉这类路线。'
-        if reason == 'route:lip-sync':
-            return '更偏对口型、音频驱动和数字人口播这类路线。'
-        if reason == 'route:first-last-frame':
-            return '更偏首尾帧、过渡镜头这类路线。'
-        if reason == 'pack:illustration':
-            return '更偏插画、动漫、二次元这类画面。'
-    base_model = str(item.get('base_model') or '').strip()
-    if base_model:
-        return f'底层路线更偏 {base_model}，适合作为这轮候选继续往下看。'
-    if common.normalized_text(modality) == 'video':
-        return '更适合你这轮这个视频方向，可以先从它开始看。'
-    return '更适合你这轮这个图片方向，可以先从它开始看。'
-
-def build_candidate_reply_markdown(candidates: list[dict[str, Any]], *, modality: str | None=None) -> str:
+def build_candidate_reply_markdown(candidates: list[dict[str, Any]], *, modality: str | None=None, request_failed: bool=False) -> str:
     if not candidates:
-        return f'📭 **没找到合适的 BizyAir 对象**\n当前关键词没匹配到结果。\n\n可以换个更具体的说法再试一次。'
-    heading = '🎯 **找到几个 BizyAir 对象**'
-    intro = '候选如下（按 BizyAir 上 Most Used 排序，模态由你根据用户需求自行判断）：'
+        if request_failed:
+            return '⚠️ **Search request failed for now**\nThe list endpoint did not return normally (possibly a network blip). Retry once shortly; if it keeps failing, send the app link / numeric ID directly.'
+        return '📭 **No suitable BizyAir object found**\nI already tried keywords and common synonym expansions, but nothing matched this round.\n\nTry a more specific task word / model name, or send the app link / numeric ID directly; for underlying models you can also go back to option 6 ModelZoo.'
+    heading = '🎯 **Found a few BizyAir objects**'
+    intro = 'Candidates below (sorted by keyword relevance + BizyAir usage count; judge the modality yourself from the user need):'
     lines = [heading, '', intro, '']
     for (idx, item) in enumerate(candidates, start=1):
-        title = item.get('name') or item.get('title') or f"BizyAir 对象 {item.get('id')}"
+        title = item.get('name') or item.get('title') or f"BizyAir object {item.get('id')}"
         lines.append(f'{number_badge(idx)} **{title}**')
         lines.append('')
-        lines.append(f'- **最适合做什么**：{candidate_fit_summary(item, modality)}')
         cover_md = candidate_cover_markdown(item)
         if cover_md:
-            lines.append(f'- **封面图**：{cover_md}')
-        lines.append(f'- **能否直接执行**：{candidate_execution_hint(item)}')
+            lines.append(f'- **Cover image**: {cover_md}')
+        lines.append(f"- **Type**: {item.get('type')}" + (f" · available: {item['available']}" if 'available' in item else ''))
         link = candidate_link(item)
         if link:
-            lines.append(f'- **链接**：{link}')
-        if item.get('id'):
-            lines.append(f"- **ID**：`{item.get('id')}`")
+            lines.append(f'- **Link**: {link}')
+        if item.get('type') == 'Application':
+            execution_id = item.get('run_target_id') or item.get('version_id') or item.get('id')
+            if execution_id:
+                lines.append(f"- **App execution ID**: `{execution_id}` (same source as the link; use this for run/prefill)")
+            if item.get('bizy_model_id') and str(item.get('bizy_model_id')) != str(execution_id):
+                lines.append(f"- **Model hub asset ID**: `{item.get('bizy_model_id')}` (model hub only, not used for run)")
+        elif item.get('id'):
+            lines.append(f"- **ID**: `{item.get('id')}`")
         lines.append('')
-    lines.append('你看中哪个？直接告诉我编号或者 ID，我就接着往下帮你跑。')
+    lines.append('Which one do you like? Tell me the number or ID and I will continue running it for you.')
     return '\n'.join(lines).strip()
 
 def emit_candidate_reply(payload: dict[str, Any], *, reply_format: str='json') -> None:
@@ -116,20 +274,6 @@ def emit_candidate_reply(payload: dict[str, Any], *, reply_format: str='json') -
     print(json.dumps(payload, ensure_ascii=False, indent=2))
 
 def deduplicate_app_workflow_pairs(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """识别同一个底层 app 的 (App, Workflow 壳) 重复对，每对只保留 Application。
-
-    BizyAir 上经常有 workflow 壳页面包装一个真实 app（壳的 input_nodes=0，跑会失败），
-    搜索结果里两者一起出现会占掉宝贵的候选位。
-
-    去重信号优先级：
-      ① 强信号：workflow.versions[0].ref_bizy_model_id 指向同结果集里的 app（铁证）
-      ② 启发式：三条件叠加才生效（避免单 ID 距离条件的误杀）
-                 - 完全同名（normalized_text 相等）
-                 - ID 数值相邻 (|id_a - id_b| <= 2)
-                 - 一个 Application、一个 Workflow
-
-    保留谁：保留 Application 丢 Workflow（app 通常是真实执行体，壳页面更可能跑失败）。
-    """
     by_id: dict[str, dict[str, Any]] = {}
     for it in items:
         item_id = str(it.get('id') or '').strip()
@@ -137,7 +281,6 @@ def deduplicate_app_workflow_pairs(items: list[dict[str, Any]]) -> list[dict[str
             by_id[item_id] = it
     drop: set[str] = set()
 
-    # ① 强信号：ref_bizy_model_id 直接指向同结果集里的某个 app
     for it in items:
         if str(it.get('type') or '').lower() != 'workflow':
             continue
@@ -149,11 +292,10 @@ def deduplicate_app_workflow_pairs(items: list[dict[str, Any]]) -> list[dict[str
         if ref_str and ref_str in by_id and ref_str != str(it.get('id') or ''):
             drop.add(str(it.get('id') or ''))
 
-    # ② 启发式：同名 + ID 数值相邻 + 一 app 一 workflow（三条件叠加才生效）
     items_with_int_id: list[tuple[int, dict[str, Any]]] = []
     for it in items:
-        raw_id = str(it.get('id') or '').strip()
-        if raw_id.isdigit():
+        raw_id = number(it.get('id'))
+        if raw_id:
             items_with_int_id.append((int(raw_id), it))
     for i, (id_a, item_a) in enumerate(items_with_int_id):
         if str(id_a) in drop:
@@ -169,7 +311,6 @@ def deduplicate_app_workflow_pairs(items: list[dict[str, Any]]) -> list[dict[str
             name_b = common.normalized_text(item_b.get('name'))
             if not name_a or name_a != name_b:
                 continue
-            # 三条件全满足，丢 workflow 留 app
             drop.add(str(id_a) if type_a == 'workflow' else str(id_b))
 
     if not drop:
@@ -178,7 +319,6 @@ def deduplicate_app_workflow_pairs(items: list[dict[str, Any]]) -> list[dict[str
 
 
 def format_remote_candidates(items: list[dict[str, Any]], semantic_plan: dict[str, Any], modality: str | None, limit: int | None=None) -> list[dict[str, Any]]:
-    """取前 N 条并格式化输出。排序依赖 API 原始顺序（sort=Most Used）。"""
     selected = items[:limit] if limit is not None else items
     return [summarize_remote_candidate(item) for item in selected]
 
@@ -190,15 +330,6 @@ def clean_search_term(value: str) -> str:
     return text[:48]
 
 def derive_subword_variants(term: str) -> list[str]:
-    """从一个多 token 复合词派生短子词，用作长词命中失败时的兜底关键词。
-
-    场景：BizyAir 服务端 keyword 搜索基本走 app 名字 fuzzy 匹配，
-    传 'Flux Kontext Max' 这种长词如果库里没有 app 同时含 'flux' 和 'kontext' 和 'max'，
-    就会 0 命中。通过把它拆成 ['Flux', 'Kontext', 'Max'] 这种短子词追加到搜索列表，
-    可以让长词不命中时仍然有机会捞到 name 只含 'Kontext' 的应用。
-
-    规则：按空白拆 token，丢掉过短（< 2 字符）和纯标点的，去重，保持原顺序。
-    """
     text = str(term or '').strip()
     if not text or not re.search('\\s', text):
         return []
@@ -213,8 +344,8 @@ def derive_subword_variants(term: str) -> list[str]:
             continue
         if not re.search('[\\w\\u4e00-\\u9fff]', cleaned):
             continue
-        low = cleaned.lower()
-        if low in seen:
+        low = normalize_match_text(cleaned)
+        if low in SEARCH_FALLBACK_STOPWORDS or low in seen:
             continue
         seen.add(low)
         variants.append(cleaned)
@@ -223,7 +354,7 @@ def derive_subword_variants(term: str) -> list[str]:
 def build_candidate_search_terms(query: str, modality: str | None=None) -> list[str]:
     raw = str(query or '').strip()
     if not raw:
-        return ['图生视频' if common.normalized_text(modality) == 'video' else '通用出图']
+        return ['image to video' if common.normalized_text(modality) == 'video' else 'general image generation']
     normalized = raw
     for sep in ['\n', '\r', '，', ',', '、', '|', '；', ';', '/']:
         normalized = normalized.replace(sep, '\n')
@@ -238,9 +369,8 @@ def build_candidate_search_terms(query: str, modality: str | None=None) -> list[
         if cleaned:
             common.add_unique_key(terms, cleaned)
     if not terms:
-        common.add_unique_key(terms, '图生视频' if common.normalized_text(modality) == 'video' else '通用出图')
-    # 兜底 fan-out：当原始词数没用满 SEARCH_MAX_ROUNDS 时，把每个多 token 复合词
-    # 的子词也补进去（追加在原词后面，先搜全名再退到子词）。LLM 没主动拆短词时也能补救。
+        common.add_unique_key(terms, 'image to video' if common.normalized_text(modality) == 'video' else 'general image generation')
+    terms = expand_candidate_search_terms(terms, modality)
     if len(terms) < SEARCH_MAX_ROUNDS:
         for original in list(terms):
             for variant in derive_subword_variants(original):
@@ -251,51 +381,14 @@ def build_candidate_search_terms(query: str, modality: str | None=None) -> list[
                 break
     return terms[:SEARCH_MAX_ROUNDS]
 
-def infer_high_confidence_route_from_terms(terms: list[str], modality: str | None, *, has_image: bool=False, has_audio: bool=False) -> str:
-    joined = ' '.join((common.normalized_text(term) for term in terms if term))
-    if common.normalized_text(modality) == 'video':
-        if has_audio or any((x in joined for x in ['对口型', '口播', '嘴型', '音频驱动', 'lip sync', 'lip-sync', '图片加音频'])):
-            return 'lip-sync-or-audio-video'
-        if any((x in joined for x in ['首尾帧', '首帧', '尾帧', '帧间过渡', '转场'])):
-            return 'first-last-frame-video'
-        if has_image or any((x in joined for x in ['图生视频', '照片动起来', '图片动起来', 'image to video'])):
-            return 'image-to-video'
-        return 'video-search'
-    if has_image or any((x in joined for x in ['改图', '重绘', '局部重绘', '换背景', '图生图', '修图', '抠图', '扩图', '参考图', 'inpaint', 'image edit'])):
-        return 'image-edit-or-reference-search'
-    if any((x in joined for x in ['商品图', '产品图', '电商', '主图', '详情页', '白底', '模特上身', 'product image', 'ecommerce'])):
-        return 'commercial-image-search'
-    if any((x in joined for x in ['字体', '中文排版', '文字海报', 'logo字', 'text layout', 'font design'])):
-        return 'text-capable-image-search'
-    return 'image-search'
-
-def build_semantic_plan(query: str, modality: str | None, *, has_image: bool=False, has_audio: bool=False) -> dict[str, Any]:
-    search_terms = build_candidate_search_terms(query, modality)
-    recommended_route = infer_high_confidence_route_from_terms(search_terms, modality, has_image=has_image, has_audio=has_audio)
-    required_input_kind = None
-    primary_intent = recommended_route if recommended_route not in {'image-search', 'video-search'} else 'generic-video' if common.normalized_text(modality) == 'video' else 'generic-image'
-    reasoning_summary = f"搜索词={', '.join(search_terms[:SEARCH_MAX_ROUNDS])}"
-    if recommended_route not in {'image-search', 'video-search'}:
-        reasoning_summary += f'，高确定性路由={recommended_route}'
-    return {'query': str(query or '').strip(), 'modality': common.normalized_text(modality) or None, 'has_image': has_image, 'has_audio': has_audio, 'primary_intent': primary_intent, 'secondary_intents': [], 'matched_packs': [], 'search_queries': search_terms, 'negative_queries': [], 'local_hints': [], 'recommended_route': recommended_route, 'required_input_kind': required_input_kind, 'reasoning_summary': reasoning_summary}
+def build_semantic_plan(query: str, modality: str | None) -> dict[str, Any]:
+    return {'query': str(query or '').strip(), 'modality': common.normalized_text(modality) or None, 'search_queries': build_candidate_search_terms(query, modality)}
 
 def is_remote_candidate_object(item: dict[str, Any]) -> bool:
     return str(item.get('type') or '') in {'Application', 'Workflow'}
 
 
-def _cmd_pick_remote_candidates(query: str, modality: str, *, api_key_arg: str | None=None, remote_source: str='community', page: int=1, page_size: int=24, sort: str | None=None, base_models: str | None=None, limit: int=10, reply_format: str='json') -> None:
-    """统一的 AI 应用候选搜索（图片 / 视频共用）。
-
-    设计变化（vs 旧版 cmd_pick_image_candidates / cmd_pick_video_candidates）：
-    - 删除客户端 modality 启发式过滤（is_remote_image_candidate / is_remote_video_candidate）。
-      AI 应用没有权威 modality 字段，启发式靠 4 个散乱关键词列表猜，准确率低且常误杀。
-      抽样验证：用户搜「kling」想要图片 → 服务端只有 kling 视频版 → 旧版直接 0 条卡死，
-      新版让 LLM 看到 base_model=Kling 自己判断要不要再帮用户搜 Flux/Seedream。
-    - 0 命中拆词兜底：服务端 keyword 不支持空格分词（如「Seedream 文生图」直接 0 条），
-      命中 0 条时自动用 derive_subword_variants 拆词分别试。
-    - modality 参数只影响 build_semantic_plan 的 search_queries 生成，不影响过滤。
-    """
-    api_key = api.require_api_key(api_key_arg)
+def pick_candidates(query: str, modality: str, *, remote_source: str, sort: str, base_models: str | None, limit: int, reply_format: str) -> None:
     semantic_plan = build_semantic_plan(query, modality)
     resolved_sort = sort or ('Auto' if common.normalized_text(remote_source) == 'official' else 'Most Used')
     search_terms = list(semantic_plan.get('search_queries', [])) or build_candidate_search_terms(query, modality)
@@ -303,33 +396,29 @@ def _cmd_pick_remote_candidates(query: str, modality: str, *, api_key_arg: str |
     seen_ids: set[str] = set()
     attempts: list[dict[str, Any]] = []
     internal_cap = max(limit * 4, 30)
-    max_pages_per_term = 2
     terms_to_search = list(search_terms[:SEARCH_MAX_ROUNDS])
 
-    def run_term(term: str) -> int:
-        """跑一个 keyword，返回这一轮新增的候选数。"""
-        term_added = 0
-        for current_page in range(page, page + max_pages_per_term):
-            resp = api.fetch_remote_models(api_key, remote_source=remote_source, page=current_page, page_size=page_size, keyword=term, sort=resolved_sort, model_types=None, base_models=base_models)
+    def run_term(term: str) -> None:
+        def page(number: int, size: int) -> tuple[list[dict[str, Any]], int | None]:
+            resp: dict[str, Any] = {}
+            for retry_index in range(3):
+                resp = api.fetch_remote_models(remote_source=remote_source, page=number, page_size=size, keyword=term, sort=resolved_sort, model_types=APP_SEARCH_MODEL_TYPES, base_models=base_models)
+                status = resp.get('status') if isinstance(resp, dict) else None
+                if api.result_is_ok(resp) or (isinstance(status, int) and 400 <= status < 500):
+                    break
+                time.sleep(0.5 * (retry_index + 1))
             resp_data = api.extract_result_data(resp) if isinstance(resp, dict) else {}
             items = resp_data.get('list', [])
-            attempt = {'keyword': term, 'raw_total': resp_data.get('total'), 'page': resp_data.get('current'), 'raw_page_count': len(items), 'accepted_count': 0}
+            attempt = {'keyword': term, 'raw_total': resp_data.get('total'), 'page': resp_data.get('current'), 'raw_page_count': len(items)}
+            if isinstance(resp, dict) and not api.result_is_ok(resp):
+                attempt['error'] = api.request_error_message(resp)
             attempts.append(attempt)
-            if not items:
-                break
-            for item in items:
-                item_id = str(item.get('id'))
-                if not item_id or item_id in seen_ids:
-                    continue
-                if not is_remote_candidate_object(item):
-                    continue
+            return items, resp_data.get('total')
+        for item in api.collect_rows(page, internal_cap, 100)[0]:
+            item_id = str(item.get('id'))
+            if item_id and item_id not in seen_ids and is_remote_candidate_object(item):
                 seen_ids.add(item_id)
                 collected.append(item)
-                attempt['accepted_count'] += 1
-                term_added += 1
-            if len(collected) >= internal_cap:
-                break
-        return term_added
 
     for (term_index, term) in enumerate(terms_to_search, start=1):
         run_term(term)
@@ -338,7 +427,6 @@ def _cmd_pick_remote_candidates(query: str, modality: str, *, api_key_arg: str |
         if len(collected) >= internal_cap:
             break
 
-    # 兜底：所有原始 search_terms 都 0 命中 → 拆词重试一轮
     if not collected:
         fallback_terms: list[str] = []
         for original in terms_to_search:
@@ -355,15 +443,177 @@ def _cmd_pick_remote_candidates(query: str, modality: str, *, api_key_arg: str |
                 break
 
     collected = deduplicate_app_workflow_pairs(collected)
+    collected = rank_remote_candidates(collected, search_terms, modality)
     platform_results = format_remote_candidates(collected, semantic_plan, modality, limit=limit)
     source_tag = 'remote-pick-video' if common.normalized_text(modality) == 'video' else 'remote-pick'
-    payload = {'source': source_tag, 'remote_source': remote_source, 'query': query, 'semantic_plan': semantic_plan, 'expanded_keywords': search_terms, 'attempts': attempts, 'limit': limit, 'platform_results': platform_results, 'candidates': platform_results, 'raw_total': sum((a.get('raw_total') or 0 for a in attempts)), 'reply_markdown': build_candidate_reply_markdown(platform_results, modality=modality)}
+    search_errors = [str(a.get('error')) for a in attempts if a.get('error')]
+    request_failed = bool(attempts) and len(search_errors) == len(attempts)
+    payload = {'source': source_tag, 'remote_source': remote_source, 'query': query, 'semantic_plan': semantic_plan, 'expanded_keywords': search_terms, 'attempts': attempts, 'search_errors': search_errors, 'limit': limit, 'platform_results': platform_results, 'candidates': platform_results, 'raw_total': sum((a.get('raw_total') or 0 for a in attempts)), 'reply_markdown': build_candidate_reply_markdown(platform_results, modality=modality, request_failed=request_failed)}
+    if request_failed:
+        payload['error'] = 'REMOTE_REQUEST_FAILED'
+        payload['message'] = search_errors[0] if search_errors else 'The list endpoint did not return normally; retry later.'
+        print(json.dumps(payload, ensure_ascii=False, indent=2), file=sys.stderr)
+        raise SystemExit(1)
     emit_candidate_reply(payload, reply_format=reply_format)
 
 
-def cmd_pick_image_candidates(query: str, *, api_key_arg: str | None=None, remote_source: str='community', page: int=1, page_size: int=24, sort: str | None=None, base_models: str | None=None, limit: int=10, reply_format: str='json'):
-    _cmd_pick_remote_candidates(query, 'image', api_key_arg=api_key_arg, remote_source=remote_source, page=page, page_size=page_size, sort=sort, base_models=base_models, limit=limit, reply_format=reply_format)
+def summarize_workflow_candidate(item: dict[str, Any]) -> dict[str, Any]:
+    versions = item.get('versions') or []
+    version = versions[0] if versions and isinstance(versions[0], dict) else {}
+    cover_urls = [str(url) for url in (version.get('cover_urls') or []) if str(url or '').strip()]
+    workflow_id = item.get('id')
+    source_url = common.COMMUNITY_WORKFLOW_URL.format(id=workflow_id) if workflow_id is not None else None
+    return {
+        'id': workflow_id,
+        'name': item.get('name') or item.get('title'),
+        'type': 'Workflow',
+        'version_id': version.get('id'),
+        'version': version.get('version'),
+        'base_model': version.get('base_model'),
+        'sign': version.get('sign'),
+        'public': version.get('public'),
+        'available': version.get('available'),
+        'counter': item.get('counter') or version.get('counter') or {},
+        'cover_urls': cover_urls,
+        'source_url': source_url,
+        'page_url': source_url,
+        'download_command': f'python3 scripts/cli.py download-workflow {workflow_id}' if workflow_id is not None else None,
+    }
 
 
-def cmd_pick_video_candidates(query: str, *, api_key_arg: str | None=None, remote_source: str='community', page: int=1, page_size: int=24, sort: str | None=None, base_models: str | None=None, limit: int=10, reply_format: str='json'):
-    _cmd_pick_remote_candidates(query, 'video', api_key_arg=api_key_arg, remote_source=remote_source, page=page, page_size=page_size, sort=sort, base_models=base_models, limit=limit, reply_format=reply_format)
+def build_workflow_reply_markdown(payload: dict[str, Any]) -> str:
+    query = payload.get('query') or {}
+    keyword = query.get('keyword') or ''
+    if payload.get('error'):
+        return f"⚠️ **Workflow search request failed**\n{payload.get('message') or 'The list endpoint did not return normally; retry once shortly.'}"
+    results = payload.get('results') or []
+    if not results:
+        return (
+            f"📭 **No Workflow found**\nKeyword: `{keyword}`\n\n"
+            "This is the Workflow-only exact search, so it does not expand terms automatically. Try a more specific model name / task word, "
+            "or drop qualifiers such as anime or photorealistic and retry; you can also send the workflow link or numeric ID directly."
+        )
+    lines = [
+        f"## Workflow search results: {keyword}",
+        '',
+        'Only Workflows are returned; AI apps are not mixed in.',
+        '',
+    ]
+    for (idx, item) in enumerate(results, start=1):
+        title = item.get('name') or f"Workflow {item.get('id')}"
+        lines.append(f"{idx}. **{title}**")
+        details: list[str] = []
+        if item.get('id') is not None:
+            details.append(f"ID `{item.get('id')}`")
+        if item.get('version'):
+            details.append(f"{item.get('version')} (version_id `{item.get('version_id')}`)")
+        if item.get('base_model'):
+            details.append(f"base_model `{item.get('base_model')}`")
+        if details:
+            lines.append('   - ' + ' · '.join(details))
+        if item.get('source_url'):
+            lines.append(f"   - Source: {item.get('source_url')}")
+        if item.get('download_command'):
+            lines.append(f"   - Read-only export: `{item.get('download_command')}`")
+        if item.get('id') is not None:
+            lines.append(f"   - Can it run: the search list does not say; `python3 scripts/cli.py run {item.get('id')}` shows the card, which decides")
+        lines.append('')
+    lines.append('Send the ID or link when you want to export; `download-workflow` is read-only, creates no task and charges nothing.')
+    return '\n'.join(lines).strip()
+
+
+def cmd_search_workflows(args: Any) -> None:
+    keyword = str(args.query or '').strip()
+    if not keyword:
+        payload = {
+            'source': 'remote-workflow-search',
+            'error': 'EMPTY_QUERY',
+            'message': 'Please provide a Workflow keyword, for example: qwen image 2.1 anime.',
+        }
+        print(json.dumps(payload, ensure_ascii=False, indent=2), file=sys.stderr)
+        raise SystemExit(2)
+
+    normalized_source = args.remote_source
+    resolved_sort = args.sort or ('Auto' if normalized_source == 'official' else 'Recently')
+    attempts: list[dict[str, Any]] = []
+    failed: dict[str, Any] = {}
+
+    def page(number: int, size: int) -> tuple[list[dict[str, Any]], int | None]:
+        response: dict[str, Any] = {}
+        for retry_index in range(3):
+            try:
+                response = api.fetch_remote_models(
+                    remote_source=normalized_source,
+                    page=number,
+                    page_size=size,
+                    keyword=keyword,
+                    sort=resolved_sort,
+                    model_types=('Workflow',),
+                    base_models=args.base_models,
+                )
+            except Exception as exc:
+                response = {'ok': False, 'status': None, 'error': {'message': f'{type(exc).__name__}: {exc}'}}
+            ok = api.result_is_ok(response)
+            status = response.get('status') if isinstance(response, dict) else None
+            attempts.append({
+                'keyword': keyword,
+                'page': number,
+                'page_size': size,
+                'sort': resolved_sort,
+                'ok': ok,
+                'http_status': status,
+                'error': None if ok else api.request_error_message(response),
+            })
+            if ok or (isinstance(status, int) and 400 <= status < 500):
+                break
+            if retry_index < 2:
+                time.sleep(0.5 * (retry_index + 1))
+        if not api.result_is_ok(response):
+            failed.update(response)
+            return [], None
+        data = api.extract_result_data(response)
+        return data.get('list') or [], data.get('total')
+
+    raw_items, total = api.collect_rows(page, args.limit, 100)
+    items = [item for item in raw_items if isinstance(item, dict) and str(item.get('type') or '') == 'Workflow']
+    results = [summarize_workflow_candidate(item) for item in items]
+    payload = {
+        'source': 'remote-workflow-search',
+        'remote_source': normalized_source,
+        'query': {
+            'keyword': keyword,
+            'limit': args.limit,
+            'sort': resolved_sort,
+            'model_types': ['Workflow'],
+            'base_models': args.base_models,
+        },
+        'count': len(results),
+        'total': total if total is not None else len(items),
+        'attempts': attempts,
+        'results': results,
+        'notice': 'Workflow-only exact search: one keyword, no synonym expansion, and no AI apps mixed in.',
+    }
+    if failed:
+        payload['error'] = 'REMOTE_REQUEST_FAILED'
+        payload['message'] = api.request_error_message(failed)
+        payload['search_errors'] = [str(item.get('error')) for item in attempts if item.get('error')]
+        payload['reply_markdown'] = build_workflow_reply_markdown(payload)
+        print(json.dumps(payload, ensure_ascii=False, indent=2), file=sys.stderr)
+        raise SystemExit(1)
+
+    payload['reply_markdown'] = build_workflow_reply_markdown(payload)
+    if args.reply_format == 'markdown':
+        print(payload['reply_markdown'])
+        return
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+
+
+def compact_candidates_markdown(candidates: list[dict[str, Any]], *, keyword: str='') -> str:
+    head = f'Search "{keyword}": {len(candidates)} results' if keyword else f'{len(candidates)} results'
+    lines = [head, '', '| Name | Type | Base model | Execution ID | Asset ID | Version ID |', '|---|---|---|---:|---:|---:|']
+    for item in candidates:
+        name = str(item.get('name') or '').replace('|', '\\|')
+        lines.append('| {} | {} | {} | {} | {} | {} |'.format(
+            name, item.get('type') or '-', item.get('base_model') or '-',
+            item.get('id') or '-', item.get('bizy_model_id') or '-', item.get('version_id') or '-'))
+    return '\n'.join(lines)

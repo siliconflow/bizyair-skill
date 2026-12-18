@@ -1,38 +1,114 @@
-"""通用常量 + 小工具集（无业务逻辑）。
-
-这个文件存放：
-  - BizyAir HTTP API 端点常量（API_BASE / CREATE_URL / WEBAPP_DETAIL_URL ...）
-  - 网络/超时常量（DEFAULT_TIMEOUT / POLL_INTERVAL / MAX_POLL_SECONDS）
-  - 字段识别规则集合（PROMPT_EXCLUDE_* / KNOWN_PROMPT_* / TEXT_INPUT_FIELD_TYPES）
-  - 通用文本归一化与匹配评分函数（normalized_text / classify_route_match / count_term_matches ...）
-
-被 api / contract / remote / search 等几乎所有模块依赖。修改这里要谨慎，传染面大。
-"""
 from __future__ import annotations
-import argparse, json, re
+import json, os, shlex, subprocess, sys
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
-from paths import config_display_path as preferred_config_display_path
+from paths import load_config_json as _load_raw_config
 from typing import Any
 
-API_BASE = 'https://api.bizyair.cn'
 
-CREATE_URL = f'{API_BASE}/w/v1/webapp/task/openapi/create'
+def configure_stdio() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(line_buffering=True)
+        except Exception:
+            pass
 
-DETAIL_URL = f'{API_BASE}/w/v1/webapp/task/openapi/detail'
 
-OUTPUTS_URL = f'{API_BASE}/w/v1/webapp/task/openapi/outputs'
+configure_stdio()
 
-UPLOAD_TOKEN_URL = f'{API_BASE}/x/v1/upload/token'
+API_BASE = 'https://api.bizyair.ai'
 
-INPUT_COMMIT_URL = f'{API_BASE}/x/v1/input_resource/commit'
+CREATE_URL = 'https://api.bizyair.ai/v1/webapp/task/openapi/create'
 
-COMMUNITY_URL = f'{API_BASE}/x/v1/bizy_models/community'
+DETAIL_URL = 'https://api.bizyair.ai/v1/webapp/task/openapi/{request_id}'
 
-OFFICIAL_URL = f'{API_BASE}/x/v1/bizy_models/official'
+OUTPUTS_URL = 'https://api.bizyair.ai/v1/webapp/task/openapi/{request_id}/outputs'
 
-BIZY_MODEL_DETAIL_URL = f'{API_BASE}/x/v1/bizy_models'
+UPLOAD_TOKEN_URL = 'https://api.bizyair.ai/v1/upload/token'
 
-RESOLVE_VERSION_URL = f'{API_BASE}/x/v1/resolve/BizyModelVersion'
+INPUT_COMMIT_URL = 'https://meta.bizyair.ai/v1/input_resource/commit'
+
+WALLET_URL = 'https://api.bizyair.ai/v1/wallet'
+
+CREDITS_PER_USD = Decimal('1000')
+
+MODEL_TYPES = ('Checkpoint', 'LoRA', 'VAE', 'UNet', 'CLIP', 'Controlnet', 'Upscaler', 'Detection', 'Workflow', 'Application', 'Other')
+
+PUBLISHABLE_MODEL_TYPES = tuple(kind for kind in MODEL_TYPES if kind not in ('Workflow', 'Application'))
+
+WEBAPP_DETAIL_URL_TEMPLATE = 'https://meta.bizyair.ai/v1/webapp/{webapp_id}/detail'
+
+BIZY_MODEL_DETAIL_URL = 'https://meta.bizyair.ai/v1/bizy_models'
+
+COMMUNITY_URL = 'https://meta.bizyair.ai/v1/bizy_models/community'
+
+OFFICIAL_URL = 'https://meta.bizyair.ai/v1/bizy_models/official'
+
+RESOLVE_VERSION_URL = 'https://meta.bizyair.ai/v1/resolve/BizyModelVersion'
+
+MODELZOO_LIST_URL = 'https://meta.bizyair.ai/v1/modelzoo/list'
+
+MODELZOO_LIST_METHOD = 'POST'
+
+MODELZOO_DETAIL_URL = 'https://meta.bizyair.ai/v1/modelzoo/detail/{endpoint}'
+
+MODELZOO_PRICE_URL = 'https://pricing.bizyair.ai/v1/modelzoo/price_table/{endpoint}'
+
+MODELZOO_INDICATIVE_PRICE_URL = 'https://pricing.bizyair.ai/v1/modelzoo/indicative_price/{endpoint}'
+
+GPU_PRICING_URL = 'https://pricing.bizyair.ai/v1/modelzoo/gpu_pricing'
+
+MODELZOO_TASK_URL = 'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/{key}'
+
+
+def client_config() -> dict[str, Any]:
+    try:
+        config = _load_raw_config()
+    except Exception:
+        config = {}
+    client = config.get('client') if isinstance(config, dict) else None
+    return client if isinstance(client, dict) else {}
+
+
+def request_lang() -> str:
+    env = os.environ.get('BIZYAIR_LANG', '').strip()
+    if env:
+        return env
+    return str(client_config().get('lang') or 'en').strip() or 'en'
+
+
+_HOST_ENV = {
+    'api': ('BIZYAIR_API_HOST', 'api_host'),
+    'meta': ('BIZYAIR_META_HOST', 'meta_host'),
+    'pricing': ('BIZYAIR_PRICING_HOST', 'pricing_host'),
+    'finance': ('BIZYAIR_FINANCE_HOST', 'finance_host'),
+}
+
+
+def host_overrides() -> dict[str, str]:
+    overrides: dict[str, str] = {}
+    for key, (env_name, cfg_name) in _HOST_ENV.items():
+        value = os.environ.get(env_name, '').strip() or str(client_config().get(cfg_name) or '').strip()
+        if value:
+            overrides[key] = value.rstrip('/')
+    return overrides
+
+
+def apply_host_override(url: str) -> str:
+    overrides = host_overrides()
+    if not overrides:
+        return url
+    mapping = {
+        'https://api.bizyair.ai': overrides.get('api'),
+        'https://meta.bizyair.ai': overrides.get('meta'),
+        'https://pricing.bizyair.ai': overrides.get('pricing'),
+        'https://finance.bizyair.ai': overrides.get('finance'),
+    }
+    for origin, replacement in mapping.items():
+        if replacement and url.startswith(origin):
+            return replacement + url[len(origin):]
+    return url
+
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
@@ -40,45 +116,78 @@ DEFAULT_TIMEOUT = 60
 
 POLL_INTERVAL = 5
 
-MAX_POLL_SECONDS = 900
 
-WEBAPP_RETRY_LIMIT = 1
+def poll_delay(elapsed_seconds: float) -> int:
+    return 1 if elapsed_seconds < 15 else 2 if elapsed_seconds < 60 else POLL_INTERVAL
+
+MAX_POLL_SECONDS = 900
 
 SEARCH_MIN_ROUNDS = 3
 
 SEARCH_MAX_ROUNDS = 5
 
-BIZYAIR_INFO_HOSTS = {'bizyair.cn', 'www.bizyair.cn'}
+BIZYAIR_INFO_HOSTS = {'bizyair.ai', 'www.bizyair.ai'}
 
-PROMPT_EXCLUDE_EN = {'title', 'caption', 'subtitle', 'watermark', 'label', 'logo'}  # 仅用于 info/prefill 展示标注
+COMMUNITY_APP_URL = 'https://www.bizyair.ai/community/app/{id}'
 
-PROMPT_EXCLUDE_ZH = {'标题', '副标题', '字幕', '水印', '标签', '标语', '角标', '徽标'}  # 仅用于 info/prefill 展示标注
+COMMUNITY_WORKFLOW_URL = 'https://www.bizyair.ai/community/models/publicity/{id}'
 
-EXPLICIT_PROMPT_LABELS = {'prompt', 'text', '提示词', '文本', '正向提示词', '文本提示词'}  # 仅用于 info/prefill 展示标注
+WORKFLOW_URL_ALLOWED_HOSTS = {'bizyair-prod.oss-cn-shanghai.aliyuncs.com', 'bizyair.ai', 'www.bizyair.ai', 'meta.bizyair.ai', 'storage.bizyair.ai'}
+
+MODEL_CREATE_URL = 'https://meta.bizyair.ai/v1/bizy_models'
+
+MODEL_EXISTS_URL = 'https://meta.bizyair.ai/v1/bizy_models/exists'
+
+MODEL_FILE_SIGN_URL = 'https://meta.bizyair.ai/v1/files/{sign}'
+
+MODEL_FILE_COMMIT_URL = 'https://meta.bizyair.ai/v1/files'
+
+BASE_MODEL_DICT_URL = 'https://meta.bizyair.ai/v1/dict'
+
+MY_MODEL_PAGE_URL = 'https://www.bizyair.ai/community/models/my/{id}'
+
+SITE_LABEL = 'bizyair.ai'
+
 
 TEXT_INPUT_FIELD_TYPES = {'customtext', 'textarea', 'text', 'string'}
 
-KNOWN_PROMPT_NODE_MARKERS = {'cliptextencode', 'primitivestringmultiline', 'primitivestring'}  # 仅用于 info/prefill 展示标注
-
-KNOWN_PROMPT_FIELD_NAMES = {'prompt', 'user_prompt', 'positive_prompt'}  # 仅用于 info/prefill 展示标注
-
-REMOTE_EXPOSED_CONTRACT_SOURCES = {'execution_target.webapp_detail.input_nodes', 'webapp_detail.input_nodes'}
-
-REMOTE_GENERIC_PROMPT_ALIASES = {'prompt', 'text', 'value', 'positiveprompt', 'positive_prompt', 'userprompt', 'user_prompt'}
-
-REMOTE_CONTRACT_SOURCE_PRIORITY = ['execution_target.webapp_detail.input_nodes', 'webapp_detail.input_nodes', 'workflow_hints']
 
 def normalized_text(text: Any) -> str:
     return (str(text) if text is not None else '').strip().lower()
 
-def config_display_path() -> str:
-    return preferred_config_display_path()
+
+DISCOVERY_MARKERS = (
+    'what can', 'what services', 'what options', 'which services', 'available', 'can it',
+    'can you', 'is there', 'are there', 'recommend', 'compare', 'looking for', 'how to',
+    'what do you have', 'options',
+)
+
+HARD_EXECUTION_MARKERS = (
+    'run it', 'go ahead', 'confirm run', 'start generating', 'start the run', 'submit',
+    'generate one', 'make me', 'do it', 'create it',
+)
+
+
+def is_discovery_query(prompt: Any) -> bool:
+    q = normalized_text(prompt)
+    if not q:
+        return False
+    if any(marker in q for marker in HARD_EXECUTION_MARKERS):
+        return False
+    return any(marker in q for marker in DISCOVERY_MARKERS)
 
 def local_script_command(script_name: str, *args: str) -> str:
     script_path = (SCRIPT_DIR / script_name).resolve()
-    parts = ['python3', str(script_path)]
+    parts = [sys.executable, str(script_path)]
     parts.extend((str(arg) for arg in args))
-    return ' '.join(parts)
+    if os.name == 'nt':
+        return subprocess.list2cmdline(parts)
+    return ' '.join(shlex.quote(part) for part in parts)
+
+def exit_on_issues(issues: list[dict[str, Any]], **context: Any) -> None:
+    if issues:
+        print(json.dumps({'error': 'INVALID_PARAM', 'message': issues[0]['message'], **context, 'issues': issues, 'submitted': False}, ensure_ascii=False, indent=2), file=sys.stderr)
+        sys.exit(2)
 
 def safe_int(value: Any) -> int:
     try:
@@ -86,22 +195,40 @@ def safe_int(value: Any) -> int:
     except Exception:
         return 0
 
+
+def _decimal_amount(value: Any) -> Decimal | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        amount = Decimal(str(value).replace(',', '').strip())
+    except (InvalidOperation, ValueError):
+        return None
+    return amount if amount.is_finite() else None
+
+
+def credits_to_usd(value: Any) -> Decimal | None:
+    amount = _decimal_amount(value)
+    return None if amount is None else amount / CREDITS_PER_USD
+
+
+def format_usd(value: Any) -> str | None:
+    amount = credits_to_usd(value)
+    if amount is None:
+        return None
+    rounded = amount.quantize(Decimal('0.001'), rounding=ROUND_HALF_UP)
+    return f"{'-' if rounded < 0 else ''}${abs(rounded):,}"
+
 def add_unique_key(items: list[str], value: str | None) -> None:
     text = str(value or '').strip()
     if text and text not in items:
         items.append(text)
 
 
-WORKFLOW_LINK_NOT_SUPPORTED_MESSAGE = '你发的是 ComfyUI 的 workflow 链接（comfy-ui?id=xxx），这种链接目前不支持直接运行～\n\n如果你想执行这个工作流，可以去 BizyAir 社区找一下它对应的 AI 应用版本，把 AI 应用的链接发给我就行。\n\nAI 应用链接长这样：https://bizyair.cn/community/app/xxxxx'
-
-
-def build_prompt_bundle_for_args(args: argparse.Namespace, *, route_name: str | None=None, modality: str | None=None, task: str | None=None, input_profile: dict[str, Any] | None=None) -> dict[str, Any]:
-    cached = getattr(args, '_compiled_prompt_bundle', None)
-    signature = (str(getattr(args, 'prompt', None) or ''), route_name, modality, task, json.dumps(input_profile or {}, ensure_ascii=False, sort_keys=True), len(getattr(args, 'image', None) or []), len(getattr(args, 'audio', None) or []))
-    if isinstance(cached, dict) and cached.get('_signature') == signature:
-        return cached
-    raw = re.sub(r'\s+', ' ', str(getattr(args, 'prompt', None) or '').strip())
-    bundle = {'raw_prompt': raw, 'card_display_prompt': raw, 'execution_prompt': raw, 'polished_prompt': raw, 'structured_prompt': raw, 'enriched_prompt': raw, 'rewritten_prompt': '', 'negative_prompt': '', 'changed': False, 'polish_notes': [], 'mode': None, 'mode_source': 'passthrough', 'style_profile': {'name': None, 'source': 'none', 'en_hint': None}, 'rewrite_applied': False}
-    bundle['_signature'] = signature
-    setattr(args, '_compiled_prompt_bundle', bundle)
-    return bundle
+def object_page_url(object_type: str | None, object_id: Any, *, version_id: Any=None) -> str | None:
+    if object_id is None or str(object_id).strip() == '':
+        return None
+    kind = str(object_type or '').strip()
+    if kind == 'Application':
+        page_id = version_id if version_id not in (None, '') else object_id
+        return COMMUNITY_APP_URL.format(id=page_id)
+    return COMMUNITY_WORKFLOW_URL.format(id=object_id)

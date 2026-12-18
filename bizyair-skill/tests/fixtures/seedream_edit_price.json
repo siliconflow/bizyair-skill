@@ -1,0 +1,63 @@
+{
+ "code": 20000,
+ "message": "Ok",
+ "status": true,
+ "data": {
+  "price_tables": [
+   {
+    "columns": [
+     {
+      "variable_name": "Count(image_urls)",
+      "field_label": "Image urls Count"
+     }
+    ],
+    "sort": 10,
+    "cells_v2": [
+     [
+      "> 0"
+     ]
+    ],
+    "pricing_values": [
+     "10"
+    ],
+    "pricing_name": "Input",
+    "unit_name": "image",
+    "remarks": [
+     "Billed per input reference image at $0.010 when Count(image_urls)>0."
+    ]
+   },
+   {
+    "columns": [
+     {
+      "variable_name": "pixels",
+      "field_label": "Pixels"
+     }
+    ],
+    "sort": 20,
+    "cells_v2": [
+     [
+      "<= 2610000"
+     ],
+     [
+      "pixels > 2610000 && pixels <= 4630000"
+     ]
+    ],
+    "pricing_values": [
+     "25",
+     "43"
+    ],
+    "pricing_name": "Output",
+    "unit_name": "call",
+    "remarks": [
+     "Billed per call (one output image) at $0.025 for output pixels ≤ 2,610,000; the 2,610,001–4,630,000-pixel tier is billed at $0.043. For example, an image of 2,610,000 pixels is billed at $0.025.",
+     "Billed per call (one output image) at $0.043 for output pixels 2,610,001–4,630,000; the ≤2,610,000-pixel tier is billed at $0.025. For example, an image of 2,610,001 pixels is billed at $0.043."
+    ]
+   }
+  ],
+  "benefit": {
+   "rpd": 60,
+   "rph": 30,
+   "rpm": 6
+  }
+ }
+}

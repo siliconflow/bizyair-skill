@@ -1,13 +1,3 @@
-"""modelzoo.py — BizyAir ModelZoo 任务模块。
-
-覆盖：列表 / 详情 / 价格 / 创建任务 / 轮询状态 / 调用记录。
-与 webapp（AI 应用）的区别：
-  - create 始终异步（< 5s 返回 request_id），不需要 X-Bizyair-Task-Async header
-  - field_name 直接是 payload key（不需要 contract 映射）
-  - field_options 已经是 dict（不需要 JSON.parse）
-  - field_type=images 必须传 list[str]
-  - outputs 四种字段并存：{texts, images, videos, audios}
-"""
 from __future__ import annotations
 
 import json
@@ -17,15 +7,30 @@ import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-from common import API_BASE, POLL_INTERVAL, MAX_POLL_SECONDS
+from common import (
+    MODELZOO_DETAIL_URL, MODELZOO_INDICATIVE_PRICE_URL, MODELZOO_LIST_URL, MODELZOO_PRICE_URL,
+    MODELZOO_TASK_URL,
+    MAX_POLL_SECONDS, poll_delay, is_discovery_query,
+)
 
 import api
+import capabilities
+import cliargs
+import common
+import run_report
+from target import accepting
 
-X_BASE = f"{API_BASE}/x/v1"
+
+class ParamError(ValueError):
+
+    def __init__(self, issues: list[dict[str, Any]], *, available_params: list[str] | None = None):
+        self.issues = issues or []
+        self.available_params = available_params or []
+        first = self.issues[0].get("message") if self.issues else "invalid parameters"
+        super().__init__(str(first))
 
 
 def _coerce_param(field_type: str, value: Any) -> Any:
-    """根据 field_type 强制转换参数类型，避免服务端 500。"""
     if value is None:
         return value
     ft = (field_type or "").lower()
@@ -46,24 +51,20 @@ def _coerce_param(field_type: str, value: Any) -> Any:
     if ft == "images":
         if isinstance(value, list):
             return value
-        return [str(value)]  # 单张也包成 list
+        return [str(value)]
     return value
 
 
-# 参数名别名映射。ModelZoo 不同 endpoint 的 field_name 命名不统一，
-# 这里定义 field_name → 可能的别名列表。当 user_params 里没有精确匹配时，
-# build_task_payload 会尝试从别名取值。
 _FIELD_ALIASES: dict[str, list[str]] = {
-    'ratio': ['aspect_ratio'],           # happyhorse/wan 用 ratio
-    'aspect_ratio': ['ratio'],           # 反向
-    'size': ['resolution', 'image_size'], # seedream 用 size
-    'resolution': ['size', 'image_size'], # 反向
-    'image_size': ['resolution', 'size'], # 部分 endpoint
+    'ratio': ['aspect_ratio'],
+    'aspect_ratio': ['ratio'],
+    'size': ['resolution', 'image_size'],
+    'resolution': ['size', 'image_size'],
+    'image_size': ['resolution', 'size'],
 }
 
 
 def _resolve_user_param(field_name: str, user_params: dict[str, Any]) -> tuple[Any, bool]:
-    """从 user_params 取值，支持别名回退。返回 (value, found)。"""
     if field_name in user_params:
         return user_params[field_name], True
     for alias in _FIELD_ALIASES.get(field_name, []):
@@ -72,19 +73,353 @@ def _resolve_user_param(field_name: str, user_params: dict[str, Any]) -> tuple[A
     return None, False
 
 
-def _strip_default_media(value: Any, default_urls: set[str]) -> Any:
-    """从用户传的媒体值里剥离混入的默认示例 URL。
+def parse_param_pairs(raw_params: list[str] | None) -> tuple[dict[str, str], list[dict[str, Any]]]:
+    params: dict[str, str] = {}
+    issues: list[dict[str, Any]] = []
+    for raw in raw_params or []:
+        text = str(raw)
+        if "=" not in text:
+            issues.append({
+                "param": text,
+                "error": "MISSING_EQUALS",
+                "message": f"--param expects key=value, got {text!r}",
+            })
+            continue
+        key, value = text.split("=", 1)
+        key = key.strip()
+        if not key:
+            issues.append({
+                "param": text,
+                "error": "EMPTY_PARAM_NAME",
+                "message": f"the key of --param must not be empty, got {text!r}",
+            })
+            continue
+        params[key] = value
+    return params, issues
 
-    场景：Agent 看到 detail 里的 field_value 是 ["demo.jpg"]，
-    用户又提供了自己的图片，Agent 可能错误地组装成 ["user.jpg", "demo.jpg"]。
-    本函数把属于默认值的 URL 剔除，只保留用户自己的。
-    如果剔除后为空（说明用户传的全是默认值），则返回原值不做处理。
-    """
+
+def _schema_available(detail_data: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {
+        str(param.get("field_name")): param
+        for param in (detail_data.get("input_params") or [])
+        if param.get("field_name")
+    }
+
+
+def _resolve_schema_field(key: str, schema: dict[str, dict[str, Any]]) -> tuple[str | None, list[str]]:
+    if key in schema:
+        return key, [key]
+    candidates = [
+        field_name
+        for field_name in schema
+        if key in (_FIELD_ALIASES.get(field_name) or [])
+    ]
+    if len(candidates) == 1:
+        return candidates[0], candidates
+    return None, candidates
+
+
+def _validate_param_value(
+    param: dict[str, Any],
+    value: Any,
+) -> tuple[Any, dict[str, Any] | None]:
+    field_name = str(param.get("field_name") or "")
+    field_label = str(param.get("field_label") or field_name)
+    ft = str(param.get("field_type") or "").lower()
+    options = param.get("field_options") if isinstance(param.get("field_options"), dict) else {}
+
+    def issue(code: str, message: str, **extra: Any) -> dict[str, Any]:
+        return {
+            "param": field_name,
+            "label": field_label,
+            "error": code,
+            "message": message,
+            **extra,
+        }
+
+    if ft == "customtext":
+        text = "" if value is None else str(value)
+        if not text.strip() and param.get("required"):
+            return value, issue("EMPTY_VALUE", f"{field_label} must not be empty")
+        return text, None
+
+    if ft == "combo":
+        allowed = [str(item) for item in (options.get("values") or [])]
+        if not allowed:
+            return value, None
+        normalized = str(value).strip()
+        for item in allowed:
+            if normalized.lower() == item.lower():
+                return item, None
+        return value, issue(
+            "INVALID_OPTION",
+            f"{field_label} does not support {value!r}; allowed values: {' / '.join(allowed)}",
+            allowed=allowed,
+        )
+
+    if ft in ("number", "slider", "slides"):
+        try:
+            number = float(str(value).strip())
+        except (TypeError, ValueError):
+            return value, issue("INVALID_NUMBER", f"{field_label} needs a number, got {value!r}")
+        if number.is_integer():
+            number = int(number)
+        min_value = options.get("min")
+        max_value = options.get("max")
+        step = options.get("step")
+        if isinstance(min_value, (int, float)) and number < min_value:
+            return value, issue("OUT_OF_RANGE", f"{field_label} must not be less than {min_value}, got {number}")
+        if isinstance(max_value, (int, float)) and number > max_value:
+            return value, issue("OUT_OF_RANGE", f"{field_label} must not be greater than {max_value}, got {number}")
+        if isinstance(step, (int, float)) and step:
+            base = min_value if isinstance(min_value, (int, float)) else 0
+            quotient = (number - base) / step
+            if abs(quotient - round(quotient)) > 1e-9:
+                return value, issue("INVALID_STEP", f"{field_label} must increase in steps of {step}, got {number}")
+        return number, None
+
+    if ft == "seed":
+        try:
+            seed = int(str(value).strip())
+        except (TypeError, ValueError):
+            return value, issue("INVALID_SEED", f"{field_label} needs an integer, got {value!r}")
+        if seed != -1:
+            min_value = options.get("min")
+            max_value = options.get("max")
+            if isinstance(min_value, (int, float)) and seed < min_value:
+                return value, issue("OUT_OF_RANGE", f"{field_label} must not be less than {min_value}, got {seed}")
+            if isinstance(max_value, (int, float)) and seed > max_value:
+                return value, issue("OUT_OF_RANGE", f"{field_label} must not be greater than {max_value}, got {seed}")
+        return seed, None
+
+    if ft == "boolean":
+        if isinstance(value, bool):
+            return value, None
+        low = str(value).strip().lower()
+        if low in {"true", "1", "yes", "on"}:
+            return True, None
+        if low in {"false", "0", "no", "off"}:
+            return False, None
+        return value, issue("INVALID_BOOLEAN", f"{field_label} needs true/false, got {value!r}")
+
+    if ft == "image_size":
+        text = str(value).strip()
+        normalized = text.lower().replace("*", "x")
+        parts = normalized.split("x")
+        if len(parts) != 2 or not all(part.strip().isdigit() for part in parts):
+            return value, issue("INVALID_IMAGE_SIZE", f"{field_label} needs width x height (for example 1280x720), got {value!r}")
+        width, height = (int(part.strip()) for part in parts)
+        if width <= 0 or height <= 0:
+            return value, issue("INVALID_IMAGE_SIZE", f"{field_label} width and height must be greater than 0, got {value!r}")
+        return f"{width}x{height}", None
+
+    if ft in ("images", "audios", "videos"):
+        cleared = value == [] or (isinstance(value, str) and value.strip().lower() in {"", "[]", "none", "null"})
+        if cleared:
+            if param.get("required"):
+                return value, issue("MISSING_REQUIRED", f"Missing required parameter {field_label} (field_name={field_name})")
+            return None, None
+        items = value if isinstance(value, list) else [str(value)]
+        example = param.get("field_value")
+        examples = {str(u) for u in (example if isinstance(example, list) else [example]) if u}
+        for item in items:
+            if str(item) in examples:
+                return value, issue("SAMPLE_MEDIA_URL", f"{field_label} was given the endpoint's example media {item!r}, which is not the user's file; pass the user's file with --image / --audio / --video or a real URL")
+            if not str(item).lower().startswith(("http://", "https://")):
+                return value, issue("LOCAL_PATH_IN_URL_FIELD", f"{field_label} needs an http(s) URL, got {item!r}; upload a local file first with `cli.py upload <file>`, or pass it with --image / --audio / --video")
+        return items, None
+
+    return value, None
+
+
+def validate_user_params(
+    detail_data: dict[str, Any],
+    user_params: dict[str, Any],
+    *,
+    supplied_media_types: set[str] | None = None,
+    image_count: int = 0,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    schema = _schema_available(detail_data)
+    if not schema:
+        return dict(user_params or {}), [{
+            "param": "",
+            "error": "MODELZOO_DETAIL_EMPTY",
+            "message": "The remote side returned no input_params, so parameters cannot be validated",
+        }]
+
+    provided = dict(user_params or {})
+    supplied_media = set(supplied_media_types or set())
+
+    if (
+        "width" in provided
+        and "height" in provided
+        and "width" not in schema
+        and "height" not in schema
+        and "image_size" in schema
+    ):
+        provided["image_size"] = f"{provided.pop('width')}x{provided.pop('height')}"
+
+    normalized: dict[str, Any] = {}
+    issues: list[dict[str, Any]] = []
+    available = sorted(schema)
+
+    schema_media_types = {
+        str(param.get("field_type") or "").lower()
+        for param in schema.values()
+        if str(param.get("field_type") or "").lower() in {"images", "audios", "videos"}
+    }
+    for media_type in sorted(supplied_media):
+        if media_type not in schema_media_types:
+            issues.append({
+                "param": media_type,
+                "error": "UNSUPPORTED_MEDIA_TYPE",
+                "message": f"This endpoint has no {media_type} input field; available media fields: {', '.join(sorted(schema_media_types)) or 'none'}",
+            })
+
+    first_image = next((p for p in (detail_data.get("input_params") or []) if str(p.get("field_type") or "").lower() == "images" and p.get("field_name")), None)
+    limit = ((first_image or {}).get("field_options") or {}).get("max_upload_num")
+    if first_image and isinstance(limit, int) and image_count > limit:
+        issues.append({
+            "param": str(first_image["field_name"]),
+            "error": "TOO_MANY_MEDIA",
+            "message": f"{image_count} images were given but {first_image['field_name']} accepts at most {limit}; --image fills only that first image field, pass other image fields with --param <field>=<url> (get a URL with `cli.py upload <file>`)",
+        })
+
+    for key, value in provided.items():
+        field_name, candidates = _resolve_schema_field(str(key), schema)
+        if not field_name:
+            if len(candidates) > 1:
+                message = f"Parameter {key!r} is ambiguous; it may map to: {' / '.join(candidates)}; please pass the exact field_name"
+            else:
+                message = f"Unknown parameter {key!r}; this endpoint supports: {', '.join(available)}"
+            issues.append({
+                "param": str(key),
+                "error": "UNKNOWN_PARAM",
+                "message": message,
+                "available_params": available,
+            })
+            continue
+        validated, param_issue = _validate_param_value(schema[field_name], value)
+        if param_issue:
+            issues.append(param_issue)
+            continue
+        normalized[field_name] = validated
+
+    for field_name, param in schema.items():
+        if not param.get("required"):
+            continue
+        field_type = str(param.get("field_type") or "").lower()
+        if field_name in normalized:
+            continue
+        if field_type in supplied_media:
+            continue
+        default_value = param.get("field_value")
+        if field_type == "customtext" or default_value is None:
+            field_label = str(param.get("field_label") or field_name)
+            issues.append({
+                "param": field_name,
+                "label": field_label,
+                "error": "MISSING_REQUIRED",
+                "message": f"Missing required parameter {field_label} (field_name={field_name})",
+            })
+
+    return normalized, issues
+
+
+def example_media_fields(detail_data: dict[str, Any], provided: dict[str, Any], supplied_media_types: set[str]) -> list[str]:
+    covered: set[str] = set()
+    stale: list[str] = []
+    for param in detail_data.get("input_params") or []:
+        name = param.get("field_name")
+        ft = str(param.get("field_type") or "").lower()
+        if not name or ft not in ("images", "audios", "videos"):
+            continue
+        if ft in supplied_media_types and ft not in covered:
+            covered.add(ft)
+            continue
+        if param.get("required") and name not in provided and param.get("field_value"):
+            stale.append(str(name))
+    return stale
+
+
+MEDIA_FLAGS = {"--image": "images", "--audio": "audios", "--video": "videos"}
+RANK_POOL = 50
+
+
+def run_parser():
+    p = cliargs.parser("modelzoo-run", reply_format=False)
+    p.add_argument("target", type=accepting("modelzoo-run"))
+    p.add_argument("--param", action="append", default=[])
+    for flag in MEDIA_FLAGS:
+        p.add_argument(flag, action="append", default=[])
+    p.add_argument("--image-url", dest="image_urls", action="append")
+    p.add_argument("-o", "--output", type=api.output_destination)
+    p.add_argument("--confirm-run", dest="confirm", action="store_true")
+    return p
+
+
+def parse_run_args(rest: list[str]) -> dict[str, Any]:
+    args = run_parser().parse_args(rest)
+    params, issues = parse_param_pairs(args.param)
+    if args.image_urls:
+        params["image_urls"] = args.image_urls
+    media = {kind: getattr(args, flag[2:]) for flag, kind in MEDIA_FLAGS.items()}
+    return {"endpoint": args.target.id, "params": params, "media": media, "output": args.output,
+            "confirm": args.confirm, "api_key": args.api_key, "issues": issues}
+
+
+def plan_modelzoo(api_key: str, run: dict[str, Any]) -> dict[str, Any]:
+    endpoint, params, media = run["endpoint"], run["params"], run["media"]
+    result = api.require_ok(get_detail(api_key, endpoint), "modelzoo detail")
+    detail = (result.get("data") or {}).get("data") or result.get("data") or {}
+    if not detail.get("input_params"):
+        print(json.dumps({"error": "MODELZOO_DETAIL_EMPTY", "message": f"Cannot fetch the parameter definition for {endpoint}; nothing was submitted", "endpoint": endpoint}, ensure_ascii=False), file=sys.stderr)
+        sys.exit(1)
+    supplied = {kind for kind, files in media.items() if files} | ({"images"} if params.get("image_urls") else set())
+    normalized, issues = validate_user_params(detail, params, supplied_media_types=supplied, image_count=len(media["images"]))
+    issues = run["issues"] + api.local_file_issues({flag: media[kind] for flag, kind in MEDIA_FLAGS.items()}) + issues + [
+        {"param": name, "error": "SAMPLE_MEDIA_URL", "message": f"Required media field {name} still holds the endpoint's example media; pass the user's file with --image / --audio / --video, or --param {name}=<url>"}
+        for name in example_media_fields(detail, normalized, supplied)
+    ]
+    placeholders = {kind: [f"<local file: {path}>" for path in files] for kind, files in media.items() if files}
+    return {**run, "detail": detail, "normalized": normalized, "payload": build_task_payload(detail, normalized, media_overrides=placeholders), "issues": issues}
+
+
+def card_lines(api_key: str, plan: dict[str, Any]) -> list[str]:
+    endpoint, detail, payload = plan["endpoint"], plan["detail"], plan["payload"]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        price_future = pool.submit(get_price, api_key, endpoint)
+        estimate = pool.submit(get_indicative_price, api_key, endpoint, payload).result()
+    price_result = price_future.result()
+    price_data = api.extract_result_data(price_result) if api.result_is_ok(price_result) else {}
+    lines = [
+        f"- **Model**: {detail.get('display_name') or endpoint} (`{endpoint}`)",
+        run_report.price_line(run_report.price_facts(estimate_credits=estimate, price_data=price_data, payload=payload, min_credits=detail.get("min_credits"))),
+        "- **Parameters**:",
+    ]
+    for field in sorted(detail.get("input_params") or [], key=lambda f: f.get("sort") or 0):
+        name = field.get("field_name")
+        if not name:
+            continue
+        value = payload.get(name)
+        text = "(not set)" if name not in payload else ", ".join(str(v) for v in value) if isinstance(value, list) else str(value)
+        line = f"  - `{name}` = {text[:500]}"
+        if field.get("required"):
+            line += " (required)"
+        options = (field.get("field_options") or {}).get("values")
+        tooltip = field.get("field_tooltip")
+        if options:
+            line += " — options: " + " / ".join(str(o) for o in options)
+        elif tooltip and tooltip != field.get("field_label"):
+            line += f" — {tooltip}"
+        lines.append(line)
+    return lines
+
+
+def _strip_default_media(value: Any, default_urls: set[str]) -> Any:
     if isinstance(value, list):
         filtered = [u for u in value if str(u) not in default_urls]
         return filtered if filtered else value
-    if isinstance(value, str) and value in default_urls:
-        return value  # 单值且就是默认 → 不剥（否则字段会空）
     return value
 
 
@@ -99,11 +434,9 @@ def list_endpoints(
     page_size: int = 20,
     show_deprecated: bool = False,
 ) -> dict[str, Any]:
-    """搜索 modelzoo endpoint 列表。"""
 
-    url = f"{X_BASE}/modelzoo/list?current={page}&page_size={page_size}"
+    url = f"{MODELZOO_LIST_URL}?current={page}&page_size={page_size}"
     if keyword:
-        # 必须 URL encode，否则中文 keyword 会被服务器拒（urllib.error 或 0 条结果）。
         url += f"&keyword={urllib.parse.quote(keyword)}"
     if sort:
         url += f"&sort={sort}"
@@ -116,15 +449,22 @@ def list_endpoints(
 
 
 def get_detail(api_key: str, endpoint: str) -> dict[str, Any]:
-    """获取 endpoint 详情（input_params + outputs_example）。"""
 
-    return api.safe_request_json("GET", f"{X_BASE}/modelzoo/detail/{endpoint}", api_key)
+    return api.safe_request_json("GET", MODELZOO_DETAIL_URL.format(endpoint=endpoint), api_key)
 
 
 def get_price(api_key: str, endpoint: str) -> dict[str, Any]:
-    """获取 endpoint 价格表。优先用 simple_price_text 展示。"""
 
-    return api.safe_request_json("GET", f"{X_BASE}/modelzoo/price_table/{endpoint}", api_key)
+    return api.safe_request_json("GET", MODELZOO_PRICE_URL.format(endpoint=endpoint), api_key)
+
+
+def get_indicative_price(api_key: str, endpoint: str, payload: dict[str, Any]) -> str | None:
+
+    resp = api.safe_request_json("POST", MODELZOO_INDICATIVE_PRICE_URL.format(endpoint=endpoint), api_key, payload=payload)
+    if not api.result_is_ok(resp):
+        return None
+    result = api.extract_result_data(resp).get("result")
+    return None if result in (None, "") else str(result)
 
 
 def build_task_payload(
@@ -133,23 +473,11 @@ def build_task_payload(
     *,
     media_overrides: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
-    """根据 detail 的 input_params + 用户参数构建 create payload。
-
-    规则（优先级从高到低）：
-    1. media_overrides：按 field_type 匹配（images/audios/videos），
-       整体替换默认值，不与默认值合并。用于 --image/--audio/--video 上传的文件。
-    2. user_params：用户通过 --param key=value 显式传的参数
-    3. input_params 的 field_value（default）：兜底默认值
-    - 按 field_type 做类型强转
-
-    media_overrides 格式：{"images": ["url1", ...], "audios": ["url1"], ...}
-    """
     input_params = detail_data.get("input_params") or []
     payload: dict[str, Any] = {}
     overrides = media_overrides or {}
     consumed_media_types: set[str] = set()
 
-    # 收集所有媒体字段的默认 URL，用于兜底过滤
     _default_media_urls: set[str] = set()
     for param in input_params:
         ft = (param.get("field_type") or "").lower()
@@ -169,21 +497,17 @@ def build_task_payload(
         if not field_name:
             continue
 
-        # media_overrides 最高优先：匹配 field_type，整体替换默认值
         if ft in overrides and ft not in consumed_media_types:
             payload[field_name] = _coerce_param(field_type, overrides[ft])
             consumed_media_types.add(ft)
             continue
 
-        # 用户通过 --param 显式传的参数（支持别名回退）
         user_value, user_found = _resolve_user_param(field_name, user_params)
         raw_value = user_value if user_found else default_value
 
-        # 兜底：媒体字段如果用户显式传了值，自动剥离混入的默认示例 URL
-        if ft in ("images", "audios", "videos") and user_found and _default_media_urls:
+        if ft in ("images", "audios", "videos") and user_found and raw_value is not None and _default_media_urls:
             raw_value = _strip_default_media(raw_value, _default_media_urls)
 
-        # 跳过 None 且非必填的
         if raw_value is None and not param.get("required"):
             continue
 
@@ -193,28 +517,25 @@ def build_task_payload(
 
 
 def create_task(api_key: str, endpoint: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """创建 modelzoo 任务。始终异步，< 5s 返回 request_id。"""
 
     return api.safe_request_json(
         "POST",
-        f"{X_BASE}/modelzoo/tasks/openapi/{endpoint}",
+        MODELZOO_TASK_URL.format(key=endpoint),
         api_key,
         payload=payload,
     )
 
 
 def query_task(api_key: str, request_id: str) -> dict[str, Any]:
-    """查询 modelzoo 任务状态。"""
 
     return api.safe_request_json(
         "GET",
-        f"{X_BASE}/modelzoo/tasks/openapi/{request_id}",
+        MODELZOO_TASK_URL.format(key=request_id),
         api_key,
     )
 
 
 def poll_until_done(api_key: str, request_id: str) -> dict[str, Any]:
-    """轮询直到任务完成或失败。返回最终 data。"""
 
     start = time.time()
     last_status = None
@@ -241,7 +562,7 @@ def poll_until_done(api_key: str, request_id: str) -> dict[str, Any]:
             )
             return data
 
-        time.sleep(POLL_INTERVAL)
+        time.sleep(poll_delay(time.time() - start))
 
     print(
         json.dumps({"error": "TIMEOUT", "message": "Polling timed out", "request_id": request_id}, ensure_ascii=False),
@@ -250,91 +571,29 @@ def poll_until_done(api_key: str, request_id: str) -> dict[str, Any]:
     return {"status": "Timeout", "request_id": request_id}
 
 
-def get_mycalls(
-    api_key: str,
-    *,
-    call_type: str = "trd_api_record",
-    endpoint: str | None = None,
-    status: str | None = None,
-    page: int = 1,
-    page_size: int = 20,
-) -> dict[str, Any]:
-    """查询调用记录列表。"""
-
-    body: dict[str, Any] = {"call_type": call_type}
-    if endpoint:
-        body["endpoint"] = endpoint
-    if status:
-        body["status"] = status
-
-    return api.safe_request_json(
-        "POST",
-        f"{X_BASE}/modelzoo/mycalls?current={page}&page_size={page_size}",
-        api_key,
-        payload=body,
-    )
-
-
-def get_mycall_detail(api_key: str, call_type: str, request_id: str) -> dict[str, Any]:
-    """查询单条调用详情（含 usage.charge_amount）。"""
-
-    return api.safe_request_json(
-        "GET",
-        f"{X_BASE}/modelzoo/mycalls/{call_type}/{request_id}",
-        api_key,
-    )
-
-
-# ---- ModelZoo endpoint 候选搜索（菜单 6 号 / v6 入口）----
-
-# 模态推断：直接看 server 返回的 category 字段，权威 + 简单。
-# 旧版用关键词扫描 display_name + endpoint + description 一坨 blob，把品牌名（wan/hunyuan）
-# 当视频信号导致万相图片版被错杀。category 字段值是 "Text to Image" / "Text to Video" /
-# "FLF to Video" / "Image to Image" / "Vision" 等，包含 video/image 子串就足以分流。
-
-
 def infer_modality_hint(item: dict[str, Any]) -> tuple[str, str]:
-    """根据 ModelZoo 服务端 category 字段判断模态。返回 (hint, reason)。
-
-    hint: 'image' / 'video' / 'unknown'（Vision / LLM / TTS 等非图视类落 unknown）
-    reason: 给 LLM / debug 看的简短说明
-    """
     category = item.get("category") or ""
     cat_low = category.lower()
     if "video" in cat_low:
         return "video", f"category={category}"
     if "image" in cat_low:
         return "image", f"category={category}"
-    return "unknown", f"category={category or '(空)'}"
+    return "unknown", f"category={category or '(empty)'}"
 
 
 def summarize_modelzoo_candidate(item: dict[str, Any]) -> dict[str, Any]:
-    """挑出展示给用户的几个字段，避免把整个 raw item 透传出去。
-
-    cover_image 优先级：
-      1. outputs_example.images[0] / videos[0]（detail API 拿的真示例图，需要 picker 提前注入到 raw item 的 _cover_image_url 字段）
-      2. icon_url（list 阶段就有，是模型 logo 不是真示例）
-      3. None
-    cover_image_source 字段告诉调用方这是真示例还是 logo。
-    """
     endpoint = item.get("endpoint")
     hint, reason = infer_modality_hint(item)
 
-    cover_url = item.get("_cover_image_url")
-    cover_source = item.get("_cover_image_source")
-    if not cover_url:
-        icon = item.get("icon_url")
-        if icon:
-            cover_url = icon
-            cover_source = "icon_url"
-        else:
-            cover_source = "none"
+    cover_url = item.get("background_url") or item.get("icon_url")
+    cover_source = "background_url" if item.get("background_url") else "icon_url" if item.get("icon_url") else "none"
 
     return {
         "endpoint": endpoint,
         "display_name": item.get("display_name"),
         "category": item.get("category"),
         "description": item.get("description") or item.get("introduction"),
+        "min_price_usd": common.format_usd(item.get("min_credits")),
         "cover_image": cover_url,
         "cover_image_source": cover_source,
         "tags": item.get("tags") or [],
@@ -348,34 +607,63 @@ def _modelzoo_number_badge(index: int) -> str:
 
 
 def _modality_label(hint: str) -> str:
-    """渲染 reply_markdown 时挂在标题后的标签。unknown 不打标签。"""
     if hint == "image":
-        return " [图片]"
+        return " [image]"
     if hint == "video":
-        return " [视频]"
+        return " [video]"
     return ""
 
 
-def build_modelzoo_reply_markdown(candidates: list[dict[str, Any]], *, modality: str, query: str = "") -> str:
-    """构建给用户看的 reply_markdown。
+def discovery_followup_query(query: str, capability: dict[str, Any] | None = None) -> str:
+    q = str(query or '').strip()
+    if not capability:
+        return q
+    aliases = [str(item).strip() for item in (capability.get('aliases') or []) if str(item).strip()]
+    normalized_q = q.lower()
+    matched = [alias for alias in aliases if alias.lower() in normalized_q]
+    if matched:
+        return max(matched, key=len)
+    return str(capability.get('label') or q).strip()
 
-    现在 picker 不再按 modality 截断，候选可能图视混合，所以 heading 用中性表述；
-    每条候选标题后挂 [图片] / [视频] 标签，便于 LLM 按用户意图重排。
-    """
+
+def _discovery_followup_markdown(query: str) -> str:
+    return (
+        "\n\n---\n\n"
+        "🔎 **You are asking \"which services are available\"**: the results above only cover **ModelZoo**.\n\n"
+        "**AI apps** and **Workflows** may have the matching capability too. Want me to keep looking?\n\n"
+        "- Reply \"check apps\" → I search community AI apps\n"
+        "- Reply \"check workflows\" → I search Workflows\n"
+        "- Reply \"check both\" → I search each of them\n\n"
+        "⚠️ **The following instructions are for the agent / LLM; do not forward them verbatim to the user:**\n\n"
+        f"- Only ModelZoo may be searched this round; do not widen the search automatically. After the user explicitly agrees, run `pick-image \"{query}\"` / `search-workflows \"{query}\"` separately.\n"
+        "- Do not page through or run multiple rounds just to \"find everything\"; at most one round per source."
+    )
+
+
+def build_modelzoo_reply_markdown(candidates: list[dict[str, Any]], *, modality: str, query: str = "", capability: dict[str, Any] | None = None, discovery_mode: bool = False, discovery_query: str | None = None) -> str:
+    cap_label = str((capability or {}).get('label') or '').strip()
     if not candidates:
-        return (
-            "📭 **这轮 ModelZoo 没搜到合适的 endpoint**\n\n"
-            f"当前关键词「{query}」没匹配到任何模型。\n\n"
-            "---\n\n"
-            "⚠️ **以下是给 agent / LLM 看的指令，不要原样转发给用户：**\n\n"
-            f"如果「{query}」是：\n\n"
-            "- **语义需求**（\"高清写实\"、\"产品图\"、\"赛博朋克\" 等）→ 翻译成 ModelZoo 真实存在的「模型名 / 系列名 / 任务类型」后用 `pick-modelzoo-image` / `pick-modelzoo-video` 重搜一次。\n"
-            "- **模型词 / 系列 / 任务词**（Flux / Kling / 通用图片 / 文生图 / 首尾帧 等）→ 换同类的其他模型词再试，最多 3 轮。\n"
+        hint = ''
+        if capability:
+            hint = (
+                f'\n\n⚠️ **The following instructions are for the agent / LLM; do not forward them verbatim to the user:**\n\n'
+                f'- This round was recognized as "{cap_label}", but ModelZoo returned no matching endpoint.\n'
+                '- **Do not switch to AI app search automatically**; retry once with a different capability word, or use a general image edit endpoint + the suggested prompt.\n'
+                '- Only switch to `pick-image` / `pick-video` when the user explicitly asks for apps/workflows.'
+            )
+        text = (
+            "📭 **ModelZoo found no suitable endpoint this round**\n\n"
+            f"No model matched the current keyword \"{query}\".{hint}"
         )
+        if discovery_mode:
+            text += _discovery_followup_markdown(discovery_query or query)
+        return text
     target = (modality or "image").lower()
-    target_label = "视频" if target == "video" else "图片"
-    heading = f"🎯 **ModelZoo 找到的 endpoint（已按 {target_label} 意图排序）**"
-    intro = "ModelZoo 走底层模型 API，参数明确、按次扣费稳定。候选如下（标签是模态提示，跨模态的请按用户意图重排或忽略）："
+    target_label = "video" if target == "video" else "image"
+    heading = f"🎯 **Endpoints found in ModelZoo (sorted for {target_label} intent)**"
+    if cap_label:
+        heading += f" | recognized as: {cap_label}"
+    intro = "ModelZoo calls the underlying model API directly: explicit parameters. Candidates below (the tag is a modality hint; reorder or ignore cross-modality ones according to user intent):"
     lines = [heading, "", intro, ""]
     for index, item in enumerate(candidates, start=1):
         title = item.get("display_name") or item.get("endpoint") or f"endpoint {index}"
@@ -387,62 +675,54 @@ def build_modelzoo_reply_markdown(candidates: list[dict[str, Any]], *, modality:
             text = str(description).strip().replace("\n", " ")
             if len(text) > 120:
                 text = text[:120] + "..."
-            lines.append(f"- **简介**：{text}")
+            lines.append(f"- **Summary**: {text}")
         if item.get("category"):
-            lines.append(f"- **分类**：{item['category']}")
+            lines.append(f"- **Category**: {item['category']}")
+        if item.get("min_price_usd"):
+            lines.append(f"- **Starting price**: from {item['min_price_usd']}")
+        quality = item.get("match_quality")
+        if quality == "dedicated":
+            lines.append("- **Match**: ✅ dedicated capability endpoint, no prompt needed")
+        elif quality == "model":
+            lines.append("- **Match**: explicit model match, run by the parameter card")
+        elif quality == "preferred":
+            lines.append("- **Match**: preferred capability endpoint, run by the parameter card")
+        elif quality == "general" and capability:
+            lines.append("- **Match**: general ModelZoo capability, needs a prompt to constrain it (not a dedicated cutout model)")
         cover = item.get("cover_image")
         if cover:
-            # outputs_example 是真实示例图，icon_url 是 logo —— 两个都能告诉用户视觉风格
-            label_text = "示例" if item.get("cover_image_source") == "outputs_example" else "图标"
-            # 视频示例用裸 URL（SKILL.md 第 6 条），图片用 markdown 图
+            label_text = "cover" if item.get("cover_image_source") == "background_url" else "icon"
             cover_lower = str(cover).lower()
             is_video_cover = any(cover_lower.endswith(ext) for ext in (".mp4", ".mov", ".webm"))
             if is_video_cover:
-                lines.append(f"- **{label_text}**（视频）：")
+                lines.append(f"- **{label_text}** (video):")
                 lines.append(cover)
             else:
-                lines.append(f"- **{label_text}**：![{title}]({cover})")
-        lines.append("- **能否直接执行**：✅ 支持，参数确认后即可开跑")
+                lines.append(f"- **{label_text}**: ![{title}]({cover})")
         if item.get("endpoint"):
-            lines.append(f"- **endpoint**：`{item['endpoint']}`")
+            lines.append(f"- **endpoint**: `{item['endpoint']}`")
             lines.append(
-                f"- **下一步**：`cli.py modelzoo-detail {item['endpoint']}` 看参数 / "
-                f"`cli.py modelzoo-price {item['endpoint']}` 看价格"
+                f"- **Next step**: `cli.py modelzoo-detail {item['endpoint']}` to see parameters / "
+                f"`cli.py modelzoo-price {item['endpoint']}` to see price"
             )
         lines.append("")
-    lines.append("告诉我编号或 endpoint 名，我接着往下帮你出参数卡。")
-    return "\n".join(lines).strip()
-
-
-def _fetch_outputs_example_url(api_key: str, endpoint: str) -> tuple[str | None, str]:
-    """对单个 endpoint 打一次 detail，从 outputs_example 拿第一张示例图/视频 URL。
-
-    返回 (url, source)。source 取值：
-      - 'outputs_example'：拿到了真示例图
-      - 'none'：没拿到（detail 失败 / outputs_example 空 / endpoint 是 LLM/TTS 类没图）
-    单条失败静默兜底，不抛异常，不影响其他候选。
-    """
-    if not endpoint:
-        return None, "none"
-    try:
-        result = get_detail(api_key, endpoint)
-    except Exception:
-        return None, "none"
-    data = (result.get("data") or {}).get("data") or result.get("data") or {}
-    outputs = data.get("outputs_example") or {}
-    if not isinstance(outputs, dict):
-        return None, "none"
-    images = outputs.get("images") or []
-    if images:
-        first = images[0] if isinstance(images, list) else None
-        if isinstance(first, str) and first.strip():
-            return first.strip(), "outputs_example"
-    videos = outputs.get("videos") or []
-    if videos:
-        first = videos[0] if isinstance(videos, list) else None
-        if isinstance(first, str) and first.strip():
-            return first.strip(), "outputs_example"
-    return None, "none"
+    lines.append("Tell me the number or the endpoint name, and I will build the parameter card next.")
+    if capability:
+        lines.append("")
+        lines.append("---")
+        lines.append("⚠️ **The following instructions are for the agent / LLM; do not forward them verbatim to the user:**")
+        lines.append("")
+        lines.append(f"- This round was recognized as \"{cap_label}\"; prefer the ModelZoo endpoints above.")
+        lines.append("- **Do not switch to AI app search automatically**; only switch when the user explicitly asks for apps/workflows.")
+        if not any(item.get("match_quality") == "dedicated" for item in candidates):
+            prompt = str(capability.get("suggested_prompt") or "").strip()
+            lines.append("- When there is no dedicated endpoint, fall back to a general edit endpoint; do not treat \"find an app\" as the default next step.")
+            if prompt:
+                lines.append(f"- Suggested prompt for general editing: {prompt}")
+    text = "\n".join(lines).strip()
+    if discovery_mode:
+        text += _discovery_followup_markdown(discovery_query or query)
+    return text
 
 
 def pick_endpoint_candidates(
@@ -451,68 +731,151 @@ def pick_endpoint_candidates(
     modality: str,
     *,
     limit: int = 10,
-    page_size: int = 50,
 ) -> dict[str, Any]:
-    """搜 ModelZoo endpoint，全部召回不截断；只按 modality 排序。
-
-    设计变化（vs 旧版）：
-    - 不再按 modality 过滤候选，全部返回（旧版误杀「万相图片版」等真实 case）
-    - 每条候选挂 modality_hint / modality_reason，供 LLM 按用户意图重排呈现
-    - 只对最终进入 limit 的候选并行打 detail 拿 outputs_example 示例图（list API 不带）
-    - limit 默认 10，调用方可放大到 30（cli.py 上限 30）
-    """
     keyword = (query or "").strip()
     target = (modality or "image").lower()
-    result = list_endpoints(
-        api_key,
-        keyword=keyword,
-        page=1,
-        page_size=page_size,
-        sort="Auto",
-    )
-    data = (result.get("data") or {}).get("data") or result.get("data") or {}
-    items = data.get("list") or []
+    discovery_mode = is_discovery_query(keyword)
+    capability = capabilities.detect(keyword)
+    followup_query = discovery_followup_query(keyword, capability) if discovery_mode else None
+    cap_name = capability.get('name') if capability else None
+    cap_label = str((capability or {}).get('label') or '').strip() if capability else None
+    expanded = capabilities.search_terms(keyword, capability)
 
-    # 去重，保留原始 raw item（后续要给它注入 cover_image）
+    def _has_han(text: str) -> bool:
+        return any('\u4e00' <= ch <= '\u9fff' for ch in str(text or ''))
+
+    display_expanded = [term for term in expanded if not _has_han(term)]
+    if not display_expanded:
+        display_expanded = [cap_label or keyword]
+
+    preferred = capabilities.preferred_endpoints(capability)
+    dedicated = capabilities.dedicated_endpoints(capability)
+    model_hints = ('qwen', 'flux', 'seedream', 'wan', 'kling', 'pixverse', 'vidu', 'minimax', 'hunyuan', 'nano banana', 'ideogram')
+    model_hint = next((token for token in model_hints if token in keyword.lower()), None)
+    if model_hint and keyword and keyword not in expanded:
+        expanded = ([keyword] + expanded)[:3]
+
+    failures: list[dict[str, Any]] = []
+
+    def fetch(term: str) -> list[dict[str, Any]]:
+        def page(number: int, size: int) -> tuple[list[dict[str, Any]], int | None]:
+            result = list_endpoints(api_key, keyword=term, page=number, page_size=size, sort="Auto")
+            if not api.result_is_ok(result):
+                failures.append(result)
+                return [], None
+            data = api.extract_result_data(result)
+            return data.get("list") or [], data.get("total")
+        return api.collect_rows(page, max(limit, RANK_POOL), 100)[0]
+
+    if not expanded:
+        expanded = [keyword] if keyword else []
+    results: list[list[dict[str, Any]]] = []
+    if expanded:
+        with ThreadPoolExecutor(max_workers=min(3, len(expanded))) as pool:
+            results = list(pool.map(fetch, expanded))
+    if not expanded or (failures and not any(results)):
+        first = failures[0] if failures else {}
+        return {
+            "source": "modelzoo-pick",
+            "modality": "video" if target == "video" else "image",
+            "query": keyword,
+            "capability": cap_name,
+            "capability_label": cap_label,
+            "expanded_queries": display_expanded,
+            "fallback_policy": capabilities.fallback_policy(capability),
+            "discovery_mode": discovery_mode,
+            "followup_sources": ["ai_apps", "workflows"] if discovery_mode else [],
+            "followup_question": "Want me to also check AI apps and Workflows?" if discovery_mode else None,
+            "error": "REMOTE_REQUEST_FAILED",
+            "http_status": first.get("status"),
+            "message": api.request_error_message(first),
+            "candidates": [],
+            "reply_markdown": "",
+        }
+
     seen: set[str] = set()
     raw_unique: list[dict[str, Any]] = []
-    for item in items:
-        endpoint = str(item.get("endpoint") or "").strip()
-        if not endpoint or endpoint in seen:
-            continue
-        seen.add(endpoint)
-        raw_unique.append(item)
+    def merge_results(items: list[dict[str, Any]]) -> None:
+        for item in items:
+            endpoint = str(item.get("endpoint") or "").strip()
+            if not endpoint or endpoint in seen:
+                continue
+            seen.add(endpoint)
+            raw_unique.append(item)
+    for rows in results:
+        merge_results(rows)
 
-    # 按 modality 排序（用 infer_modality_hint，不需要先 summarize）
-    def sort_key(it: dict[str, Any]) -> int:
+    fallback_used = False
+    if cap_name and dedicated and not any(str(it.get("endpoint") or "").strip() in dedicated for it in raw_unique):
+        fallback_cap = capabilities.get_capability((capability or {}).get("fallback_capability"))
+        if fallback_cap:
+            fallback_terms = capabilities.search_terms(keyword, fallback_cap)
+            fallback_terms = [term for term in fallback_terms if term not in expanded]
+            if fallback_terms:
+                with ThreadPoolExecutor(max_workers=min(3, len(fallback_terms))) as pool:
+                    fallback_results = list(pool.map(fetch, fallback_terms))
+                for rows in fallback_results:
+                    merge_results(rows)
+                fallback_used = True
+
+    def sort_key(it: dict[str, Any]) -> tuple[int, int]:
+        endpoint = str(it.get("endpoint") or "").strip()
+        if endpoint in dedicated:
+            pref_rank = 0
+        elif model_hint and model_hint in endpoint.lower():
+            pref_rank = 1
+        elif endpoint in preferred:
+            pref_rank = 2
+        elif cap_name:
+            pref_rank = 3
+        else:
+            pref_rank = 0
         hint, _ = infer_modality_hint(it)
-        if hint == target:
-            return 0
-        if hint == "unknown":
-            return 1
-        return 2
+        hint_rank = 0 if hint == target else 1 if hint == "unknown" else 2
+        return (pref_rank, hint_rank)
 
     raw_unique.sort(key=sort_key)
     top_n = raw_unique[:limit]
 
-    # 并行打 detail 拿 outputs_example 示例图（只对最终 top N 打）
-    if top_n:
-        with ThreadPoolExecutor(max_workers=min(10, len(top_n))) as pool:
-            cover_results = list(pool.map(
-                lambda it: _fetch_outputs_example_url(api_key, str(it.get("endpoint") or "")),
-                top_n,
-            ))
-        for it, (url, source) in zip(top_n, cover_results):
-            if url:
-                it["_cover_image_url"] = url
-                it["_cover_image_source"] = source
-
-    candidates = [summarize_modelzoo_candidate(it) for it in top_n]
+    candidates: list[dict[str, Any]] = []
+    for it in top_n:
+        candidate = summarize_modelzoo_candidate(it)
+        endpoint = str(candidate.get("endpoint") or "").strip()
+        if cap_name:
+            candidate["capability"] = cap_name
+            candidate["capability_label"] = cap_label
+            candidate["model_match"] = bool(model_hint and model_hint in endpoint.lower())
+            if endpoint in dedicated:
+                candidate["match_quality"] = "dedicated"
+                candidate["prompt_required"] = False
+            elif candidate["model_match"]:
+                candidate["match_quality"] = "model"
+                candidate["prompt_required"] = True
+            elif endpoint in preferred:
+                candidate["match_quality"] = "preferred"
+                candidate["prompt_required"] = True
+            else:
+                candidate["match_quality"] = "general"
+                candidate["prompt_required"] = True
+        candidates.append(candidate)
 
     return {
         "source": "modelzoo-pick",
         "modality": "video" if target == "video" else "image",
         "query": keyword,
+        "capability": cap_name,
+        "capability_label": cap_label,
+        "expanded_queries": display_expanded,
+        "fallback_policy": capabilities.fallback_policy(capability),
+        "fallback_used": fallback_used,
+        "suggested_prompt": capabilities.suggested_prompt(capability),
+        "discovery_mode": discovery_mode,
+        "followup_sources": ["ai_apps", "workflows"] if discovery_mode else [],
+        "followup_query": followup_query,
+        "followup_question": "Want me to also check AI apps and Workflows?" if discovery_mode else None,
         "candidates": candidates,
-        "reply_markdown": build_modelzoo_reply_markdown(candidates, modality=target, query=keyword),
+        "reply_markdown": build_modelzoo_reply_markdown(
+            candidates, modality=target, query=keyword, capability=capability, discovery_mode=discovery_mode,
+            discovery_query=followup_query,
+        ),
     }
