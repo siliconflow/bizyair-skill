@@ -405,7 +405,7 @@ class ModelZooCardSummaryAndStatusTest(unittest.TestCase):
         conc_card = res_conc.out[res_conc.out.rindex('**Run summary'):]
         self.assertIn('quoted $0.025 · wallet change -$0.060 (balance $0.040)', conc_card)
 
-        # 失败任务遇同期并发扣费时，不输出任何全局余额差额，只保留当前账户余额
+        # On a failed run during concurrent wallet charges, omit global balance deltas and report only the current balance.
         res_fail = _exec({'status': 'Failed', 'message': 'bad input', 'error_code': 'E42', 'cost_times': {'total_cost_time': 2000}}, [68, 33], estimate='25')
         self.assertEqual(res_fail.code, 1)
         f_fail = fact_line(res_fail.out, 'RESULT')

@@ -65,7 +65,7 @@ def resolve_config_path_for_read() -> Path:
 
 
 def resolve_api_key_path() -> Path:
-    # 遵循 XDG / Windows APPDATA 惯例，默认落在用户主目录下的私密文件，不进技能仓库
+    # Follow XDG / Windows APPDATA conventions so the key stays in a private user file outside the skill repo.
     xdg_config = os.environ.get("XDG_CONFIG_HOME", "").strip()
     if xdg_config:
         return (_expand_path(xdg_config) / APP_NAME / "api_key").resolve()
@@ -81,7 +81,7 @@ def read_api_key_file() -> str | None:
     try:
         if not path.is_file():
             return None
-        # 用 utf-8-sig 兼容 Windows 记事本带 BOM 的文件，跳过空行与 # 注释行
+        # Use utf-8-sig to tolerate Windows Notepad BOM and skip blank or # comment lines.
         for line in path.read_text(encoding="utf-8-sig").splitlines():
             value = line.strip()
             if value and not value.startswith("#"):
