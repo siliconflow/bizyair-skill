@@ -309,7 +309,7 @@ def _valid_key(value: str | None) -> str | None:
     return None
 
 def _resolve_key_with_source(provided: str | None) -> tuple[str | None, str]:
-    # 惰性按优先级查找：CLI 参数 > 环境变量 > 用户私密文件，命中前两项时不读磁盘
+    # Resolve lazily in priority order (CLI flag > env var > private key file) to avoid disk reads when already provided.
     key = _valid_key(provided)
     if key:
         return key, 'cli'

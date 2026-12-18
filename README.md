@@ -79,8 +79,8 @@ Need a full set of variations? Provide one brief and a list of prompts or input 
 
 Copy this to your agent:
 
-> Install the BizyAir skill in this folder into my agent's skills directory, then run `scripts/cli.py check`
-> to verify that `BIZYAIR_API_KEY` is configured.
+> Install the BizyAir skill from https://github.com/siliconflow/bizyair-skill into my agent's skills directory,
+> then run `scripts/cli.py check` to verify that `BIZYAIR_API_KEY` is configured.
 
 Set `BIZYAIR_API_KEY` in your own shell or system environment (`export BIZYAIR_API_KEY="sk-..."` on
 macOS/Linux; `setx BIZYAIR_API_KEY "sk-..."` on Windows), or save the key to `~/.config/bizyair/api_key`
