@@ -7,22 +7,15 @@
 <p align="center"><strong>Create images, videos, and audio with your agent in natural language.</strong></p>
 <p align="center">One prompt in. Transparent pricing. Finished files saved locally.</p>
 
----
-
-BizyAir turns your agent into a creative studio. Describe what you want in natural language. It selects a suitable
-model, fills in the parameters, shows transparent pricing in US dollars, waits for the result, and saves the finished
-file locally with a full run summary.
-
-No model shopping. No prompt engineering. No surprise reruns.
-
-## Core capabilities
+## Capabilities
 
 | Area | What you can do |
 |---|---|
 | Image generation | Text-to-image, image-to-image, editing, background removal, canvas expansion, watermark removal |
 | Video generation | Text-to-video, image-to-video, first/last frame, audio-driven and multi-shot video |
 | Audio generation | Natural voiceovers, voice cloning, sound effects, and music |
-| Models, AI apps & workflows | Direct access to 300+ live models, community AI apps, ComfyUI workflows, and batch runs |
+| Models, AI apps & workflows | 300+ live models, community AI apps, and ComfyUI workflows |
+| Batch generation | Run multiple prompts or inputs in parallel across models or AI apps, each saved to its own folder |
 
 Also supports balance and billing checks, browsing the works gallery, and publishing models. The catalog updates live,
 and the agent picks from what is online.
@@ -42,40 +35,6 @@ Choose from 300+ live models — including **Seedream 5.5**, **FLUX 3**, **Nano 
 <p align="center">
   <img src="bizyair-skill/assets/how-it-works.svg" alt="How BizyAir works: ask in natural language, see model and price, run in cloud, receive saved file." width="100%">
 </p>
-
-Clear pricing before money is spent, and one confirmation per run.
-
-## Key highlights
-
-**Natural language in, full parameters out.**  
-Describe your goal in natural language. The agent selects a matching model or app, crafts the prompt, and fills in
-the parameters. You can steer the direction or iterate across versions at any time.
-
-**Surprise-free confirmation and transparent US dollar pricing.**  
-Every paid run first generates a live quote with a one-time `QUOTE_ID`. When a model, scale, or price is new to the
-conversation, the agent shows the model, key parameters, and US dollar quote and waits for your go-ahead. Once you
-already know the model and price range and are iterating on prompts, the agent states the price and submits right away.
-
-**One-time quote, one run.**  
-Each `QUOTE_ID` can only be submitted once (`cli.py submit <quote_id>`). For ModelZoo per-run quotes, live pricing
-is re-checked before charging; AI apps are billed by GPU runtime and finalized after completion. The agent never
-silently replays or reruns a paid task on its own, and each new revision saves as a separate versioned file so earlier
-results stay intact.
-
-**Automatic download, run summary, and resumable tasks.**  
-The agent waits for completion, downloads outputs locally, and reports the model, prompt, parameters, elapsed time,
-and cost. If a session disconnects, the task can be resumed by request ID without paying twice.
-
-## Batch generation
-
-Need a full set of variations? Provide one brief and a list of prompts or input images using the same model or app.
-
-- **Parallel execution** — submits multiple tasks together across models or AI apps, with higher concurrency for
-  BizyAir members.
-- **Isolated per-task results** — each task gets its own status and output folder; a single failure leaves completed
-  results intact, and inspecting or resuming a batch never re-charges finished tasks.
-- **Single approval card** — review one combined confirmation card before the batch starts, then check progress
-  whenever convenient.
 
 ## Quick install
 
@@ -101,13 +60,9 @@ Or start from scratch:
 
 ## Requirements
 
-- **BizyAir account and API key:** requires an account at [bizyair.ai](https://www.bizyair.ai) with `BIZYAIR_API_KEY`
-  set in your environment or saved in `~/.config/bizyair/api_key`; usage is billed in US dollars (`$`).
-- **Python runtime:** Python 3.9+ (3.10+ recommended), standard library only with zero `pip install` dependencies.
-- **Compatible agent:** any AI agent capable of loading a skill folder and running local shell commands.
-- **Local storage:** outputs are saved locally; remote download URLs expire, so keep your downloaded files.
-- **No remote cancel:** the public API has no cancel endpoint; if a submit response is unclear, the agent checks task
-  status before retrying to prevent duplicate charges.
+- A [bizyair.ai](https://www.bizyair.ai) account and API key (billed in USD)
+- Python 3.9+ (standard library only, no `pip install`)
+- Any AI agent that can load skills and run local shell commands
 
 ## Developer reference
 
