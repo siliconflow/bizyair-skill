@@ -222,7 +222,7 @@ def cmd_info(rest: list[str]):
     p.add_argument('--debug', action='store_true', help='Include the raw debug branch')
     args = p.parse_args(rest)
     kind, object_id = args.target
-    out = remote.build_remote_info_output(object_id, api_key_arg=args.api_key, include_workflow=True, target_kind=kind)
+    out = remote.build_remote_info_output(object_id, api_key_arg=args.api_key, target_kind=kind)
     ensure_remote_info_found(out, object_id)
     out_for_print = out if args.debug else _strip_info_debug_payload(out)
     identity = ((out.get('summary') or {}).get('identity') or {}) if isinstance(out, dict) else {}

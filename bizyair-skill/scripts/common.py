@@ -16,8 +16,6 @@ def configure_stdio() -> None:
 
 configure_stdio()
 
-API_BASE = 'https://api.bizyair.ai'
-
 CREATE_URL = 'https://api.bizyair.ai/v1/webapp/task/openapi/create'
 
 DETAIL_URL = 'https://api.bizyair.ai/v1/webapp/task/openapi/{request_id}'
@@ -44,11 +42,7 @@ COMMUNITY_URL = 'https://meta.bizyair.ai/v1/bizy_models/community'
 
 OFFICIAL_URL = 'https://meta.bizyair.ai/v1/bizy_models/official'
 
-RESOLVE_VERSION_URL = 'https://meta.bizyair.ai/v1/resolve/BizyModelVersion'
-
 MODELZOO_LIST_URL = 'https://meta.bizyair.ai/v1/modelzoo/list'
-
-MODELZOO_LIST_METHOD = 'POST'
 
 MODELZOO_DETAIL_URL = 'https://meta.bizyair.ai/v1/modelzoo/detail/{endpoint}'
 
@@ -132,8 +126,6 @@ COMMUNITY_APP_URL = 'https://www.bizyair.ai/community/app/{id}'
 
 COMMUNITY_WORKFLOW_URL = 'https://www.bizyair.ai/community/models/publicity/{id}'
 
-WORKFLOW_URL_ALLOWED_HOSTS = {'bizyair-prod.oss-cn-shanghai.aliyuncs.com', 'bizyair.ai', 'www.bizyair.ai', 'meta.bizyair.ai', 'storage.bizyair.ai'}
-
 MODEL_CREATE_URL = 'https://meta.bizyair.ai/v1/bizy_models'
 
 MODEL_EXISTS_URL = 'https://meta.bizyair.ai/v1/bizy_models/exists'
@@ -145,8 +137,6 @@ MODEL_FILE_COMMIT_URL = 'https://meta.bizyair.ai/v1/files'
 BASE_MODEL_DICT_URL = 'https://meta.bizyair.ai/v1/dict'
 
 MY_MODEL_PAGE_URL = 'https://www.bizyair.ai/community/models/my/{id}'
-
-SITE_LABEL = 'bizyair.ai'
 
 
 TEXT_INPUT_FIELD_TYPES = {'customtext', 'textarea', 'text', 'string'}

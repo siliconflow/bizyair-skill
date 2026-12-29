@@ -27,7 +27,6 @@ TARGETS = {
 }
 EXPECTED_TARGETS = {
     'info': {'app', 'model', 'my_model', 'number'},
-    'download-workflow': {'app', 'model', 'my_model', 'number'},
     'prefill': {'app', 'model', 'number'},
     'run': {'app', 'model', 'number'},
     'gallery-app-works': {'app', 'model', 'number'},
@@ -94,7 +93,6 @@ def _specs(tmp: Path) -> dict[str, dict]:
         'pick-image': {'target': 'flux', 'int': '--limit'},
         'pick-video': {'target': 'flux', 'int': '--limit'},
         'search-workflows': {'target': 'flux', 'int': '--limit'},
-        'download-workflow': {'target': APP},
         'modelzoo-list': {'target': 'flux', 'int': '--limit'},
         'modelzoo-detail': {'target': BG},
         'modelzoo-price': {'target': BG},
@@ -135,7 +133,6 @@ def _specs(tmp: Path) -> dict[str, dict]:
             'int': '--upload-concurrency',
             'multi': (['--file', 'a.safetensors', '--file', 'b.safetensors'], ['a.safetensors', 'b.safetensors'], 3, 'out'),
         },
-        'model-repost': {'target': 'https://huggingface.co/a/b', 'int': '--concurrency'},
     }
 
 
@@ -200,9 +197,6 @@ class EveryCommandTest(unittest.TestCase):
                     if command == 'batch-status':
                         self.assertEqual(result.code, 0, result.err)
                         self.assertIn('probe-task', result.out)
-                    elif command == 'model-repost':
-                        self.assertEqual(result.code, 3, result.err)
-                        self.assertIn(spec['target'], result.out)
                     else:
                         logged = [(m, u, '<bytes>' if isinstance(b, bytes) else b) for m, u, b in net.requests]
                         self.assertIn(spec.get('found', spec['target']), json.dumps(logged) + result.out)
@@ -467,11 +461,9 @@ class HttpAndExitContractTest(unittest.TestCase):
                 self.assertEqual(res.code, 2)
                 self.assertEqual(net.requests, [])
 
-        for argv in (['info', '56747'], ['download-workflow', '56747']):
-            with self.subTest(auth_argv=argv):
-                res = run_cli(argv, FakeNet([(lambda _m, _u: True, (401, {'message': 'Api key is invalid'}))]))
-                self.assertEqual(res.code, 1)
-                self.assertEqual(json.loads(res.err)['error'], 'AUTH_FAILED')
+        res = run_cli(['info', '56747'], FakeNet([(lambda _m, _u: True, (401, {'message': 'Api key is invalid'}))]))
+        self.assertEqual(res.code, 1)
+        self.assertEqual(json.loads(res.err)['error'], 'AUTH_FAILED')
 
         res_missing = run_cli(
             ['info', '56747'],

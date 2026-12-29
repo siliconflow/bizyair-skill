@@ -21,15 +21,6 @@ import run_report
 from target import accepting
 
 
-class ParamError(ValueError):
-
-    def __init__(self, issues: list[dict[str, Any]], *, available_params: list[str] | None = None):
-        self.issues = issues or []
-        self.available_params = available_params or []
-        first = self.issues[0].get("message") if self.issues else "invalid parameters"
-        super().__init__(str(first))
-
-
 def _coerce_param(field_type: str, value: Any) -> Any:
     if value is None:
         return value
@@ -382,14 +373,16 @@ def plan_modelzoo(api_key: str, run: dict[str, Any]) -> dict[str, Any]:
         for name in example_media_fields(detail, normalized, supplied)
     ]
     placeholders = {kind: [f"<local file: {path}>" for path in files] for kind, files in media.items() if files}
-    return {**run, "detail": detail, "normalized": normalized, "payload": build_task_payload(detail, normalized, media_overrides=placeholders), "issues": issues}
+    quote_media = {kind: ["<local file>"] * len(files) for kind, files in media.items() if files}
+    return {**run, "detail": detail, "normalized": normalized, "payload": build_task_payload(detail, normalized, media_overrides=placeholders),
+            "quote_payload": build_task_payload(detail, normalized, media_overrides=quote_media), "issues": issues}
 
 
 def card_lines(api_key: str, plan: dict[str, Any]) -> list[str]:
     endpoint, detail, payload = plan["endpoint"], plan["detail"], plan["payload"]
     with ThreadPoolExecutor(max_workers=2) as pool:
         price_future = pool.submit(get_price, api_key, endpoint)
-        estimate = pool.submit(get_indicative_price, api_key, endpoint, payload).result()
+        estimate = pool.submit(get_indicative_price, api_key, endpoint, plan["quote_payload"]).result()
     price_result = price_future.result()
     price_data = api.extract_result_data(price_result) if api.result_is_ok(price_result) else {}
     lines = [

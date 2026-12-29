@@ -650,7 +650,7 @@ def build_list_markdown(payload: dict[str, Any]) -> str:
         if scope == 'app-works' and total:
             lines.append(f'The endpoint reported {total} public works for this app but returned none.')
         elif scope == 'app-works':
-            lines.append('The endpoint returned 0 works: this means the current version ID has no public works associated, which does not mean exporting the workflow failed, and says nothing about app quality.')
+            lines.append('The endpoint returned 0 works: this means the current version ID has no public works associated, and says nothing about app quality.')
         elif payload.get('hint'):
             lines.append(str(payload['hint']))
         else:
@@ -797,7 +797,7 @@ def cmd_gallery_app_works(rest: list[str]) -> None:
         'results': results,
     }
     if not results and not total:
-        payload['note'] = 'The endpoint returned 0 works: this means the current version ID has no public works associated; it does not mean exporting the workflow failed, and says nothing about app quality.'
+        payload['note'] = 'The endpoint returned 0 works: this means the current version ID has no public works associated; it says nothing about app quality.'
     payload['reply_markdown'] = build_list_markdown(payload)
     print(json.dumps(payload, ensure_ascii=False, indent=2) if args.reply_format == 'json' else payload['reply_markdown'])
 

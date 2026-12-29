@@ -251,6 +251,8 @@ class PublishUploadAndMultipartTest(unittest.TestCase):
         self.assertEqual(len(commits), 1)
         self.assertEqual(commits[0]['object_key'], 'temp/p4-key')
         self.assertEqual(commits[0]['md5_hash'], P4_MD5_B64)
+        created = [body for m, u, body in net.requests if m == 'POST' and u.endswith('/v1/bizy_models')]
+        self.assertEqual([v['path'] for v in created[0]['versions']], ['p4.safetensors'])
 
         uploaded_model_bytes = b''.join(r['body'] for r in server.requests if r['method'] == 'PUT')
         self.assertEqual(uploaded_model_bytes, P4_BYTES)
@@ -259,6 +261,20 @@ class PublishUploadAndMultipartTest(unittest.TestCase):
         self.assertEqual(len(cover_puts), 1)
         self.assertIsInstance(cover_puts[0], bytes)
         self.assertTrue(cover_puts[0].startswith(b'\x89PNG\r\n\x1a\n'))
+
+    def test_unreadable_model_file_reports_reason_and_file_name(self) -> None:
+        server = _FakeOssServer(_default_oss_handler('U-p5'))
+        with tempfile.TemporaryDirectory() as tmp:
+            model = Path(tmp) / 'p4.safetensors'
+            model.write_bytes(P4_BYTES)
+            model.chmod(0)
+            res = run_cli(
+                ['model-publish', '-n', 'probe', '-t', 'LoRA', '-p', str(model), '-b', 'FLUX.1 D', '--confirm-publish'],
+                FakeNet(_publish_routes()),
+                patches=(mock.patch('http.client.HTTPSConnection', side_effect=server.connection_factory),),
+            )
+        self.assertEqual(res.code, 1, res.err)
+        self.assertEqual(json.loads(res.out)['message'], 'Permission denied: p4.safetensors')
 
     def test_resume_from_real_interrupted_upload_and_restart_flag(self) -> None:
         size = 16 * 1024 * 1024 + 7

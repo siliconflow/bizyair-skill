@@ -1,6 +1,6 @@
 ---
 name: "bizyair-skill"
-description: "Generate images, video and audio on BizyAir (bizyair.ai) and use the rest of the platform from the command line. Use when the user mentions BizyAir or bizyair.ai or sends a bizyair.ai link or app ID; wants to generate or edit images or video (text to image, image editing, background or watermark removal, outpainting, image to video) or make speech; wants to find, run or export a community AI app or ComfyUI workflow; browse or search the work gallery, or like or favorite a work; browse the model hub for LoRA, checkpoints and other models; publish a local model or repost one from Civitai, Hugging Face or ModelScope; or check their BizyAir balance, credits, membership, profile, notifications, or what they published, forked or generated."
+description: "Generate images, video and audio on BizyAir (bizyair.ai) and use the rest of the platform from the command line. Use when the user mentions BizyAir or bizyair.ai or sends a bizyair.ai link or app ID; wants to generate or edit images or video (text to image, image editing, background or watermark removal, outpainting, image to video) or make speech; wants to find or run a community AI app or ComfyUI workflow; browse or search the work gallery, or like or favorite a work; browse the model hub for LoRA, checkpoints and other models; publish a local model; or check their BizyAir balance, credits, membership, profile, notifications, or what they published, forked or generated."
 license: MIT
 metadata:
   homepage: https://www.bizyair.ai
@@ -24,11 +24,10 @@ Every action is `python3 scripts/cli.py <command>`, run from this skill's direct
 | Check, resume or download a task that was already submitted | [references/tasks.md](references/tasks.md) |
 | Recommend or compare models when the request leaves model choice open, or when the user asks for options | [references/model-selection.md](references/model-selection.md) |
 | Write the prompt for any generation (read together with the doc above) | [references/prompts.md](references/prompts.md) |
-| Find or export a ComfyUI workflow | [references/workflows.md](references/workflows.md) |
+| Find a ComfyUI workflow | [references/workflows.md](references/workflows.md) |
 | Browse or search the work gallery, open a work, like or favorite it | [references/gallery.md](references/gallery.md) |
 | Browse the model hub: LoRA, checkpoints, VAE and other models, and their versions | [references/model-hub.md](references/model-hub.md) |
 | Publish local model files | [references/model-publish.md](references/model-publish.md) |
-| Repost a model from Civitai, Hugging Face or ModelScope | [references/model-repost.md](references/model-repost.md) |
 | Set up or check the API key; balance, top-up records, membership | [references/account.md](references/account.md) |
 | See what they published, forked or generated; edit their public profile; notifications | [references/profile.md](references/profile.md) |
 

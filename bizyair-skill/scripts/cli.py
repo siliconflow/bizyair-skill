@@ -14,7 +14,6 @@ Usage:
   python3 scripts/cli.py search "<keyword>"
   python3 scripts/cli.py search-workflows "<keyword>" [--sort "Recently"] [--limit 20]
   python3 scripts/cli.py info <link_or_id>
-  python3 scripts/cli.py download-workflow <link_or_id> [-o output path] [--version v1.0]
   python3 scripts/cli.py prefill <link_or_id> --prompt "xxx"
   python3 scripts/cli.py run <app_id> --prompt "xxx" [--confirm-run]
   python3 scripts/cli.py pick-image "<keyword>"
@@ -62,7 +61,6 @@ Model hub, plan and account:
   python3 scripts/cli.py credits [--limit 20]
 
 Model publishing:
-  python3 scripts/cli.py model-repost --source-url https://huggingface.co/owner/repo --confirm-publish
   python3 scripts/cli.py model-publish -n model-name -t LoRA -p /path/a.safetensors \
     -b "FLUX.1 D" -cover cover.jpg -i "intro" [--public] [--dry-run] [--confirm-publish]
 """
@@ -126,7 +124,6 @@ _CLI_COMMANDS: dict[str, tuple[str | None, str, dict]] = {
     'pick-image': ('app', 'cmd_pick', {'modality': 'image'}),
     'pick-video': ('app', 'cmd_pick', {'modality': 'video'}),
     'search-workflows': (None, '_search_workflows', {}),
-    'download-workflow': ('workflow_download', 'main', {}),
     'modelzoo-list': (None, '_modelzoo_list', {}),
     'modelzoo-detail': (None, '_modelzoo_detail', {}),
     'modelzoo-price': (None, '_modelzoo_price', {}),
@@ -155,7 +152,6 @@ _CLI_COMMANDS: dict[str, tuple[str | None, str, dict]] = {
     'notifications': ('account', 'cmd_notifications', {}),
     'credits': ('account', 'cmd_credits', {}),
     'model-publish': ('publish', 'cmd_model_publish', {}),
-    'model-repost': ('repost', 'cmd_model_repost', {}),
 }
 
 
@@ -282,7 +278,7 @@ def _modelzoo_run(rest: list[str]):
     if track_cost:
         with ThreadPoolExecutor(max_workers=2) as pool:
             bal_future = pool.submit(run_report.balance, key)
-            quote_future = pool.submit(modelzoo.get_indicative_price, key, endpoint, plan["payload"])
+            quote_future = pool.submit(modelzoo.get_indicative_price, key, endpoint, plan["quote_payload"])
             balance_before = bal_future.result()
             quoted_credits = quote_future.result()
     else:

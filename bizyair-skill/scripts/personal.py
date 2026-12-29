@@ -16,8 +16,6 @@ import gallery
 import hub
 
 META_BASE = 'https://meta.bizyair.ai'
-CREATIONS_MY_URL = META_BASE + '/v1/creations/my'
-CREATIONS_FORK_URL = META_BASE + '/v1/creations/my_fork'
 FORKED_ASSETS_URL = META_BASE + '/v1/bizy_models/my_fork'
 UPDATE_USER_URL = META_BASE + '/v1/userspace/update_user'
 PROFILE_SHARE_URL = 'https://www.bizyair.ai/userspace/{id}'

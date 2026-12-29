@@ -174,7 +174,7 @@ monitoring; see [`references/batch.md`](bizyair-skill/references/batch.md).
 - **No key:** menus, `browse`, `models`, `model-types`, `search`, `search-workflows`, `pick-image` / `pick-video`,
   `batch-status`.
 - **Key required:** task runs (`run`, `prefill`, `modelzoo-run`, batch), account reads/writes, `upload`,
-  `status` / `outputs`, `download-workflow`.
+  `status` / `outputs`.
 - **Public but skill-gated:** `gallery*` reads, `modelzoo-list/detail/price`, `pick-modelzoo-*`, `info`,
   `model-detail`, `app-md`, `modelzoo-md` (the skill requires a key by default as a safety guard).
 - One confirmation authorizes one submission; automatic app-submit retry is disabled (`WEBAPP_RETRY_LIMIT=0`).

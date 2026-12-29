@@ -14,7 +14,7 @@ import oss_multipart
 from common import (
     BIZY_MODEL_DETAIL_URL, CREATE_URL, DEFAULT_TIMEOUT, DETAIL_URL,
     INPUT_COMMIT_URL, MAX_POLL_SECONDS, OUTPUTS_URL, poll_delay,
-    RESOLVE_VERSION_URL, UPLOAD_TOKEN_URL, WEBAPP_DETAIL_URL_TEMPLATE,
+    UPLOAD_TOKEN_URL, WEBAPP_DETAIL_URL_TEMPLATE,
 )
 
 USER_AGENT = 'BizyAir-Skill/1.0'
@@ -168,14 +168,6 @@ def request_error_message(result: dict[str, Any] | None) -> str:
     status = result.get('status')
     return f'HTTP {status}' if status else 'request failed'
 
-def auth_error_status(result: dict[str, Any] | None) -> int | None:
-    if not isinstance(result, dict):
-        return None
-    status = result.get('status')
-    if status in (401, 403):
-        return int(status)
-    return None
-
 def auth_error_from_raw(raw: dict[str, Any] | None) -> dict[str, Any] | None:
     if not isinstance(raw, dict):
         return None
@@ -199,33 +191,12 @@ def require_ok(result: dict[str, Any] | None, action: str) -> dict[str, Any]:
 
 def fetch_remote_webapp_detail(api_key: str, webapp_id: str | int) -> dict[str, Any]:
     url = WEBAPP_DETAIL_URL_TEMPLATE.format(webapp_id=webapp_id)
-    return request_json('GET', url, api_key)
+    result = request_json('GET', url, api_key)
+    extract_result_data(result).pop('web_app_workflow_url', None)
+    return result
 
 def fetch_remote_version_detail(api_key: str, version_id: str | int) -> dict[str, Any]:
     return request_json('GET', f'{BIZY_MODEL_DETAIL_URL}/versions/{version_id}', api_key)
-
-def fetch_remote_workflow(api_key: str, version_id: str | int) -> dict[str, Any]:
-    return request_json('GET', f'{RESOLVE_VERSION_URL}/{version_id}', api_key)
-
-_WORKFLOW_URL_ALLOWED_HOSTS = common.WORKFLOW_URL_ALLOWED_HOSTS
-
-def fetch_remote_workflow_from_url(url: str | None) -> dict[str, Any]:
-    target = str(url or '').strip()
-    if not target:
-        return {}
-    parsed = urllib.parse.urlparse(target)
-    host = (parsed.hostname or '').lower()
-    if not any(host == allowed or host.endswith('.' + allowed) for allowed in _WORKFLOW_URL_ALLOWED_HOSTS):
-        return {'ok': False, 'error': f'blocked_host: {host}'}
-    req = urllib.request.Request(target, headers={'User-Agent': USER_AGENT})
-    try:
-        with urllib.request.urlopen(req, timeout=DEFAULT_TIMEOUT) as resp:
-            raw = resp.read().decode('utf-8')
-            if not raw.strip():
-                return {}
-            return {'ok': True, 'status': resp.status, 'data': json.loads(raw)}
-    except Exception as exc:
-        return {'ok': False, 'error': str(exc)}
 
 def safe_request_json(method: str, url: str, api_key: str, *, params: dict[str, Any] | None=None, payload: dict[str, Any] | None=None, headers: dict[str, str] | None=None, timeout: int=DEFAULT_TIMEOUT) -> dict[str, Any]:
     url = common.apply_host_override(url)
@@ -470,10 +441,6 @@ def _crc64_update(crc: int, data: bytes) -> int:
     for byte in data[end:]:
         crc = table[(crc ^ byte) & 0xFF] ^ (crc >> 8)
     return crc
-
-
-def crc64_ecma(data: bytes) -> int:
-    return _crc64_update(0xFFFFFFFFFFFFFFFF, data) ^ 0xFFFFFFFFFFFFFFFF
 
 
 def model_file_signature(file_path: str, *, chunk_size: int = 4 * 1024 * 1024,

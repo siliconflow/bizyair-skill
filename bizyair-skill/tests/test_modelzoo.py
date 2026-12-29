@@ -321,6 +321,9 @@ class ModelZooCardSummaryAndStatusTest(unittest.TestCase):
         self.assertEqual(net_est.submits(), [])
         self.assertIn('ByteDance Seedream 5.5 Image to Image Edit', res_est.out)
         self.assertIn(str(self.image), res_est.out)
+        quotes = [json.dumps(b) for _, u, b in net_est.requests if '/indicative_price/' in u]
+        self.assertEqual(len(quotes), 1)
+        self.assertIn('<local file>', quotes[0])
         self.assertEqual(fact_line(res_est.out, 'PRICE'), {'basis': 'estimate', 'usd': 0.053, 'usage_based': False})
 
         for name in ('gemini-4-0-official__large-language-models', 'bizyair__ark-asr-3b__audio-to-text'):

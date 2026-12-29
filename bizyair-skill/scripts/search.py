@@ -477,7 +477,6 @@ def summarize_workflow_candidate(item: dict[str, Any]) -> dict[str, Any]:
         'cover_urls': cover_urls,
         'source_url': source_url,
         'page_url': source_url,
-        'download_command': f'python3 scripts/cli.py download-workflow {workflow_id}' if workflow_id is not None else None,
     }
 
 
@@ -513,12 +512,9 @@ def build_workflow_reply_markdown(payload: dict[str, Any]) -> str:
             lines.append('   - ' + ' · '.join(details))
         if item.get('source_url'):
             lines.append(f"   - Source: {item.get('source_url')}")
-        if item.get('download_command'):
-            lines.append(f"   - Read-only export: `{item.get('download_command')}`")
         if item.get('id') is not None:
             lines.append(f"   - Can it run: the search list does not say; `python3 scripts/cli.py run {item.get('id')}` shows the card, which decides")
         lines.append('')
-    lines.append('Send the ID or link when you want to export; `download-workflow` is read-only, creates no task and charges nothing.')
     return '\n'.join(lines).strip()
 
 

@@ -80,17 +80,12 @@ class ModelHubTest(unittest.TestCase):
         self.assertNotIn('mode', urllib.parse.parse_qs(parsed.query))
         self.assertIsNone(json.loads(res_off.out)['results'][0]['page_url'])
 
-    def test_publish_and_repost_reject_unlisted_and_unpublishable_types(self) -> None:
+    def test_publish_rejects_unlisted_and_unpublishable_types(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             model = Path(tmp) / 'm.safetensors'
             model.write_bytes(b'x' * 16)
             for kind in ('Embedding', 'Workflow', 'Application'):
                 with self.subTest(kind=kind):
-                    net_repost = FakeNet()
-                    res_repost = run_cli(['model-repost', '--source-url', 'https://civitai.com/models/1', '-t', kind], net_repost)
-                    self.assertEqual(res_repost.code, 2)
-                    self.assertEqual(net_repost.requests, [])
-
                     net_pub = FakeNet()
                     res_pub = run_cli(['model-publish', '--name', 'x', '-t', kind, '-p', str(model), '-b', 'FLUX.1 D'], net_pub)
                     self.assertEqual(res_pub.code, 2)
