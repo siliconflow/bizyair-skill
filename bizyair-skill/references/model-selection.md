@@ -7,7 +7,7 @@ BizyAir hosts hundreds of pay-per-run models that change frequently and differ s
 BizyAir charges per run, and endpoints for the same modality can differ by orders of magnitude in cost while producing very different visual styles or feature sets. Silently guessing on an open-ended request spends the user's money on tradeoffs they never chose; conversely, pausing to show options when the user already stated everything clearly adds friction.
 
 - **Pause and surface choices when user intent is still open**: the user asks to generate or transform media without fixing key decisions (model, budget tier, style, or core output specs such as ratio, resolution, or duration). Use your judgment on how to present the choices (a 3 to 5 live model recommendation, parameter cards with quote and options, or a combination) so the user can decide before spending.
-- **Skip options and proceed straight to execution when user intent is complete**: the user already named a model or app, picked an option from your recommendations, explicitly asked you to choose and run directly, or requested a single-purpose utility where one dedicated endpoint clearly fits. Check the card internally and run without stalling.
+- **Skip model recommendations when the target is already clear**: the user already named a model or app, picked an option from your recommendations, asked you to pick a model for them, or requested a single-purpose utility where one dedicated endpoint clearly fits. Skip the model list and generate the quote card directly, then follow `SKILL.md` ("Execution approval and billing") to decide whether to show the price first or submit right away.
 
 ## Core selection dimensions
 

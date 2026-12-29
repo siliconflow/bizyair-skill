@@ -51,14 +51,16 @@ Clear pricing before money is spent, and one confirmation per run.
 Describe your goal in natural language. The agent selects a matching model or app, crafts the prompt, and fills in
 the parameters. You can steer the direction or iterate across versions at any time.
 
-**Intent-aware confirmation and transparent US dollar pricing.**  
-When your request is already clear and ready to execute, the agent states the chosen model and price and runs right
-away. When choices remain open (model, budget, style, or parameters) or you only ask for options and quotes, the agent
-shows a parameter card and waits for your confirmation before spending.
+**Surprise-free confirmation and transparent US dollar pricing.**  
+Every paid run first generates a live quote with a one-time `QUOTE_ID`. When a model, scale, or price is new to the
+conversation, the agent shows the model, key parameters, and US dollar quote and waits for your go-ahead. Once you
+already know the model and price range and are iterating on prompts, the agent states the price and submits right away.
 
-**One confirmation, one run.**  
-The agent never silently reruns a paid task on its own. Each new revision saves as a separate versioned file so
-earlier results are preserved.
+**One-time quote, one run.**  
+Each `QUOTE_ID` can only be submitted once (`cli.py submit <quote_id>`). For ModelZoo per-run quotes, live pricing
+is re-checked before charging; AI apps are billed by GPU runtime and finalized after completion. The agent never
+silently replays or reruns a paid task on its own, and each new revision saves as a separate versioned file so earlier
+results stay intact.
 
 **Automatic download, run summary, and resumable tasks.**  
 The agent waits for completion, downloads outputs locally, and reports the model, prompt, parameters, elapsed time,
@@ -121,15 +123,15 @@ python3 scripts/cli.py check
 # Show featured image models
 python3 scripts/cli.py image-menu
 
-# Find an endpoint, preview the card, then run after confirmation
+# Find an endpoint, generate a one-time quote card, then submit by QUOTE_ID
 python3 scripts/cli.py pick-modelzoo-image "remove background"
 python3 scripts/cli.py modelzoo-run <endpoint> --param image_urls="https://..."
-python3 scripts/cli.py modelzoo-run <endpoint> --param image_urls="https://..." --confirm-run
+python3 scripts/cli.py submit <quote_id>
 
-# Inspect and run an AI app (card first, then --confirm-run)
+# Inspect and run an AI app (quote card first, then submit by QUOTE_ID)
 python3 scripts/cli.py info <id-or-url>
 python3 scripts/cli.py run <id-or-url> --image ./input.jpg
-python3 scripts/cli.py run <id-or-url> --image ./input.jpg --confirm-run
+python3 scripts/cli.py submit <quote_id>
 
 # Resume or download a task
 python3 scripts/cli.py status <request_id>
@@ -173,11 +175,11 @@ monitoring; see [`references/batch.md`](bizyair-skill/references/batch.md).
 
 - **No key:** menus, `browse`, `models`, `model-types`, `search`, `search-workflows`, `pick-image` / `pick-video`,
   `batch-status`.
-- **Key required:** task runs (`run`, `prefill`, `modelzoo-run`, batch), account reads/writes, `upload`,
+- **Key required:** task runs (`run`, `prefill`, `modelzoo-run`, `batch-run`, `submit`), account reads/writes, `upload`,
   `status` / `outputs`.
 - **Public but skill-gated:** `gallery*` reads, `modelzoo-list/detail/price`, `pick-modelzoo-*`, `info`,
   `model-detail`, `app-md`, `modelzoo-md` (the skill requires a key by default as a safety guard).
-- One confirmation authorizes one submission; automatic app-submit retry is disabled (`WEBAPP_RETRY_LIMIT=0`).
+- Every paid run uses a one-time `QUOTE_ID` submitted via `cli.py submit <quote_id>`; automatic app-submit retry is disabled (`WEBAPP_RETRY_LIMIT=0`).
 - If a response is missing, check `status`, `modelzoo-status`, or `batch-status` before resubmitting.
 - AI-app search and workflow search are capped at one round per source.
 - Command output, menus, and reports default to English while the agent replies in the user's language.

@@ -14,6 +14,28 @@ Generate images, video and audio on BizyAir (bizyair.ai), run its community AI a
 
 Every action is `python3 scripts/cli.py <command>`, run from this skill's directory. The docs write it as `cli.py <command>`. For each request, open the one doc below that matches it and follow it.
 
+## Execution approval and billing
+
+Every generation spends real balance from the user's account, and costs span a wide range: a single image edit may cost a few cents, while HD video or a batch can cost several dollars. Aim for a natural rhythm where unfamiliar spend is always transparent and follow-up iterations stay smooth.
+
+Paid generation uses a two-step quote flow:
+
+1. `cli.py modelzoo-run`, `cli.py run`, and `cli.py batch-run` validate inputs, fetch the live price, save a one-time `QUOTE_ID` (valid for 15 minutes), and exit `3` without charging.
+2. `cli.py submit <quote_id>` executes that saved quote once and charges the account. For ModelZoo per-run quotes, `submit` re-checks the live price before charging and stops safely if the price increased or a previously missing price appeared; AI apps are billed by GPU runtime and finalized after completion.
+
+After step 1, look at the exact model, parameters, and US dollar quote and ask yourself one question: **if this charged right now, would the model, scale, or price surprise the user?**
+
+- **Pause and ask** (show the model, key parameters, and US dollar price, then wait for the user's reply before running `cli.py submit <quote_id>`): when the user has not settled on a model or app yet, when this is the first time this model or app's price comes up in the conversation, when the cost jumped noticeably (a pricier model, longer duration, higher resolution, or a batch), or when the user asked for options or a quote rather than execution.
+- **State and submit** (tell the user the model and price in plain words and run `cli.py submit <quote_id>` right away): when the user already saw and accepted this model and price range in this conversation and is tweaking the prompt or generating another take, or when the user explicitly said to skip price checks or gave a budget that covers the quote.
+
+When in doubt, ask first. This is the user's real money, and checking once is always welcome.
+
+Other execution safeguards:
+
+- For non-generation writes (`model-publish --confirm-publish`, `my-profile edit --confirm`), show the preview card and ask when anything is uncertain or unexpected; when the user clearly asked to apply the exact change, state what is being applied and pass the confirmation flag.
+- If you dislike a generated result, show it and ask rather than running another paid generation on your own.
+- If a run timed out or its outcome is unclear, check it with `modelzoo-status`, `status`, or `batch-status` (`tasks.md`). A timed-out task may still finish and charge, and a submitted `QUOTE_ID` cannot be replayed.
+
 ## Reference index
 
 | The user wants to | Open |
@@ -44,7 +66,7 @@ BizyAir provides two execution paths for media generation, plus a batch runner t
 Routing rules:
 
 - Default to ModelZoo (`modelzoo.md`) for single-item generation and editing. Use an AI app (`apps.md`) only when the user names one, asks for an AI app, or sends a bizyair.ai app link or ID.
-- ModelZoo endpoints span wide differences in cost, style, speed, and specialized capabilities, so judge how complete the user's intent is before spending. When key choices are still open (model, budget tier, style, or key output parameters), do not guess and submit: use your judgment on how to surface the decision in one turn (such as recommending 3 to 5 live models via `model-selection.md`, showing parameter cards, or both). When the user's intent is already clear (target is fixed, a single dedicated utility fits, or they asked you to pick and run directly), skip showing choices and proceed straight to execution.
+- ModelZoo endpoints span wide differences in cost, style, speed, and specialized capabilities, so judge how complete the user's intent is before spending. When key choices are still open (model, budget tier, style, or key output parameters), surface the decision in one turn (such as recommending 3 to 5 live models via `model-selection.md`, showing parameter cards, or both). When the user's intent is already clear (target is fixed, a single dedicated utility fits, or they asked you to pick and run), skip showing a model menu and generate the quote card directly, then follow Execution approval and billing above before submitting.
 - When ModelZoo has no dedicated endpoint, try a general image-edit endpoint with a clear prompt first. If ModelZoo still cannot do the job, tell the user why and search AI apps once (`apps.md`). If that finds nothing, ask for another keyword or a link.
 - When the user wants multiple independent results in one go, use a batch (`batch.md`) instead of calling `modelzoo-run` or `run` in a loop.
 
@@ -55,13 +77,6 @@ Routing rules:
 - Exit codes: `0` done; `1` network, server or dependency failure; `2` bad input, nothing was sent; `3` a card was printed, nothing was submitted. `prefill` and `batch-prefill` print their cards with exit `0`.
 - `cli.py <command> --help` lists the command's options. An unknown option or a bad value exits `2` with the command's usage.
 - Never show the full API key, and do not repeat a key the user pasted. `check` prints a safe `key_prefix`.
-
-## Execution approval and billing
-
-- Decide whether to show the parameter card and pause based on user intent, rather than following a mechanical script. When the user's intent is already complete (the model, app, or dedicated utility is clear, parameters are clear or safely defaultable, and they asked to execute, publish, or edit their profile), print the card internally (exit 3) to verify parameters and cost, skip displaying the raw card, and run the same command with the confirmation flag (`--confirm-run`, `--confirm-publish`, or `--confirm`). Do not pause to ask "Shall I go ahead?": state in plain words what is running and what it costs.
-- Show the decision to the user and wait before adding the confirmation flag when key choices remain open (model, budget, style, or parameters such as aspect ratio, resolution, or prompt), when the user only asked for quotes or options without asking to execute, or when the card differs from their request (a different model or app than named, or more runs).
-- Do not resubmit because you dislike the result: show it and ask.
-- If a run timed out or its outcome is unclear, check it with `modelzoo-status`, `status` or `batch-status` (`tasks.md`) instead of running it again. A timed-out task may still finish and charge.
 
 ## Cost and result reporting
 
