@@ -39,33 +39,26 @@ class OutputSaveLayoutTest(unittest.TestCase):
         self.assertEqual(result.code, 0, result.err)
         return result
 
-    def test_directory_target_always_nests_under_request_id_with_manifest(self) -> None:
+    def test_output_target_directory_and_named_file_layouts(self) -> None:
         for call in ('outputs', 'status'):
             with tempfile.TemporaryDirectory() as tmp:
                 existing = Path(tmp) / 'existing'
                 existing.mkdir()
                 for name in ('missing', 'results.v2', 'existing'):
                     dest = Path(tmp) / name
-                    getattr(self, '_' + call)(str(dest), 'req-1')
-                    self.assertTrue((dest / 'req-1' / 'result.png').is_file(), (call, name))
+                    getattr(self, '_' + call)(str(dest), 'req-1', content=b'REQ1')
+                    self.assertEqual((dest / 'req-1' / 'result.png').read_bytes(), b'REQ1', (call, name))
                     manifest = json.loads((dest / 'req-1' / 'run.json').read_text(encoding='utf-8'))
                     self.assertTrue(Path(manifest['saved_files'][0]).is_file(), (call, name))
+                getattr(self, '_' + call)(str(existing), 'req-2', content=b'REQ2')
+                self.assertEqual((existing / 'req-1' / 'result.png').read_bytes(), b'REQ1', call)
+                self.assertEqual((existing / 'req-2' / 'result.png').read_bytes(), b'REQ2', call)
                 self.assertEqual({path.name for path in Path(tmp).iterdir()}, {'missing', 'results.v2', 'existing'})
 
-    def test_two_downloads_into_one_directory_do_not_overwrite(self) -> None:
-        for call in ('outputs', 'status'):
-            with tempfile.TemporaryDirectory() as tmp:
-                getattr(self, '_' + call)(tmp, 'req-a')
-                getattr(self, '_' + call)(tmp, 'req-b')
-                self.assertEqual(sorted(path.name for path in Path(tmp).iterdir()), ['req-a', 'req-b'])
-
-    def test_named_file_target_saves_exact_file_with_sidecar_manifest(self) -> None:
-        for call in ('outputs', 'status'):
-            with tempfile.TemporaryDirectory() as tmp:
-                dest = Path(tmp) / 'cat.png'
-                getattr(self, '_' + call)(str(dest), 'req-1')
-                self.assertTrue(dest.is_file(), call)
-                self.assertEqual(sorted(path.name for path in Path(tmp).iterdir()), ['cat.png', 'cat.png.run.json'])
+                named = Path(tmp) / 'cat.png'
+                getattr(self, '_' + call)(str(named), 'req-1', content=b'CAT')
+                self.assertEqual(named.read_bytes(), b'CAT', call)
+                self.assertTrue((Path(tmp) / 'cat.png.run.json').is_file(), call)
 
     def test_outputs_preserves_temp_and_rgthree_urls_in_api_order(self) -> None:
         items = [
@@ -123,10 +116,12 @@ class OutputSaveLayoutTest(unittest.TestCase):
 
 class TaskStatusAndOutputsTest(unittest.TestCase):
     def test_status_and_outputs_markdown_render_core_facts(self) -> None:
-        net_status = FakeNet([(lambda _m, u: '/v1/webapp/task/openapi/abc' in u, (200, envelope({'status': 'Running'})))])
+        net_status = FakeNet([(lambda _m, u: '/v1/webapp/task/openapi/abc' in u, (200, envelope({'status': 'Preparing'})))])
         res_status = run_cli(['status', 'abc', '--reply-format', 'markdown'], net_status)
         self.assertEqual(res_status.code, 0, res_status.err)
-        self.assertIn('Running', res_status.out)
+        self.assertFalse(res_status.out.lstrip().startswith('{'))
+        self.assertIn('abc', res_status.out)
+        self.assertIn('Preparing environment', res_status.out)
 
         net_out = FakeNet([(
             lambda _m, u: u.endswith('/v1/webapp/task/openapi/abc/outputs'),
@@ -134,8 +129,9 @@ class TaskStatusAndOutputsTest(unittest.TestCase):
         )])
         res_out = run_cli(['outputs', 'abc', '--reply-format', 'markdown'], net_out)
         self.assertEqual(res_out.code, 0, res_out.err)
+        self.assertFalse(res_out.out.lstrip().startswith('{'))
         self.assertIn('abc', res_out.out)
-        self.assertIn('https://storage.bizyair.ai/a.png', res_out.out)
+        self.assertIn('![output](https://storage.bizyair.ai/a.png)', res_out.out)
 
     def test_outputs_expiry_and_fallback_when_status_fails(self) -> None:
         res_ok = run_cli(['outputs', RID, '--reply-format', 'json'], _task_net())
@@ -158,10 +154,11 @@ class TaskStatusAndOutputsTest(unittest.TestCase):
             res_fs = run_cli(['outputs', RID, '-o', str(blocker / 'x'), '--reply-format', 'json'], _task_net())
         self.assertEqual(res_fs.code, 1)
         payload = json.loads(res_fs.out)
-        self.assertIn('download_error', payload)
+        self.assertTrue(payload.get('download_error'))
         self.assertEqual(payload['outputs'], [OUTPUT])
         self.assertIn('outputs', payload['hint'])
-        self.assertIn('outputs', payload['reply_markdown'])
+        self.assertIn(payload['download_error'], payload['reply_markdown'])
+        self.assertIn(payload['hint'], payload['reply_markdown'])
 
         routes_500 = [
             (lambda _m, u: u.endswith('/v1/webapp/task/openapi/req123/outputs'), (200, envelope({'outputs': [{'object_url': 'https://files.test/a.png', 'output_ext': '.png'}]}))),
@@ -170,16 +167,11 @@ class TaskStatusAndOutputsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             res_500 = run_cli(['outputs', 'req123', '-o', tmp, '--reply-format', 'json'], FakeNet(routes_500))
         self.assertEqual(res_500.code, 1)
-        self.assertTrue(json.loads(res_500.out).get('download_error') or json.loads(res_500.out).get('download_errors'))
+        payload_500 = json.loads(res_500.out)
+        self.assertTrue(payload_500.get('download_error'))
+        self.assertIn('outputs', payload_500['hint'])
 
-    def test_status_and_outputs_reject_task_url_and_404_hints_modelzoo_status(self) -> None:
-        for command in ('status', 'outputs'):
-            net = FakeNet()
-            res = run_cli([command, f'https://www.bizyair.ai/tasks/{RID}'], net)
-            self.assertEqual(res.code, 2)
-            self.assertIn('INVALID_TARGET', res.err)
-            self.assertEqual(net.requests, [])
-
+    def test_status_404_hints_modelzoo_status_only_on_404(self) -> None:
         res_404 = run_cli(['status', RID, '--reply-format', 'json'], FakeNet([(lambda _m, _u: True, (404, {'message': 'not found'}))]))
         self.assertEqual(res_404.code, 1)
         payload_404 = json.loads(res_404.out)

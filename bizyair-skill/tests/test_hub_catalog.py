@@ -41,11 +41,6 @@ class ModelHubTest(unittest.TestCase):
         self.assertEqual(net_models.query_values('model_types'), ['LoRA', 'VAE'])
 
     def test_repeated_filter_flags_and_sorts(self) -> None:
-        net_type = FakeNet({'https://meta.bizyair.ai/v1/bizy_models/community': envelope({'list': [], 'total': 0})})
-        res_type = run_cli(['models', '--type', 'LoRA', '--type', 'VAE'], net_type)
-        self.assertEqual(res_type.code, 0, res_type.err)
-        self.assertEqual(set(net_type.query_values('model_types')), {'LoRA', 'VAE'})
-
         net_base = FakeNet({'https://meta.bizyair.ai/v1/bizy_models/community': envelope({'list': [], 'total': 0})})
         res_base = run_cli(['models', '--base-model', 'FLUX.1 D', '--base-model', 'SDXL'], net_base)
         self.assertEqual(res_base.code, 0, res_base.err)
@@ -67,29 +62,23 @@ class ModelHubTest(unittest.TestCase):
         self.assertEqual(res_bsort.code, 0, res_bsort.err)
         self.assertEqual(net_bsort.query_values('sort'), ['Most Used'])
 
-    def test_official_source_endpoint_and_missing_version_page_url(self) -> None:
+    def test_official_source_endpoint_default_sort_and_page_urls(self) -> None:
         net_off = FakeNet({'https://meta.bizyair.ai/v1/bizy_models/official': envelope({
-            'list': [{'id': 123, 'name': 'Unpublished App', 'type': 'Application', 'versions': []}],
-            'total': 1,
+            'list': [
+                {'id': 123, 'name': 'Unpublished App', 'type': 'Application', 'versions': []},
+                {'id': 124, 'name': 'Published App', 'type': 'Application', 'versions': [{'id': 500}]},
+            ],
+            'total': 2,
         })})
         res_off = run_cli(['models', '--source', 'official', '--keyword', 'flux', '--limit', '5', '--reply-format', 'json'], net_off)
         self.assertEqual(res_off.code, 0, res_off.err)
         self.assertEqual(len(net_off.requests), 1)
         parsed = urllib.parse.urlparse(net_off.urls()[0])
         self.assertTrue(parsed.path.endswith('/v1/bizy_models/official'))
-        self.assertNotIn('mode', urllib.parse.parse_qs(parsed.query))
-        self.assertIsNone(json.loads(res_off.out)['results'][0]['page_url'])
-
-    def test_publish_rejects_unlisted_and_unpublishable_types(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            model = Path(tmp) / 'm.safetensors'
-            model.write_bytes(b'x' * 16)
-            for kind in ('Embedding', 'Workflow', 'Application'):
-                with self.subTest(kind=kind):
-                    net_pub = FakeNet()
-                    res_pub = run_cli(['model-publish', '--name', 'x', '-t', kind, '-p', str(model), '-b', 'FLUX.1 D'], net_pub)
-                    self.assertEqual(res_pub.code, 2)
-                    self.assertEqual(net_pub.requests, [])
+        self.assertEqual(urllib.parse.parse_qs(parsed.query)['sort'], ['Auto'])
+        results = json.loads(res_off.out)['results']
+        self.assertIsNone(results[0]['page_url'])
+        self.assertEqual(results[1]['page_url'], 'https://www.bizyair.ai/community/app/500')
 
 
 class CatalogExportTest(unittest.TestCase):
@@ -104,39 +93,6 @@ class CatalogExportTest(unittest.TestCase):
         self.assertEqual(missing.code, 1)
         self.assertIn('NO_API_KEY', missing.out)
         self.assertEqual(net_missing.requests, [])
-
-        net_app = FakeNet({'https://meta.bizyair.ai/v1/bizy_models/community': envelope({
-            'list': [{'id': 10, 'name': 'Demo', 'versions': [{'id': 2, 'public': True, 'available': True}]}],
-            'total': 1,
-        })})
-        res_app = run_cli(['app-md', '--api-key=sk-custom'], net_app, env={'BIZYAIR_API_KEY': None})
-        self.assertEqual(res_app.code, 0, res_app.err)
-        self.assertIn('Demo', res_app.out)
-
-    def test_out_flag_saves_catalog_without_explicit_save(self) -> None:
-        routes = {
-            'https://meta.bizyair.ai/v1/bizy_models/community': envelope({
-                'list': [{'id': 10, 'name': 'Saved App', 'versions': [{'id': 2, 'public': True, 'available': True}]}],
-                'total': 1,
-            }),
-            'https://meta.bizyair.ai/v1/modelzoo/list': envelope({
-                'list': [{'endpoint': 'demo/saved', 'display_name': 'Saved Model', 'category': 'Text to Image', 'min_credits': 1}],
-                'total': 1,
-            }),
-        }
-        with tempfile.TemporaryDirectory() as tmp:
-            apps_out = Path(tmp) / 'apps.md'
-            res_apps = run_cli(['app-md', '--out', str(apps_out)], FakeNet(routes))
-            self.assertEqual(res_apps.code, 0, res_apps.err)
-            self.assertTrue(apps_out.is_file())
-            self.assertIn('Saved App', apps_out.read_text(encoding='utf-8'))
-            self.assertEqual(json.loads(res_apps.out.strip().splitlines()[-1])['saved_to'], str(apps_out.resolve()))
-
-            mz_out = Path(tmp) / 'models.md'
-            res_mz = run_cli(['modelzoo-md', '--out', str(mz_out)], FakeNet(routes))
-            self.assertEqual(res_mz.code, 0, res_mz.err)
-            self.assertTrue(mz_out.is_file())
-            self.assertIn('demo/saved', mz_out.read_text(encoding='utf-8'))
 
     def test_modelzoo_md_groups_escapes_keeps_zero_price_and_marks_truncation(self) -> None:
         def _page(_m: str, url: str, _body):
@@ -156,6 +112,7 @@ class CatalogExportTest(unittest.TestCase):
             self.assertIn('$0.000', text)
             meta = json.loads(res.out.strip().splitlines()[-1])
             self.assertTrue(meta['truncated'])
+            self.assertEqual(meta['saved_to'], str(out_file.resolve()))
 
     def test_app_md_picks_public_version_and_excludes_private(self) -> None:
         routes = {

@@ -317,5 +317,8 @@ def run_quoted(quote_argv: list[str], net, *, env: dict[str, str | None] | None 
 def cli_commands() -> set[str]:
     result = run_cli(['--help'])
     assert result.code == 0, result.err
-    return set(re.findall(r'^\s+python3 scripts/cli\.py ([a-z][a-z0-9-]*)', result.out, re.M))
+    help_cmds = set(re.findall(r'^\s+python3 scripts/cli\.py ([a-z][a-z0-9-]*)', result.out, re.M))
+    dispatch_cmds = set(cli._CLI_COMMANDS)
+    assert help_cmds == dispatch_cmds, f'cli --help and _CLI_COMMANDS differ: {help_cmds ^ dispatch_cmds}'
+    return dispatch_cmds
 

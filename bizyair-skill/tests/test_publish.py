@@ -141,6 +141,8 @@ class PublishValidationAndGateTest(unittest.TestCase):
             ok_cov = self._cover(tmp)
             cases = (
                 ['model-publish', '-n', 'x', '-t', 'Nope', '-p', ok_file, '-b', 'FLUX.1 D', '-cover', ok_cov],
+                ['model-publish', '-n', 'x', '-t', 'Workflow', '-p', ok_file, '-b', 'FLUX.1 D', '-cover', ok_cov],
+                ['model-publish', '-n', 'x', '-t', 'Application', '-p', ok_file, '-b', 'FLUX.1 D', '-cover', ok_cov],
                 ['model-publish', '-n', 'x', '-t', 'LoRA', '-p', self._file(tmp, 'a.exe'), '-b', 'FLUX.1 D', '-cover', ok_cov],
                 [
                     'model-publish', '-n', 'x', '-t', 'LoRA',
@@ -230,6 +232,9 @@ class PublishPreUploadErrorsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             res = run_cli(self._argv(tmp, '--confirm-publish'), net)
         self.assertEqual(res.code, 1)
+        self.assertTrue(any('/bizy_models/exists' in u for u in net.urls()))
+        self.assertNotIn('REMOTE_REQUEST_FAILED', res.err)
+        self.assertIn('already exists', (res.out + res.err).lower())
         self.assertFalse(any('/v1/files' in u or u.endswith('/v1/bizy_models') for u in net.urls()))
 
 
@@ -263,18 +268,20 @@ class PublishUploadAndMultipartTest(unittest.TestCase):
         self.assertTrue(cover_puts[0].startswith(b'\x89PNG\r\n\x1a\n'))
 
     def test_unreadable_model_file_reports_reason_and_file_name(self) -> None:
-        server = _FakeOssServer(_default_oss_handler('U-p5'))
+        net = FakeNet(_publish_routes())
         with tempfile.TemporaryDirectory() as tmp:
             model = Path(tmp) / 'p4.safetensors'
             model.write_bytes(P4_BYTES)
             model.chmod(0)
             res = run_cli(
                 ['model-publish', '-n', 'probe', '-t', 'LoRA', '-p', str(model), '-b', 'FLUX.1 D', '--confirm-publish'],
-                FakeNet(_publish_routes()),
-                patches=(mock.patch('http.client.HTTPSConnection', side_effect=server.connection_factory),),
+                net,
             )
-        self.assertEqual(res.code, 1, res.err)
-        self.assertEqual(json.loads(res.out)['message'], 'Permission denied: p4.safetensors')
+            payload = json.loads(res.out)
+            self.assertEqual((res.code, payload['ok'], payload['error']), (1, False, 'PUBLISH_FAILED'))
+            self.assertIn('p4.safetensors', payload['message'])
+            self.assertNotIn(tmp, payload['message'])
+        self.assertFalse(any('/v1/files' in u or u.endswith('/v1/bizy_models') for u in net.urls()))
 
     def test_resume_from_real_interrupted_upload_and_restart_flag(self) -> None:
         size = 16 * 1024 * 1024 + 7

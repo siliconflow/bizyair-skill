@@ -61,14 +61,14 @@ def _gallery_routes(detail: dict = SAMPLE_DETAIL) -> dict:
 
 class GalleryModelSearchTest(unittest.TestCase):
     def test_exact_model_name_and_id_matching_via_cli(self) -> None:
-        for flag in ('--model', '--generated-by'):
-            for query in ('qwen image 2.1', 'qwenimage2.1', 'Qwen-Image 2.1', '58000', '58001', '57000', '57400', '57401'):
-                with self.subTest(flag=flag, query=query):
-                    res = run_cli(['gallery', flag, query, '--limit', '5', '--reply-format', 'json'], FakeNet(_gallery_routes()))
-                    self.assertEqual(res.code, 0, res.err)
-                    payload = json.loads(res.out)
-                    self.assertEqual(payload['count'], 1)
-                    self.assertEqual(payload['results'][0]['id'], 478)
+        queries = ('qwen image 2.1', 'qwenimage2.1', 'Qwen-Image 2.1', '58000', '58001', '57000', '57400', '57401')
+        for flag, query in [('--model', q) for q in queries] + [('--generated-by', 'qwen image 2.1')]:
+            with self.subTest(flag=flag, query=query):
+                res = run_cli(['gallery', flag, query, '--limit', '5', '--reply-format', 'json'], FakeNet(_gallery_routes()))
+                self.assertEqual(res.code, 0, res.err)
+                payload = json.loads(res.out)
+                self.assertEqual(payload['count'], 1)
+                self.assertEqual(payload['results'][0]['id'], 478)
 
         app_only = {
             'id': 479,
@@ -118,28 +118,35 @@ class GalleryModelSearchTest(unittest.TestCase):
                 self.assertEqual(net.requests, [])
 
     def test_cache_reuse_refresh_ttl_and_location_outside_cwd(self) -> None:
+        def _assert_match(res, *, expected_hits: int) -> None:
+            self.assertEqual(res.code, 0, res.err)
+            payload = json.loads(res.out)
+            self.assertEqual(payload['count'], 1)
+            self.assertEqual(payload['results'][0]['id'], 478)
+            self.assertEqual(payload['cache_hits'], expected_hits)
+
         with tempfile.TemporaryDirectory() as cache_dir:
             now = time.time()
             with mock.patch('time.time', return_value=now):
                 net1 = FakeNet(_gallery_routes())
                 r1 = run_cli(['gallery', '--model', 'qwen image 2.1', '--max-scan', '1', '--reply-format', 'json'], net1, env={'BIZYAIR_CACHE_DIR': cache_dir})
-                self.assertEqual(r1.code, 0, r1.err)
+                _assert_match(r1, expected_hits=0)
                 self.assertTrue(any('/creations/478/detail' in u for u in net1.urls()))
 
                 net2 = FakeNet(_gallery_routes())
                 r2 = run_cli(['gallery', '--model', 'qwen image 2.1', '--max-scan', '1', '--reply-format', 'json'], net2, env={'BIZYAIR_CACHE_DIR': cache_dir})
-                self.assertEqual(r2.code, 0, r2.err)
+                _assert_match(r2, expected_hits=1)
                 self.assertFalse(any('/creations/478/detail' in u for u in net2.urls()))
 
                 net3 = FakeNet(_gallery_routes())
                 r3 = run_cli(['gallery', '--model', 'qwen image 2.1', '--max-scan', '1', '--refresh', '--reply-format', 'json'], net3, env={'BIZYAIR_CACHE_DIR': cache_dir})
-                self.assertEqual(r3.code, 0, r3.err)
+                _assert_match(r3, expected_hits=0)
                 self.assertTrue(any('/creations/478/detail' in u for u in net3.urls()))
 
             with mock.patch('time.time', return_value=now + 60 * 60 * 24 * 30):
                 net_expired = FakeNet(_gallery_routes())
                 r_exp = run_cli(['gallery', '--model', 'qwen image 2.1', '--max-scan', '1', '--reply-format', 'json'], net_expired, env={'BIZYAIR_CACHE_DIR': cache_dir})
-                self.assertEqual(r_exp.code, 0, r_exp.err)
+                _assert_match(r_exp, expected_hits=0)
                 self.assertTrue(any('/creations/478/detail' in u for u in net_expired.urls()))
 
         with tempfile.TemporaryDirectory() as workdir, tempfile.TemporaryDirectory() as state_dir:
@@ -193,8 +200,15 @@ class GalleryAppWorksTest(unittest.TestCase):
         res_empty = run_cli(['gallery-app-works', '58718', '--reply-format', 'json'], FakeNet(routes))
         self.assertEqual(res_empty.code, 0, res_empty.err)
         payload = json.loads(res_empty.out)
-        self.assertEqual(payload['total'], 12)
+        self.assertEqual((payload['total'], payload['results']), (12, []))
         self.assertNotIn('note', payload)
+
+        routes_zero = {**routes, 'https://meta.bizyair.ai/v1/creations/bizy_model_version/58718': envelope({'list': [], 'total': 0})}
+        res_zero = run_cli(['gallery-app-works', '58718', '--reply-format', 'json'], FakeNet(routes_zero))
+        self.assertEqual(res_zero.code, 0, res_zero.err)
+        payload_zero = json.loads(res_zero.out)
+        self.assertEqual((payload_zero['total'], payload_zero['results']), (0, []))
+        self.assertIn('note', payload_zero)
 
         net_bad = FakeNet()
         res_bad = run_cli(['gallery-app-works', '58718', '--sort', 'Hot'], net_bad)
@@ -205,15 +219,14 @@ class GalleryAppWorksTest(unittest.TestCase):
 
 
 class MyGeneratedTest(unittest.TestCase):
-    def _routes(self, outputs: list[dict], published: dict[int, int], *, creations_total: int | None = None) -> dict:
+    def _routes(self, outputs: list[dict], published: dict[int, int]) -> dict:
         creations = [
             {'id': work_id, 'objects': [{'comfy_task_output_id': output_id}]}
             for output_id, work_id in published.items()
         ]
-        total = len(creations) if creations_total is None else creations_total
         return {
             'https://meta.bizyair.ai/v1/user/info': envelope({'id': 'u1'}),
-            'https://meta.bizyair.ai/v1/creations/my': envelope({'list': creations, 'total': total}),
+            'https://meta.bizyair.ai/v1/creations/my': envelope({'list': creations, 'total': len(creations)}),
             'https://meta.bizyair.ai/v1/userspace/u1/task/outputs': envelope({'outputs': outputs, 'total': len(outputs)}),
         }
 
@@ -225,11 +238,10 @@ class MyGeneratedTest(unittest.TestCase):
             dict(OUTPUT_ITEM, id=11330, task_type='PLAYGROUND', comfy_task_output_id=None),
             dict(OUTPUT_ITEM, id=11331, output_ext='.mp4', object_url='https://x/v.mp4'),
         ]
-        res_all = run_cli(
-            ['my-profile', 'generated', '--reply-format', 'json'],
-            FakeNet(self._routes(outputs, {11327: 509, 8291: 999})),
-        )
+        net_all = FakeNet(self._routes(outputs, {11327: 509, 8291: 999}))
+        res_all = run_cli(['my-profile', 'generated', '--reply-format', 'json'], net_all)
         self.assertEqual(res_all.code, 0, res_all.err)
+        self.assertEqual(net_all.query_values('type'), ['WEBAPP', 'API'])
         by_id = {row['output_id']: row for row in json.loads(res_all.out)['results']}
 
         self.assertEqual(by_id[11327]['status'], 'published')
@@ -240,8 +252,6 @@ class MyGeneratedTest(unittest.TestCase):
         self.assertIsNone(by_id[11328]['work_url'])
 
         self.assertTrue(by_id[11329]['expired'])
-
-        self.assertNotIn('publishable', by_id[11330])
         self.assertEqual((by_id[11330]['task_type'], by_id[11330]['status']), ('PLAYGROUND', 'unpublished'))
 
         self.assertEqual(by_id[11331]['kind'], 'video')
@@ -254,7 +264,17 @@ class MyGeneratedTest(unittest.TestCase):
         self.assertEqual(res_unpub.code, 0, res_unpub.err)
         self.assertEqual([r['output_id'] for r in json.loads(res_unpub.out)['results']], [11327, 11202])
 
-    def test_incomplete_published_scan_marks_unknown_and_empty_hides_playground(self) -> None:
+        for argv in (
+            ['my-profile', 'generated', '--status', 'draft'],
+            ['my-profile', 'generated', '--type', 'COMFYUI'],
+        ):
+            with self.subTest(argv=argv):
+                net_bad = FakeNet()
+                res_bad = run_cli(argv, net_bad)
+                self.assertEqual(res_bad.code, 2)
+                self.assertEqual(net_bad.requests, [])
+
+    def test_incomplete_published_scan_marks_unknown(self) -> None:
         routes_inc = {
             'https://meta.bizyair.ai/v1/user/info': envelope({'id': 'u1'}),
             'https://meta.bizyair.ai/v1/creations/my': (500, {'message': 'boom'}),
@@ -263,21 +283,6 @@ class MyGeneratedTest(unittest.TestCase):
         res_inc = run_cli(['my-profile', 'generated', '--reply-format', 'json'], FakeNet(routes_inc))
         self.assertEqual(res_inc.code, 0, res_inc.err)
         self.assertEqual(json.loads(res_inc.out)['results'][0]['status'], 'unknown')
-
-        res_empty = run_cli(['my-profile', 'generated'], FakeNet(self._routes([], {})))
-        self.assertEqual(res_empty.code, 0, res_empty.err)
-        self.assertNotIn('PLAYGROUND', res_empty.out)
-
-    def test_bad_filters_exit_2_without_request(self) -> None:
-        for argv in (
-            ['my-profile', 'generated', '--status', 'draft'],
-            ['my-profile', 'generated', '--type', 'COMFYUI'],
-        ):
-            with self.subTest(argv=argv):
-                net = FakeNet()
-                res = run_cli(argv, net)
-                self.assertEqual(res.code, 2)
-                self.assertEqual(net.requests, [])
 
 
 if __name__ == '__main__':

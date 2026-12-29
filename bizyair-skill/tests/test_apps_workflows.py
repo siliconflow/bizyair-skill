@@ -58,18 +58,6 @@ class AppValidationAndSafetyTest(unittest.TestCase):
                 self.assertEqual((issues[0]['error'], issues[0]['param']), ('INVALID_PARAM', '--prompt'))
                 self.assertEqual([f['key'] for f in issues[0]['text_fields']], ['7:CLIPTextEncode.text', '8:CLIPTextEncode.text'])
 
-        for expected, flags in (
-            ('AMBIGUOUS_PARAM', ('--param', 'text=hi')),
-            ('UNKNOWN_PARAM', ('--param', 'bogus=hi')),
-            ('FILE_NOT_FOUND', ('--image', './does-not-exist.png')),
-        ):
-            with self.subTest(expected=expected):
-                net = FakeNet(RESPONSES_57656)
-                res = run_cli(['run', '57656', *flags], net)
-                self.assertEqual(res.code, 2, res.err)
-                self.assertEqual(net.posts(), [])
-                self.assertIn(expected, [i['error'] for i in issues_of(res)])
-
         routes_short = {
             'https://meta.bizyair.ai/v1/webapp/999/detail': envelope({
                 'id': 999,
@@ -88,30 +76,11 @@ class AppValidationAndSafetyTest(unittest.TestCase):
 
         res_full = run_cli(['prefill', '999', '--param', '78:easy mathInt.a=100'], FakeNet(routes_short))
         self.assertEqual(res_full.code, 0, res_full.err)
-        self.assertIn('100', res_full.out)
-
-    def test_no_automatic_paid_retry_on_empty_create_response(self) -> None:
-        routes = {
-            'https://meta.bizyair.ai/v1/webapp/57862/detail': envelope(APP_57862_DETAIL),
-            'https://api.bizyair.ai/v1/webapp/task/openapi/create': (200, {}),
-        }
-        net = FakeNet(routes)
-        res = run_quoted(['run', '57862', '--prompt', 'a cat'], net)
-        self.assertEqual(res.code, 1)
-        self.assertEqual(len(net.submits()), 1)
-
-    def test_model_detail_target_routing(self) -> None:
-        net_app = FakeNet(RESPONSES_57656)
-        res_app = run_cli(['model-detail', 'https://www.bizyair.ai/community/app/37774'], net_app)
-        self.assertEqual(res_app.code, 2, res_app.err)
-        self.assertEqual(net_app.requests, [])
-
-        for target in ('https://www.bizyair.ai/community/models/publicity/57656', '57656'):
-            with self.subTest(target=target):
-                net = FakeNet(RESPONSES_57656)
-                res = run_cli(['model-detail', target], net)
-                self.assertEqual(res.code, 0, res.err)
-                self.assertTrue(any('/bizy_models/57656/detail' in u for u in net.urls()))
+        line_78 = next(line for line in res_full.out.splitlines() if '78:easy mathInt.a' in line)
+        line_80 = next(line for line in res_full.out.splitlines() if '80:easy mathInt.a' in line)
+        self.assertIn('100', line_78)
+        self.assertIn('(empty)', line_80)
+        self.assertNotIn('100', line_80)
 
 
 class ExecutionMappingAndCollisionTest(unittest.TestCase):

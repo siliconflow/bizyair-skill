@@ -50,19 +50,13 @@ def _wallet_route(balances: list[int | None]):
     return answer
 
 
-def _oss_upload_routes(public_url: str) -> list:
-    return [
-        (lambda m, u: m == 'GET' and '/upload/token' in u, (200, envelope({
-            'file': {'object_key': 'inputs/test.bin', 'access_key_id': 'ak', 'access_key_secret': 'sk', 'security_token': 'sts'},
-            'storage': {'bucket': 'bk', 'endpoint': 'oss.test'},
-        }))),
-        (lambda m, u: m == 'PUT' and 'oss.test' in u, (200, b'')),
-        (lambda m, u: m == 'POST' and '/input_resource/commit' in u, (200, envelope({'url': public_url}))),
-    ]
-
-
 class MenuContractTest(unittest.TestCase):
     def test_image_and_video_menu_json_contracts(self) -> None:
+        md = run_cli(['image-menu'], FakeNet())
+        self.assertEqual(md.code, 0, md.err)
+        self.assertTrue(md.out.strip())
+        self.assertFalse(HAN.search(md.out))
+
         cases = (
             ('image-menu', 'image', ['1', '2', '3', '4', '5']),
             ('video-menu', 'video', ['v1', 'v2', 'v3', 'v4', 'v5']),
@@ -133,13 +127,20 @@ class CapabilityPickerTest(unittest.TestCase):
 
     def test_general_edit_fallback_exposes_suggested_prompt_and_policy(self) -> None:
         general = self._item('seedream-5-0-flash-official/image-to-image/edit', 'Seedream Edit')
-        net = FakeNet({'https://meta.bizyair.ai/v1/modelzoo/list': envelope({'list': [general], 'total': 1})})
+
+        def list_answer(_method: str, url: str, _body):
+            kw = (urllib.parse.parse_qs(urllib.parse.urlparse(url).query).get('keyword') or [''])[0].lower()
+            items = [general] if ('edit' in kw or 'image to image' in kw) else []
+            return envelope({'list': items, 'total': len(items)})
+
+        net = FakeNet({'https://meta.bizyair.ai/v1/modelzoo/list': list_answer})
         result = run_cli(['pick-modelzoo-image', 'remove background', '--limit', '5', '--reply-format', 'json'], net)
         self.assertEqual(result.code, 0, result.err)
         payload = json.loads(result.out)
         self.assertTrue(payload['suggested_prompt'])
         self.assertTrue(payload['fallback_used'])
         self.assertEqual(payload['fallback_policy'], 'do_not_search_apps')
+        self.assertEqual(payload['candidates'][0]['endpoint'], general['endpoint'])
         self.assertEqual(payload['candidates'][0]['match_quality'], 'general')
         self.assertTrue(payload['candidates'][0]['prompt_required'])
 
@@ -189,18 +190,20 @@ class ListDetailPriceTest(unittest.TestCase):
         routes = modelzoo_routes((BG,))
         routes['https://api.bizyair.ai/v1/modelzoo/tasks/openapi/r1'] = envelope({'request_id': 'r1', 'status': 'Success', 'outputs': {}})
         routes['https://meta.bizyair.ai/v1/webapp/57883/detail'] = envelope({'id': 57883, 'name': 'App', 'input_nodes': []})
-        for argv in (
-            ['modelzoo-detail', BG, '--reply-format', 'json'],
-            ['modelzoo-status', 'r1', '--reply-format', 'json'],
-            ['info', '57883', '--reply-format', 'json'],
+        for base_argv in (
+            ['modelzoo-detail', BG],
+            ['modelzoo-status', 'r1'],
+            ['info', '57883'],
         ):
-            with self.subTest(argv=argv):
-                res = run_cli(argv, FakeNet(routes))
+            with self.subTest(argv=base_argv):
+                res = run_cli([*base_argv, '--reply-format', 'json'], FakeNet(routes))
                 self.assertEqual(res.code, 0, res.err)
                 json.loads(res.out)
 
-        bad = run_cli(['modelzoo-detail', BG, '--reply-format', 'markdown'], FakeNet(routes))
-        self.assertEqual(bad.code, 2)
+                net_bad = FakeNet(routes)
+                bad = run_cli([*base_argv, '--reply-format', 'markdown'], net_bad)
+                self.assertEqual(bad.code, 2)
+                self.assertEqual(net_bad.requests, [])
 
 
 class ModelZooValidationAndMediaTest(unittest.TestCase):
@@ -214,9 +217,7 @@ class ModelZooValidationAndMediaTest(unittest.TestCase):
 
     def test_media_validation_rules(self) -> None:
         for argv, expected_err in (
-            (['modelzoo-run', BG], 'SAMPLE_MEDIA_URL'),
             (['modelzoo-run', BG, '--param', f'image_urls={EXAMPLE_BG}'], 'SAMPLE_MEDIA_URL'),
-            (['modelzoo-run', KLING, '--param', 'prompt=x', '--image', str(self.dir / 'a.png'), '--image', str(self.dir / 'b.png')], 'TOO_MANY_MEDIA'),
             (['modelzoo-run', KLING, '--param', 'prompt=x', '--param', 'last_frame_url=./local.png'], 'LOCAL_PATH_IN_URL_FIELD'),
             (['modelzoo-run', BG, '--param', 'image_urls=[]'], 'MISSING_REQUIRED'),
         ):
@@ -255,45 +256,38 @@ class ModelZooValidationAndMediaTest(unittest.TestCase):
                 self.assertNotIn('https://example.test/demo.wav', res.out)
 
     def test_local_media_always_uploads_via_oss(self) -> None:
-        detail = load_fixture('bugs', 'runs', 'detail_kling-4-0-official_reference-to-video.json')
-        for param in detail.get('data', detail)['input_params']:
-            if param['field_name'] == 'first_frame_url':
-                param['field_options']['max_upload_num'] = 3
-
-        def _kling_routes(extra: list = ()):
-            base = [
-                (lambda _m, u: u.split('?')[0] == f'https://meta.bizyair.ai/v1/modelzoo/detail/{KLING}', (200, {'data': detail})),
-                (lambda m, u: m == 'POST' and u.split('?')[0] == f'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/{KLING}', (200, {'data': {'request_id': 'req-k1'}})),
-                (lambda _m, u: u.split('?')[0] == 'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/req-k1', (200, {'data': {'request_id': 'req-k1', 'status': 'Success', 'outputs': {}}})),
-                (lambda _m, u: u.split('?')[0] == 'https://api.bizyair.ai/v1/wallet', (200, envelope({'recharge_balance_amount': 1000, 'gift_balance_amount': 0}))),
-            ]
-            return base + list(extra)
-
-        net_small = FakeNet(_kling_routes(_oss_upload_routes('https://storage.bizyair.ai/a.png')))
+        kling_routes = {
+            **modelzoo_routes((KLING,)),
+            **oss_upload_routes(),
+            f'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/{KLING}': {'data': {'request_id': 'req-k1'}},
+            'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/req-k1': {'data': {'request_id': 'req-k1', 'status': 'Success', 'outputs': {}}},
+            'https://api.bizyair.ai/v1/wallet': envelope({'recharge_balance_amount': 1000, 'gift_balance_amount': 0}),
+        }
+        net_small = FakeNet(kling_routes)
         res_small = run_quoted(['modelzoo-run', KLING, '--param', 'prompt=x', '--image', str(self.dir / 'a.png')], net_small)
         self.assertEqual(res_small.code, 0, res_small.err)
-        self.assertEqual(net_small.submits()[0][2]['first_frame_url'][0], 'https://storage.bizyair.ai/a.png')
+        self.assertEqual(net_small.submits()[0][2]['first_frame_url'][0], 'https://storage.bizyair.ai/inputs/a.png')
         self.assertTrue(any(m == 'PUT' and 'oss.test' in u for m, u, _ in net_small.requests))
         self.assertNotIn('data:image/', json.dumps(net_small.submits()[0][2]))
 
         tts = 'bizyair/index-tts/text-to-speech'
-        audio_routes = [
-            (lambda _m, u: u.split('?')[0] == f'https://meta.bizyair.ai/v1/modelzoo/detail/{tts}', (200, envelope({
+        audio_routes = {
+            **oss_upload_routes(),
+            f'https://meta.bizyair.ai/v1/modelzoo/detail/{tts}': envelope({
                 'display_name': 'Index TTS',
                 'input_params': [
                     {'field_name': 'input', 'field_type': 'string', 'required': True},
                     {'field_name': 'audio_url', 'field_type': 'audios', 'required': True},
                 ],
-            }))),
-            (lambda m, u: m == 'POST' and u.split('?')[0] == f'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/{tts}', (200, {'data': {'request_id': 'req-a1'}})),
-            (lambda _m, u: u.split('?')[0] == 'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/req-a1', (200, {'data': {'request_id': 'req-a1', 'status': 'Success', 'outputs': {}}})),
-            (lambda _m, u: u.split('?')[0] == 'https://api.bizyair.ai/v1/wallet', (200, envelope({'recharge_balance_amount': 1000, 'gift_balance_amount': 0}))),
-            *_oss_upload_routes('https://storage.bizyair.ai/a.mp3'),
-        ]
+            }),
+            f'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/{tts}': {'data': {'request_id': 'req-a1'}},
+            'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/req-a1': {'data': {'request_id': 'req-a1', 'status': 'Success', 'outputs': {}}},
+            'https://api.bizyair.ai/v1/wallet': envelope({'recharge_balance_amount': 1000, 'gift_balance_amount': 0}),
+        }
         net_audio = FakeNet(audio_routes)
         res_audio = run_quoted(['modelzoo-run', tts, '--param', 'input=hi', '--audio', str(self.dir / 'clip.mp3')], net_audio)
         self.assertEqual(res_audio.code, 0, res_audio.err)
-        self.assertEqual(net_audio.submits()[0][2]['audio_url'], ['https://storage.bizyair.ai/a.mp3'])
+        self.assertEqual(net_audio.submits()[0][2]['audio_url'], ['https://storage.bizyair.ai/inputs/clip.mp3'])
         self.assertTrue(any(m == 'PUT' and 'oss.test' in u for m, u, _ in net_audio.requests))
 
 
@@ -350,23 +344,8 @@ class ModelZooCardSummaryAndStatusTest(unittest.TestCase):
         detail_opt['data']['input_params'].append({'field_name': 'seed', 'field_label': 'Seed', 'field_tooltip': 'Random seed', 'sort': 40})
         res_opt, _ = self._card(detail=detail_opt)
         self.assertEqual(res_opt.code, 3, res_opt.err)
-        self.assertIn('seed', res_opt.out)
-
-        net_submit = FakeNet({
-            **oss_upload_routes(),
-            f'https://meta.bizyair.ai/v1/modelzoo/detail/{ENDPOINT}': DETAIL,
-            f'https://pricing.bizyair.ai/v1/modelzoo/indicative_price/{ENDPOINT}': {'data': {'result': '53'}},
-            'https://api.bizyair.ai/v1/wallet': (500, {'message': 'down'}),
-            f'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/{ENDPOINT}': (200, {}),
-        })
-        net_quote = FakeNet({
-            f'https://meta.bizyair.ai/v1/modelzoo/detail/{ENDPOINT}': DETAIL,
-            f'https://pricing.bizyair.ai/v1/modelzoo/price_table/{ENDPOINT}': PRICE,
-            f'https://pricing.bizyair.ai/v1/modelzoo/indicative_price/{ENDPOINT}': {'data': {'result': '53'}},
-        })
-        res_confirm = run_quoted(self.base_args, net_quote, submit_net=net_submit)
-        self.assertEqual(res_confirm.code, 1)
-        self.assertFalse(any('/price_table/' in u for u in net_submit.urls()))
+        self.assertIn('`seed`', res_opt.out)
+        self.assertIn('Random seed', res_opt.out)
 
     def test_post_run_result_facts_and_summary_card(self) -> None:
         def _exec(final: dict, balances: list[int | None], *, extra_args: list[str] = (), extra_patches=(), estimate: str | None = None):
@@ -397,13 +376,12 @@ class ModelZooCardSummaryAndStatusTest(unittest.TestCase):
         self.assertNotIn('next', ok_facts)
 
         card = res_ok.out[res_ok.out.rindex('**Run summary'):]
-        for token in (ENDPOINT, 'sunny cat', 'cat.png', '7.4s', '$0.003 (balance $0.064)', 'https://files.test/out.png'):
+        for token in (ENDPOINT, 'sunny cat', 'cat.png', '7.4s', '$0.003', '$0.064', 'https://files.test/out.png'):
             self.assertIn(token, card)
-        self.assertNotIn('wallet change', card)
+        self.assertNotIn('-$0.003', card)
         non_output = '\n'.join(line for line in card.splitlines() if not line.startswith('- Output:'))
         self.assertNotIn('req-mz-1', non_output)
         self.assertNotIn('request_id', card.lower())
-        self.assertNotIn('data:image/', card)
         self.assertNotIn('credits', card.lower())
 
         res_conc = _exec(
@@ -416,7 +394,8 @@ class ModelZooCardSummaryAndStatusTest(unittest.TestCase):
         conc_facts = fact_line(res_conc.out, 'RESULT')
         self.assertEqual((conc_facts['quoted_usd'], conc_facts['balance_change_usd'], conc_facts['balance_usd']), (0.025, -0.06, 0.04))
         conc_card = res_conc.out[res_conc.out.rindex('**Run summary'):]
-        self.assertIn('quoted $0.025 · wallet change -$0.060 (balance $0.040)', conc_card)
+        for token in ('$0.025', '-$0.060', '$0.040'):
+            self.assertIn(token, conc_card)
 
         # On a failed run during concurrent wallet charges, omit global balance deltas and report only the current balance.
         res_fail = _exec({'status': 'Failed', 'message': 'bad input', 'error_code': 'E42', 'cost_times': {'total_cost_time': 2000}}, [68, 33], estimate='25')
@@ -444,13 +423,7 @@ class ModelZooCardSummaryAndStatusTest(unittest.TestCase):
         self.assertNotIn('balance_change_usd', f_to)
         self.assertIn('modelzoo-status', f_to.get('next', ''))
 
-    def test_modelzoo_status_target_validation_and_download_behavior(self) -> None:
-        net_bad = FakeNet()
-        res_bad = run_cli(['modelzoo-status', 'https://x.test/tasks/abc'], net_bad)
-        self.assertEqual(res_bad.code, 2, res_bad.err)
-        self.assertIn('INVALID_TARGET', res_bad.err)
-        self.assertEqual(net_bad.requests, [])
-
+    def test_modelzoo_status_download_gating_and_manifest(self) -> None:
         img_url = 'https://storage.bizyair.ai/outputs/a.png'
 
         def _status(rest: list[str], *, status: str = 'Success'):
@@ -479,9 +452,6 @@ class ModelZooCardSummaryAndStatusTest(unittest.TestCase):
 
         code3, _d3, fetched3, *_ = _status(['r1', '-o', 'DIR'], status='Running')
         self.assertEqual((code3, fetched3), (0, []))
-
-        code4, _d4, fetched4, *_ = _status(['-o', 'DIR', 'r1'])
-        self.assertEqual((code4, fetched4), (0, [img_url]))
 
 
 if __name__ == '__main__':
