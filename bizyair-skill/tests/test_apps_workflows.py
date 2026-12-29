@@ -15,10 +15,12 @@ from _harness import (  # noqa: E402
     PNG,
     FakeNet,
     envelope,
+    extract_quote_id,
     fact_line,
     issues_of,
     load_fixture,
     run_cli,
+    run_quoted,
 )
 
 RESPONSES_57656 = load_fixture('bugs', 'apps', 'responses_57656.json')
@@ -94,7 +96,7 @@ class AppValidationAndSafetyTest(unittest.TestCase):
             'https://api.bizyair.ai/v1/webapp/task/openapi/create': (200, {}),
         }
         net = FakeNet(routes)
-        res = run_cli(['run', '57862', '--prompt', 'a cat', '--confirm-run'], net)
+        res = run_quoted(['run', '57862', '--prompt', 'a cat'], net)
         self.assertEqual(res.code, 1)
         self.assertEqual(len(net.submits()), 1)
 
@@ -295,6 +297,7 @@ class AppRunCardAndSummaryTest(unittest.TestCase):
         self.assertEqual(res.code, 3, res.err)
         self.assertEqual(net.submits(), [])
         self.assertIn('Cool App', res.out)
+        self.assertIsNotNone(extract_quote_id(res.out))
         price = fact_line(res.out, 'PRICE')
         self.assertEqual(price['basis'], 'runtime')
         self.assertEqual(price['gpu_usd_per_minute'], {'RTX 4090': 0.008, 'RTX 5090': 0.014, 'H200': 0.042})
@@ -307,8 +310,8 @@ class AppRunCardAndSummaryTest(unittest.TestCase):
 
     def test_app_run_result_facts_and_overdrawn_fixture(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            res_ok = run_cli(
-                ['run', '57862', '--prompt', 'a cat', '-o', tmp, '--confirm-run'],
+            res_ok = run_quoted(
+                ['run', '57862', '--prompt', 'a cat', '-o', tmp],
                 FakeNet(self._app_routes(
                     task_resp=envelope({'status': 'Success'}),
                     outputs_resp=envelope({'request_id': 'r1', 'status': 'Success', 'outputs': [{'object_url': 'https://files.test/a.png', 'output_ext': '.png', 'cost_time': 5200}]}),
@@ -323,8 +326,8 @@ class AppRunCardAndSummaryTest(unittest.TestCase):
 
         rid = APP_57862_RUN['outputs']['data']['request_id']
         with tempfile.TemporaryDirectory() as tmp:
-            res_od = run_cli(
-                ['run', '57862', '--prompt', 'a cat', '-o', tmp, '--confirm-run'],
+            res_od = run_quoted(
+                ['run', '57862', '--prompt', 'a cat', '-o', tmp],
                 FakeNet(self._app_routes(
                     task_resp=APP_57862_RUN['task'],
                     outputs_resp=APP_57862_RUN['outputs'],
@@ -373,8 +376,8 @@ class AppRunCardAndSummaryTest(unittest.TestCase):
             pic = Path(tmp) / 'face.png'
             pic.write_bytes(PNG)
             out_file = Path(tmp) / 'final.png'
-            result = run_cli(
-                ['run', '57862', '--prompt', 'portrait', '--image', str(pic), '--seed', '7', '-o', str(out_file), '--confirm-run'],
+            result = run_quoted(
+                ['run', '57862', '--prompt', 'portrait', '--image', str(pic), '--seed', '7', '-o', str(out_file)],
                 FakeNet(routes),
             )
         self.assertEqual(result.code, 0, result.err)

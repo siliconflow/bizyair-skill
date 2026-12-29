@@ -1,5 +1,6 @@
 from __future__ import annotations
 import argparse, json, os, secrets, shlex, subprocess, sys, time, traceback
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from paths import (
@@ -19,6 +20,7 @@ import app
 import common
 import dispatch_common
 import modelzoo
+import quotes
 import remote
 import run_report
 from target import parse_target
@@ -102,7 +104,7 @@ def task_label(task: dict, index: int) -> str:
 
 FIELD_PARAMS = tuple(attr for attr, _ in remote.FLAG_FIELDS if attr != 'random_seed')
 CHILD_FIELDS = {action.dest for parser in (app.run_parser('run'), modelzoo.run_parser()) for action in parser._actions}
-TASK_FIELDS = frozenset({'label', 'model', 'scene'} | CHILD_FIELDS - {'help', 'api_key', 'target', 'confirm_run', 'confirm'})
+TASK_FIELDS = frozenset({'label', 'model', 'scene'} | CHILD_FIELDS - {'help', 'api_key', 'target'})
 
 def parse_batch_payload(raw: str) -> tuple[list[dict], int | None]:
     parsed = json.loads(raw)
@@ -169,24 +171,34 @@ def task_command(target: str, task: dict, *, task_index: int, phase: str) -> lis
     return ['run', target, *(['--prompt', str(prompt)] if prompt else []), *flags, *(['--random-seed'] if task.get('random_seed') else []),
             *(arg for pair in params for arg in ('--param', pair)), *media, *(['--sync'] if task.get('sync') else [])]
 
-def plan_task(base_args: argparse.Namespace, task: dict, index: int, phase: str):
+def plan_task(base_args: argparse.Namespace, task: dict, index: int, phase: str) -> dict[str, Any]:
     target = task_target(base_args, task)
     reject_search_flow_target(target, task_index=index, phase=phase)
     command = task_command(target, task, task_index=index, phase=phase)
     context = {'task_index': index, 'label': task_label(task, index), 'phase': phase}
     entry = {'index': index, 'label': context['label'], 'model': target, 'display_name': dispatch_common.display_model_name(target), 'command': command}
+    raw_out = task.get('output')
+    out_dest = api.output_destination(str(raw_out)) if raw_out is not None and str(raw_out).strip() else None
     if command[0] == 'modelzoo-run':
         key = api.require_api_key(base_args.api_key)
-        plan = modelzoo.plan_modelzoo(key, modelzoo.parse_run_args(command[1:]))
+        run_dict = modelzoo.parse_run_args(command[1:])
+        plan = modelzoo.plan_modelzoo(key, run_dict)
         common.exit_on_issues(plan['issues'], **context)
-        return entry, lambda: '\n'.join(modelzoo.card_lines(key, plan))
+        return {'kind': 'modelzoo', 'entry': entry, 'key': key, 'target': run_dict['endpoint'], 'spec': modelzoo.quote_spec(run_dict, output=out_dest), 'plan': plan}
     args = app.run_parser('run').parse_args(command[1:])
     args.api_key = base_args.api_key
     plan = app.plan_app(args)
     common.exit_on_issues(plan['issues'], **context)
     if phase == 'batch_run':
         app.require_runnable(plan, **context)
-    return entry, lambda: app.app_card(plan, args)
+    return {'kind': 'app', 'entry': entry, 'args': args, 'target': plan['id'], 'spec': app.quote_spec(args, output=out_dest), 'plan': plan}
+
+def _card_and_price(bundle: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    if bundle['kind'] == 'modelzoo':
+        lines, price = modelzoo.card_with_price(bundle['key'], bundle['plan'])
+        return '\n'.join(lines), price
+    price = app.app_price(bundle['args'])
+    return app.app_card(bundle['plan'], bundle['args'], price=price), price
 
 def request_id_from_log(log_path: str | None) -> str | None:
     try:
@@ -217,13 +229,19 @@ def _batch_balance(api_key: str | None):
     key = api.resolve_api_key(api_key)
     return run_report.balance(key) if key else None
 
-def build_batch_prefill_reply(tasks: list[dict]) -> str:
+def build_batch_prefill_reply(tasks: list[dict], *, quote_id: str | None = None, total_usd: float | None = None) -> str:
     lines = ['**Batch confirmation cards (not submitted yet)**', '']
     for item in tasks:
         lines.append(f"### {item['label']}")
         lines.append(item['card_markdown'].strip())
         lines.append('')
-    lines.append('Nothing was submitted. To submit, run `batch-run` with the same options plus `--confirm-run`.')
+    if total_usd is not None:
+        lines.append(f'Total estimated price: `${total_usd:.3f}`')
+        lines.append('')
+    if quote_id:
+        lines.append(quotes.quote_footer(quote_id))
+    else:
+        lines.append('Nothing was submitted. Run `batch-run` with the same options to generate a quote before submitting.')
     return '\n'.join(lines).strip()
 
 def build_batch_run_reply(tasks: list[dict], batch_dir: str | None = None) -> str:
@@ -742,7 +760,7 @@ def handle_batch_worker(worker_file: str) -> None:
     append_supervisor_log(supervisor_log, 'worker finished')
 
 def status_next_line(batch_dir) -> str:
-    return f'Next: `batch-status {shlex.quote(str(batch_dir))}`. Do not rerun batch-run: it resubmits and recharges every task.'
+    return f'Next: `batch-status {shlex.quote(str(batch_dir))}`. Do not resubmit the batch: that creates a new batch and charges every task again.'
 
 def enforce_batch_gates(base_args: argparse.Namespace, tasks: list[dict], requested_concurrency: int | None, *, phase: str) -> tuple[int, int, dict]:
     enforce_task_output_paths(tasks, phase=phase)
@@ -770,33 +788,141 @@ def handle_batch_prefill(base_args: argparse.Namespace) -> None:
     enforce_batch_gates(base_args, tasks, file_concurrency, phase='batch_prefill')
     payload_tasks = []
     for (index, task) in enumerate(tasks, start=1):
-        entry, card = plan_task(base_args, task, index, 'batch_prefill')
-        payload_tasks.append({'index': index, 'label': entry['label'], 'model': entry['model'], 'display_name': entry['display_name'], 'card_markdown': card()})
+        bundle = plan_task(base_args, task, index, 'batch_prefill')
+        entry = bundle['entry']
+        card_markdown, _price = _card_and_price(bundle)
+        payload_tasks.append({'index': index, 'label': entry['label'], 'model': entry['model'], 'display_name': entry['display_name'], 'card_markdown': card_markdown})
     print(json.dumps({'mode': 'batch_prefill', 'task_count': len(payload_tasks), 'tasks': payload_tasks, 'reply_markdown': build_batch_prefill_reply(payload_tasks)}, ensure_ascii=False, indent=2))
 
-def handle_batch_run(base_args: argparse.Namespace) -> None:
+def handle_batch_quote(base_args: argparse.Namespace) -> None:
     (tasks, requested_concurrency) = parse_batch_payload_or_exit(base_args.batch_json)
-    (requested_concurrency, effective_concurrency, policy) = enforce_batch_gates(base_args, tasks, requested_concurrency, phase='batch_run')
-    planned = [plan_task(base_args, task, index, 'batch_run')[0] for (index, task) in enumerate(tasks, start=1)]
-    batch_name, batch_dir, batch_output_dir = create_unique_batch_dirs()
+    (requested_concurrency, effective_concurrency, _policy) = enforce_batch_gates(base_args, tasks, requested_concurrency, phase='batch_run')
+    payload_tasks = []
+    saved_tasks = []
+    for (index, task) in enumerate(tasks, start=1):
+        bundle = plan_task(base_args, task, index, 'batch_run')
+        entry = bundle['entry']
+        card_markdown, price = _card_and_price(bundle)
+        task_usd = quotes.quoted_usd(price) if price.get('basis') == 'estimate' else None
+        payload_tasks.append({
+            'index': index,
+            'label': entry['label'],
+            'model': entry['model'],
+            'display_name': entry['display_name'],
+            'price': price,
+            'card_markdown': card_markdown,
+        })
+        saved_tasks.append({
+            'index': index,
+            'label': entry['label'],
+            'model': entry['model'],
+            'display_name': entry['display_name'],
+            'kind': bundle['kind'],
+            'target': bundle['target'],
+            'spec': bundle['spec'],
+            'quoted_usd': task_usd,
+        })
+    all_estimates = bool(saved_tasks) and all(item['quoted_usd'] is not None for item in saved_tasks)
+    total_usd = round(sum(item['quoted_usd'] for item in saved_tasks if item['quoted_usd'] is not None), 3) if all_estimates else None
+    price_summary = {'usd': total_usd, 'basis': 'estimate' if all_estimates else 'mixed'}
+    spec = {
+        'tasks': saved_tasks,
+        'requested_concurrency': requested_concurrency,
+        'batch_concurrency': getattr(base_args, 'batch_concurrency', None),
+        'batch_concurrency_approved': bool(getattr(base_args, 'batch_concurrency_approved', False)),
+        'batch_task_count_approved': bool(getattr(base_args, 'batch_task_count_approved', False)),
+    }
+    quote = quotes.create_quote(
+        kind='batch',
+        target=base_args.model or base_args.scene or 'batch',
+        spec=spec,
+        price=price_summary,
+    )
+    reply_markdown = build_batch_prefill_reply(payload_tasks, quote_id=quote['quote_id'], total_usd=total_usd)
+    print(json.dumps({
+        'mode': 'batch_quote',
+        'quote_id': quote['quote_id'],
+        'quoted_usd': quote['quoted_usd'],
+        'task_count': len(payload_tasks),
+        'requested_concurrency': requested_concurrency,
+        'effective_concurrency': effective_concurrency,
+        'tasks': payload_tasks,
+        'reply_markdown': reply_markdown,
+    }, ensure_ascii=False, indent=2))
+
+def execute_batch_quote(api_key: str, quote: dict[str, Any], *, api_key_arg: str | None = None) -> None:
+    spec = quote['spec']
+    items = [dict(t) for t in (spec.get('tasks') or [])]
+    gate_args = argparse.Namespace(
+        batch_concurrency=spec.get('batch_concurrency'),
+        batch_concurrency_approved=bool(spec.get('batch_concurrency_approved')),
+        batch_task_count_approved=bool(spec.get('batch_task_count_approved')),
+    )
+    (requested_concurrency, effective_concurrency, policy) = enforce_batch_gates(
+        gate_args,
+        [{'output': (item.get('spec') or {}).get('output')} for item in items],
+        spec.get('requested_concurrency'),
+        phase='batch_run',
+    )
+    mz_plans: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    for item in items:
+        context = {'task_index': item['index'], 'label': item['label'], 'phase': 'batch_run'}
+        if item['kind'] == 'modelzoo':
+            plan = modelzoo.plan_modelzoo(api_key, modelzoo.run_from_spec(item['spec'], api_key))
+            common.exit_on_issues(plan['issues'], **context)
+            mz_plans.append((item, plan))
+        elif item['kind'] == 'app':
+            plan = app.plan_app(app.args_from_spec(item['spec'], api_key))
+            common.exit_on_issues(plan['issues'], **context)
+            app.require_runnable(plan, **context)
+        else:
+            quotes.fail('QUOTE_INVALID', f"Unknown batch task kind: {item.get('kind')!r}", quote_id=quote['quote_id'])
+    if mz_plans:
+        with ThreadPoolExecutor(max_workers=min(5, len(mz_plans))) as pool:
+            live_credits = list(pool.map(lambda pair: modelzoo.quote_indicative_price(api_key, pair[1]), mz_plans))
+        for (item, _plan), credits in zip(mz_plans, live_credits):
+            quotes.verify_live_price(quote['quote_id'], item.get('quoted_usd'), credits, task_index=item['index'])
+    quotes.claim_quote(quote['quote_id'])
+    child_ttl = int(BATCH_WATCHDOG_DEFAULT_MAX_SECONDS)
+    _batch_name, batch_dir, batch_output_dir = create_unique_batch_dirs()
     status_path = batch_dir / 'batch-status.json'
     worker_file = batch_dir / 'batch-payload.json'
     supervisor_log = batch_dir / 'batch-supervisor.log'
     heartbeat_path = batch_dir / BATCH_HEARTBEAT_FILENAME
     watchdog_log = batch_dir / BATCH_WATCHDOG_LOG_FILENAME
     payload_tasks = []
-    for (entry, task) in zip(planned, tasks):
-        index = entry['index']
-        output_path = Path(task.get('output') or batch_output_dir / f'task-{index:02d}-output').resolve()
-        command = [sys.executable, str(CLI_SCRIPT), *entry['command'], '-o', str(output_path), '--confirm-run']
-        payload_tasks.append({**entry, 'status': 'queued', 'log_path': str((batch_dir / f'task-{index:02d}.log').resolve()), 'output_path': str(output_path), 'command': command})
+    for item in items:
+        index = item['index']
+        raw_out = (item.get('spec') or {}).get('output')
+        if raw_out:
+            out_dest = api.output_destination(str(raw_out))
+            output_path = out_dest.path
+        else:
+            output_path = (batch_output_dir / f'task-{index:02d}-output').resolve()
+            out_dest = api.output_destination(str(output_path) + '/')
+        child_spec = {**item['spec'], 'output': out_dest.serialize()}
+        child_usd = item.get('quoted_usd')
+        child_price = {'usd': child_usd, 'basis': 'estimate'} if child_usd is not None else None
+        child_quote = quotes.create_quote(kind=item['kind'], target=item['target'], spec=child_spec, price=child_price, ttl_seconds=child_ttl)
+        command = [sys.executable, str(CLI_SCRIPT), 'submit', child_quote['quote_id']]
+        payload_tasks.append({
+            'index': index,
+            'label': item['label'],
+            'model': item['model'],
+            'display_name': item['display_name'],
+            'status': 'queued',
+            'quote_id': child_quote['quote_id'],
+            'log_path': str((batch_dir / f'task-{index:02d}.log').resolve()),
+            'output_path': str(output_path),
+            'command': command,
+        })
     reply_markdown = f"These tasks are queued for batch execution as separate tasks.\n\n- Configured task limit: {policy['max_tasks']}\n- Task count this time: {len(payload_tasks)}\n- Configured concurrency limit: {policy['max_concurrency']}\n- Concurrency you requested: {requested_concurrency}\n- Effective concurrency limit: {effective_concurrency}\n\n" + build_batch_run_reply(payload_tasks, str(batch_dir.resolve()))
-    payload = {'mode': 'batch_run', 'version': 2, 'task_count': len(payload_tasks), 'requested_concurrency': requested_concurrency, 'effective_concurrency': effective_concurrency, 'configured_max_concurrency': policy['max_concurrency'], 'system_max_concurrency': policy['system_max_concurrency'], 'configured_max_tasks': policy['max_tasks'], 'system_max_tasks': policy['system_max_tasks'], 'batch_dir': str(batch_dir.resolve()), 'batch_output_dir': str(batch_output_dir.resolve()), 'status_path': str(status_path.resolve()), 'supervisor_log': str(supervisor_log.resolve()), 'worker_heartbeat_path': str(heartbeat_path.resolve()), 'scheduler_status': 'queued', 'balance_before_credits': _batch_balance(base_args.api_key), 'tasks': payload_tasks}
+    payload = {'mode': 'batch_run', 'version': 2, 'task_count': len(payload_tasks), 'requested_concurrency': requested_concurrency, 'effective_concurrency': effective_concurrency, 'configured_max_concurrency': policy['max_concurrency'], 'system_max_concurrency': policy['system_max_concurrency'], 'configured_max_tasks': policy['max_tasks'], 'system_max_tasks': policy['system_max_tasks'], 'batch_dir': str(batch_dir.resolve()), 'batch_output_dir': str(batch_output_dir.resolve()), 'status_path': str(status_path.resolve()), 'supervisor_log': str(supervisor_log.resolve()), 'worker_heartbeat_path': str(heartbeat_path.resolve()), 'scheduler_status': 'queued', 'balance_before_credits': _batch_balance(api_key), 'tasks': payload_tasks}
     write_batch_status_file(status_path, payload)
     write_json_file_atomic(worker_file, payload)
     worker_env = dict(os.environ)
-    if base_args.api_key:
-        worker_env['BIZYAIR_API_KEY'] = base_args.api_key
+    if api_key_arg:
+        worker_env['BIZYAIR_API_KEY'] = api_key_arg
     log_handle = open(supervisor_log, 'a', encoding='utf-8')
     try:
         worker_proc = subprocess.Popen([sys.executable, str(dispatch_common.DISPATCH_SCRIPT), '--batch-worker-file', str(worker_file.resolve())], stdout=log_handle, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, encoding='utf-8', errors='replace', env=worker_env, start_new_session=True, close_fds=True)

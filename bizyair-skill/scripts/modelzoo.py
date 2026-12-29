@@ -345,7 +345,6 @@ def run_parser():
         p.add_argument(flag, action="append", default=[])
     p.add_argument("--image-url", dest="image_urls", action="append")
     p.add_argument("-o", "--output", type=api.output_destination)
-    p.add_argument("--confirm-run", dest="confirm", action="store_true")
     return p
 
 
@@ -356,7 +355,29 @@ def parse_run_args(rest: list[str]) -> dict[str, Any]:
         params["image_urls"] = args.image_urls
     media = {kind: getattr(args, flag[2:]) for flag, kind in MEDIA_FLAGS.items()}
     return {"endpoint": args.target.id, "params": params, "media": media, "output": args.output,
-            "confirm": args.confirm, "api_key": args.api_key, "issues": issues}
+            "api_key": args.api_key, "issues": issues}
+
+
+def quote_spec(run: dict[str, Any], *, output: api.Output | None = None) -> dict[str, Any]:
+    import quotes
+    out = output if output is not None else run.get("output")
+    return {
+        "endpoint": run["endpoint"],
+        "params": dict(run.get("params") or {}),
+        "media": quotes.normalize_media(run.get("media") or {}),
+        "output": out.serialize() if out is not None else None,
+    }
+
+
+def run_from_spec(spec: dict[str, Any], api_key: str) -> dict[str, Any]:
+    return {
+        "endpoint": spec["endpoint"],
+        "params": dict(spec.get("params") or {}),
+        "media": {k: list(v) for k, v in (spec.get("media") or {}).items()},
+        "output": api.output_destination(spec["output"]) if spec.get("output") else None,
+        "api_key": api_key,
+        "issues": [],
+    }
 
 
 def plan_modelzoo(api_key: str, run: dict[str, Any]) -> dict[str, Any]:
@@ -373,21 +394,26 @@ def plan_modelzoo(api_key: str, run: dict[str, Any]) -> dict[str, Any]:
         for name in example_media_fields(detail, normalized, supplied)
     ]
     placeholders = {kind: [f"<local file: {path}>" for path in files] for kind, files in media.items() if files}
-    quote_media = {kind: ["<local file>"] * len(files) for kind, files in media.items() if files}
-    return {**run, "detail": detail, "normalized": normalized, "payload": build_task_payload(detail, normalized, media_overrides=placeholders),
-            "quote_payload": build_task_payload(detail, normalized, media_overrides=quote_media), "issues": issues}
+    return {**run, "detail": detail, "normalized": normalized, "payload": build_task_payload(detail, normalized, media_overrides=placeholders), "issues": issues}
 
 
-def card_lines(api_key: str, plan: dict[str, Any]) -> list[str]:
+def quote_indicative_price(api_key: str, plan: dict[str, Any]) -> str | None:
+    quote_media = {kind: ["<local file>"] * len(files) for kind, files in plan["media"].items() if files}
+    quote_payload = build_task_payload(plan["detail"], plan["normalized"], media_overrides=quote_media)
+    return get_indicative_price(api_key, plan["endpoint"], quote_payload)
+
+
+def card_with_price(api_key: str, plan: dict[str, Any]) -> tuple[list[str], dict[str, Any]]:
     endpoint, detail, payload = plan["endpoint"], plan["detail"], plan["payload"]
     with ThreadPoolExecutor(max_workers=2) as pool:
         price_future = pool.submit(get_price, api_key, endpoint)
-        estimate = pool.submit(get_indicative_price, api_key, endpoint, plan["quote_payload"]).result()
+        estimate = pool.submit(quote_indicative_price, api_key, plan).result()
     price_result = price_future.result()
     price_data = api.extract_result_data(price_result) if api.result_is_ok(price_result) else {}
+    facts = run_report.price_facts(estimate_credits=estimate, price_data=price_data, payload=payload, min_credits=detail.get("min_credits"))
     lines = [
         f"- **Model**: {detail.get('display_name') or endpoint} (`{endpoint}`)",
-        run_report.price_line(run_report.price_facts(estimate_credits=estimate, price_data=price_data, payload=payload, min_credits=detail.get("min_credits"))),
+        run_report.price_line(facts),
         "- **Parameters**:",
     ]
     for field in sorted(detail.get("input_params") or [], key=lambda f: f.get("sort") or 0):
@@ -406,7 +432,7 @@ def card_lines(api_key: str, plan: dict[str, Any]) -> list[str]:
         elif tooltip and tooltip != field.get("field_label"):
             line += f" — {tooltip}"
         lines.append(line)
-    return lines
+    return lines, facts
 
 
 def _strip_default_media(value: Any, default_urls: set[str]) -> Any:

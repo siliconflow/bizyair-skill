@@ -10,7 +10,7 @@ TESTS = Path(__file__).resolve().parent
 if str(TESTS) not in sys.path:
     sys.path.insert(0, str(TESTS))
 
-from _harness import BG, PNG, FakeNet, envelope, modelzoo_routes, oss_upload_routes, outputs_routes, run_cli  # noqa: E402
+from _harness import BG, PNG, FakeNet, envelope, modelzoo_routes, oss_upload_routes, outputs_routes, run_cli, run_quoted  # noqa: E402
 
 RID = '8a24b1e0-1111-2222-3333-444455556666'
 OUTPUT = {'object_url': 'https://cdn.example/a.png', 'output_ext': '.png'}
@@ -95,8 +95,8 @@ class OutputSaveLayoutTest(unittest.TestCase):
             out_root = Path(tmp) / 'default_outs'
             src = Path(tmp) / 'poster-v1.png'
             src.write_bytes(PNG)
-            r1 = run_cli(['modelzoo-run', BG, '--image', str(src), '--confirm-run'], _mz_net('r-one'), env={'BIZYAIR_OUTPUT_DIR': str(out_root)})
-            r2 = run_cli(['modelzoo-run', BG, '--image', str(src), '--confirm-run'], _mz_net('r-two'), env={'BIZYAIR_OUTPUT_DIR': str(out_root)})
+            r1 = run_quoted(['modelzoo-run', BG, '--image', str(src)], _mz_net('r-one'), env={'BIZYAIR_OUTPUT_DIR': str(out_root)})
+            r2 = run_quoted(['modelzoo-run', BG, '--image', str(src)], _mz_net('r-two'), env={'BIZYAIR_OUTPUT_DIR': str(out_root)})
             self.assertEqual(r1.code, 0, r1.err)
             self.assertEqual(r2.code, 0, r2.err)
             manifests = sorted(out_root.rglob('run.json'))
@@ -116,7 +116,7 @@ class OutputSaveLayoutTest(unittest.TestCase):
                 'https://files.test/r-plain.png': PNG,
                 'https://api.bizyair.ai/v1/wallet': envelope({'recharge_balance_amount': 1000, 'gift_balance_amount': 0}),
             }
-            r_plain = run_cli(['modelzoo-run', 'demo/t2i', '--param', 'prompt=cat', '-o', str(plain_out), '--confirm-run'], FakeNet(routes_txt))
+            r_plain = run_quoted(['modelzoo-run', 'demo/t2i', '--param', 'prompt=cat', '-o', str(plain_out)], FakeNet(routes_txt))
             self.assertEqual(r_plain.code, 0, r_plain.err)
             self.assertNotIn('source_files', json.loads((Path(tmp) / 'plain.png.run.json').read_text(encoding='utf-8')))
 

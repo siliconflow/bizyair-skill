@@ -105,6 +105,7 @@ def _specs(tmp: Path) -> dict[str, dict]:
                 'out',
             ),
         },
+        'submit': {'target': 'q_deadbeef'},
         'modelzoo-status': {'target': 'r1abc'},
         'pick-modelzoo-image': {'target': 'flux', 'int': '--limit'},
         'pick-modelzoo-video': {'target': 'flux', 'int': '--limit'},
@@ -197,6 +198,9 @@ class EveryCommandTest(unittest.TestCase):
                     if command == 'batch-status':
                         self.assertEqual(result.code, 0, result.err)
                         self.assertIn('probe-task', result.out)
+                    elif command == 'submit':
+                        self.assertEqual(result.code, 2, result.err)
+                        self.assertIn(spec['target'], result.err)
                     else:
                         logged = [(m, u, '<bytes>' if isinstance(b, bytes) else b) for m, u, b in net.requests]
                         self.assertIn(spec.get('found', spec['target']), json.dumps(logged) + result.out)
@@ -206,6 +210,13 @@ class EveryCommandTest(unittest.TestCase):
         res_opt = run_cli(['browse', '--prompt', 'x', '--image', 'y'], net)
         self.assertEqual(res_opt.code, 2)
         self.assertEqual(net.requests, [])
+
+        for argv in (
+            ['modelzoo-run', BG, '--confirm-run'],
+            ['run', APP, '--confirm-run'],
+            ['batch-run', '--batch-json', '["cat"]', '--confirm-run'],
+        ):
+            self._refused(argv)
 
         intro = self.tmp / 'intro.txt'
         intro.write_bytes(b'caf\xe9')
@@ -306,7 +317,7 @@ class TargetRoutingTest(unittest.TestCase):
         self.assertIn('info', refusal.err)
 
         net_run = FakeNet([(lambda m, u: True, (200, {'data': {}}))])
-        res_run = run_cli(['run', TARGETS['creation'], '--confirm-run'], net_run)
+        res_run = run_cli(['run', TARGETS['creation']], net_run)
         self.assertEqual(res_run.code, 2, res_run.err)
         self.assertEqual([r for r in net_run.requests if r[0] in WRITES], [])
         self.assertEqual(net_run.requests, [])

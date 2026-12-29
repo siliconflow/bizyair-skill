@@ -25,6 +25,7 @@ from _harness import (  # noqa: E402
     modelzoo_routes,
     oss_upload_routes,
     run_cli,
+    run_quoted,
 )
 
 BATCH_CONFIG = {'batch': {'max_concurrency': 3, 'max_tasks': 5}}
@@ -67,9 +68,8 @@ class BatchParityTest(_BatchFiles):
             batch_json = json.dumps([task])
             paths = {
                 'card': [command, target, *argv],
-                'submit': [command, target, *argv, '--confirm-run'],
                 'batch card': ['batch-prefill', '--model', target, '--batch-json', batch_json],
-                'batch submit': ['batch-run', '--model', target, '--batch-json', batch_json, '--confirm-run'],
+                'batch quote': ['batch-run', '--model', target, '--batch-json', batch_json],
             }
             seen = {}
             for path, path_argv in paths.items():
@@ -84,23 +84,33 @@ class BatchParityTest(_BatchFiles):
             with self.subTest(case=name, compare='all paths'):
                 self.assertEqual(len({json.dumps(v, sort_keys=True) for v in seen.values()}), 1, seen)
 
-        res_bad = run_cli(['batch-run', '--model', BG, '--batch-json', json.dumps([{'image': a}, {'image': missing}]), '--confirm-run'], FakeNet(_routes()))
+        res_bad = run_cli(['batch-run', '--model', BG, '--batch-json', json.dumps([{'image': a}, {'image': missing}])], FakeNet(_routes()))
         payload, _ = json.JSONDecoder().raw_decode(res_bad.err[res_bad.err.find('{'):])
         self.assertEqual((res_bad.code, payload['task_index']), (2, 2))
 
-    def _batch_child(self, target: str, task: dict, routes: dict | None = None) -> list[str]:
-        res = run_cli(['batch-run', '--model', target, '--batch-json', json.dumps([task]), '--confirm-run'], FakeNet(routes or _routes()))
+    def _batch_child(self, target: str, task: dict, state_dir: Path, routes: dict | None = None) -> list[str]:
+        res = run_quoted(
+            ['batch-run', '--model', target, '--batch-json', json.dumps([task])],
+            FakeNet(routes or _routes()),
+            env={'BIZYAIR_STATE_DIR': str(state_dir)},
+        )
         self.assertEqual(res.code, 0, res.err[:400])
-        return json.loads(res.out)['tasks'][0]['command'][2:]
+        cmd = json.loads(res.out)['tasks'][0]['command'][2:]
+        self.assertEqual(cmd[0], 'submit')
+        return cmd
 
     def test_batch_child_sends_identical_payload_to_single_run_for_modelzoo_app_and_route(self) -> None:
-        single_mz = ['modelzoo-run', BG, '--image', self.a, '--param', 'model=Portrait', '--confirm-run']
-        child_mz = self._batch_child(BG, {'image': self.a, 'param': ['model=Portrait']})
+        state_dir = self.dir / 'state'
+        state_dir.mkdir()
+        single_mz = ['modelzoo-run', BG, '--image', self.a, '--param', 'model=Portrait']
+        child_mz = self._batch_child(BG, {'image': self.a, 'param': ['model=Portrait']}, state_dir)
         submits_mz = []
-        for argv in (single_mz, child_mz):
-            net = FakeNet(_routes(extra={**oss_upload_routes(), f'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/{BG}': (500, {'message': 'stop'})}))
-            self.assertEqual(run_cli(argv, net).code, 1)
-            submits_mz.extend(net.submits())
+        net_s = FakeNet(_routes(extra={**oss_upload_routes(), f'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/{BG}': (500, {'message': 'stop'})}))
+        self.assertEqual(run_quoted(single_mz, net_s).code, 1)
+        submits_mz.extend(net_s.submits())
+        net_c = FakeNet(_routes(extra={**oss_upload_routes(), f'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/{BG}': (500, {'message': 'stop'})}))
+        self.assertEqual(run_cli(child_mz, net_c, env={'BIZYAIR_STATE_DIR': str(state_dir), 'BIZYAIR_BATCH_CHILD': '1'}).code, 1)
+        submits_mz.extend(net_c.submits())
         self.assertEqual(len(submits_mz), 2)
         self.assertEqual((submits_mz[0][1], submits_mz[0][2]), (submits_mz[1][1], submits_mz[1][2]))
         self.assertEqual(submits_mz[0][2]['model'], 'Portrait')
@@ -119,13 +129,15 @@ class BatchParityTest(_BatchFiles):
             'https://meta.bizyair.ai/v1/input_resource/commit': lambda _m, _u, b: envelope({'url': f"https://up/{(b or {}).get('name')}"}),
             'https://api.bizyair.ai/v1/webapp/task/openapi/create': (500, {'message': 'stop'}),
         }
-        single_app = ['run', APP, '--prompt', 'a cat', '--image', self.a, '--image', self.b, '--confirm-run']
-        child_app = self._batch_child(APP, {'prompt': 'a cat', 'image': [self.a, self.b]})
+        single_app = ['run', APP, '--prompt', 'a cat', '--image', self.a, '--image', self.b]
+        child_app = self._batch_child(APP, {'prompt': 'a cat', 'image': [self.a, self.b]}, state_dir)
         bodies = []
-        for argv in (single_app, child_app):
-            net = FakeNet(_routes(extra=upload_routes))
-            self.assertEqual(run_cli(argv, net).code, 1)
-            bodies.extend(body for _, _, body in net.submits())
+        net_as = FakeNet(_routes(extra=upload_routes))
+        self.assertEqual(run_quoted(single_app, net_as).code, 1)
+        bodies.extend(body for _, _, body in net_as.submits())
+        net_ac = FakeNet(_routes(extra=upload_routes))
+        self.assertEqual(run_cli(child_app, net_ac, env={'BIZYAIR_STATE_DIR': str(state_dir), 'BIZYAIR_BATCH_CHILD': '1'}).code, 1)
+        bodies.extend(body for _, _, body in net_ac.submits())
         self.assertEqual(len(bodies), 2)
         self.assertEqual((bodies[0]['web_app_id'], bodies[0]['input_values']), (bodies[1]['web_app_id'], bodies[1]['input_values']))
         self.assertEqual(bodies[0]['input_values']['475:LoadImage.image'], 'https://up/b.png')
@@ -138,9 +150,9 @@ class BatchParityTest(_BatchFiles):
             ]}},
             f'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/{qwen_ep}': (500, {'message': 'stop'}),
         }
-        child_route = self._batch_child('bpro-t2i', {'prompt': 'a cat', 'seed': 0}, routes=qwen_routes)
+        child_route = self._batch_child('bpro-t2i', {'prompt': 'a cat', 'seed': 0}, state_dir, routes=qwen_routes)
         net_route = FakeNet(qwen_routes)
-        self.assertEqual(run_cli(child_route, net_route).code, 1)
+        self.assertEqual(run_cli(child_route, net_route, env={'BIZYAIR_STATE_DIR': str(state_dir), 'BIZYAIR_BATCH_CHILD': '1'}).code, 1)
         self.assertEqual(len(net_route.submits()), 1)
         self.assertIn(qwen_ep, net_route.submits()[0][1])
         self.assertEqual(net_route.submits()[0][2]['prompt'], 'a cat')
@@ -237,10 +249,10 @@ class BatchPrefillChildAndStatusTest(_BatchFiles):
             f'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/{SEEDREAM_ENDPOINT}': envelope({'request_id': 'r-77'}),
             'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/r-77': envelope({'request_id': 'r-77', 'status': 'Failed', 'message': 'x'}),
         })
-        res_mz = run_cli(
-            ['modelzoo-run', SEEDREAM_ENDPOINT, '--param', 'prompt=cat', '--image', self.a, '--confirm-run'],
+        res_mz = run_quoted(
+            ['modelzoo-run', SEEDREAM_ENDPOINT, '--param', 'prompt=cat', '--image', self.a],
             net_mz,
-            env={'BIZYAIR_BATCH_CHILD': '1'},
+            submit_env={'BIZYAIR_BATCH_CHILD': '1'},
         )
         self.assertEqual(res_mz.code, 1)
         self.assertFalse(any('/v1/wallet' in u for u in net_mz.urls()))
@@ -260,7 +272,7 @@ class BatchPrefillChildAndStatusTest(_BatchFiles):
             (lambda _m, u: u.endswith('/webapp/task/openapi/r-app-1/outputs'), (200, envelope({'request_id': 'r-app-1', 'status': 'Success', 'outputs': [{'object_url': 'https://files.test/a.png', 'output_ext': '.png'}]}))),
             (lambda _m, u: u == 'https://files.test/a.png', (200, PNG)),
         ])
-        res_app = run_cli(['run', '57862', '--prompt', 'cat', '-o', str(self.dir / 'out'), '--confirm-run'], net_app, env={'BIZYAIR_BATCH_CHILD': '1'})
+        res_app = run_quoted(['run', '57862', '--prompt', 'cat', '-o', str(self.dir / 'out')], net_app, submit_env={'BIZYAIR_BATCH_CHILD': '1'})
         self.assertEqual(res_app.code, 0, res_app.err)
         self.assertFalse(any('/v1/wallet' in u for u in net_app.urls()))
         facts_app = fact_line(res_app.out, 'RESULT')

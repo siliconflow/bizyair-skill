@@ -21,12 +21,14 @@ from _harness import (  # noqa: E402
     PNG,
     FakeNet,
     envelope,
+    extract_quote_id,
     fact_line,
     issues_of,
     oss_upload_routes,
     load_fixture,
     modelzoo_routes,
     run_cli,
+    run_quoted,
 )
 
 DETAIL = load_fixture('seedream_edit_detail.json')
@@ -213,8 +215,7 @@ class ModelZooValidationAndMediaTest(unittest.TestCase):
     def test_media_validation_rules(self) -> None:
         for argv, expected_err in (
             (['modelzoo-run', BG], 'SAMPLE_MEDIA_URL'),
-            (['modelzoo-run', BG, '--confirm-run'], 'SAMPLE_MEDIA_URL'),
-            (['modelzoo-run', BG, '--param', f'image_urls={EXAMPLE_BG}', '--confirm-run'], 'SAMPLE_MEDIA_URL'),
+            (['modelzoo-run', BG, '--param', f'image_urls={EXAMPLE_BG}'], 'SAMPLE_MEDIA_URL'),
             (['modelzoo-run', KLING, '--param', 'prompt=x', '--image', str(self.dir / 'a.png'), '--image', str(self.dir / 'b.png')], 'TOO_MANY_MEDIA'),
             (['modelzoo-run', KLING, '--param', 'prompt=x', '--param', 'last_frame_url=./local.png'], 'LOCAL_PATH_IN_URL_FIELD'),
             (['modelzoo-run', BG, '--param', 'image_urls=[]'], 'MISSING_REQUIRED'),
@@ -269,7 +270,7 @@ class ModelZooValidationAndMediaTest(unittest.TestCase):
             return base + list(extra)
 
         net_small = FakeNet(_kling_routes(_oss_upload_routes('https://storage.bizyair.ai/a.png')))
-        res_small = run_cli(['modelzoo-run', KLING, '--param', 'prompt=x', '--image', str(self.dir / 'a.png'), '--confirm-run'], net_small)
+        res_small = run_quoted(['modelzoo-run', KLING, '--param', 'prompt=x', '--image', str(self.dir / 'a.png')], net_small)
         self.assertEqual(res_small.code, 0, res_small.err)
         self.assertEqual(net_small.submits()[0][2]['first_frame_url'][0], 'https://storage.bizyair.ai/a.png')
         self.assertTrue(any(m == 'PUT' and 'oss.test' in u for m, u, _ in net_small.requests))
@@ -290,7 +291,7 @@ class ModelZooValidationAndMediaTest(unittest.TestCase):
             *_oss_upload_routes('https://storage.bizyair.ai/a.mp3'),
         ]
         net_audio = FakeNet(audio_routes)
-        res_audio = run_cli(['modelzoo-run', tts, '--param', 'input=hi', '--audio', str(self.dir / 'clip.mp3'), '--confirm-run'], net_audio)
+        res_audio = run_quoted(['modelzoo-run', tts, '--param', 'input=hi', '--audio', str(self.dir / 'clip.mp3')], net_audio)
         self.assertEqual(res_audio.code, 0, res_audio.err)
         self.assertEqual(net_audio.submits()[0][2]['audio_url'], ['https://storage.bizyair.ai/a.mp3'])
         self.assertTrue(any(m == 'PUT' and 'oss.test' in u for m, u, _ in net_audio.requests))
@@ -324,6 +325,8 @@ class ModelZooCardSummaryAndStatusTest(unittest.TestCase):
         quotes = [json.dumps(b) for _, u, b in net_est.requests if '/indicative_price/' in u]
         self.assertEqual(len(quotes), 1)
         self.assertIn('<local file>', quotes[0])
+        self.assertNotIn(str(self.dir), quotes[0])
+        self.assertIsNotNone(extract_quote_id(res_est.out))
         self.assertEqual(fact_line(res_est.out, 'PRICE'), {'basis': 'estimate', 'usd': 0.053, 'usage_based': False})
 
         for name in ('gemini-4-0-official__large-language-models', 'bizyair__ark-asr-3b__audio-to-text'):
@@ -349,14 +352,21 @@ class ModelZooCardSummaryAndStatusTest(unittest.TestCase):
         self.assertEqual(res_opt.code, 3, res_opt.err)
         self.assertIn('seed', res_opt.out)
 
-        net_confirm = FakeNet({
+        net_submit = FakeNet({
+            **oss_upload_routes(),
             f'https://meta.bizyair.ai/v1/modelzoo/detail/{ENDPOINT}': DETAIL,
+            f'https://pricing.bizyair.ai/v1/modelzoo/indicative_price/{ENDPOINT}': {'data': {'result': '53'}},
             'https://api.bizyair.ai/v1/wallet': (500, {'message': 'down'}),
             f'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/{ENDPOINT}': (200, {}),
         })
-        res_confirm = run_cli([*self.base_args, '--confirm-run'], net_confirm)
+        net_quote = FakeNet({
+            f'https://meta.bizyair.ai/v1/modelzoo/detail/{ENDPOINT}': DETAIL,
+            f'https://pricing.bizyair.ai/v1/modelzoo/price_table/{ENDPOINT}': PRICE,
+            f'https://pricing.bizyair.ai/v1/modelzoo/indicative_price/{ENDPOINT}': {'data': {'result': '53'}},
+        })
+        res_confirm = run_quoted(self.base_args, net_quote, submit_net=net_submit)
         self.assertEqual(res_confirm.code, 1)
-        self.assertFalse(any('/price_table/' in u for u in net_confirm.urls()))
+        self.assertFalse(any('/price_table/' in u for u in net_submit.urls()))
 
     def test_post_run_result_facts_and_summary_card(self) -> None:
         def _exec(final: dict, balances: list[int | None], *, extra_args: list[str] = (), extra_patches=(), estimate: str | None = None):
@@ -370,7 +380,7 @@ class ModelZooCardSummaryAndStatusTest(unittest.TestCase):
             }
             if estimate is not None:
                 routes[f'https://pricing.bizyair.ai/v1/modelzoo/indicative_price/{ENDPOINT}'] = {'data': {'result': estimate}}
-            return run_cli([*self.base_args, *extra_args, '--confirm-run'], FakeNet(routes), patches=extra_patches)
+            return run_quoted([*self.base_args, *extra_args], FakeNet(routes), submit_patches=extra_patches)
 
         out_dir = self.dir / 'out'
         res_ok = _exec(

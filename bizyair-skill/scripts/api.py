@@ -629,6 +629,9 @@ class Output(NamedTuple):
     def manifest(self, request_id: str | None) -> Path:
         return self.path.with_name(self.path.name + '.run.json') if self.is_file else self.folder(request_id) / 'run.json'
 
+    def serialize(self) -> str:
+        return str(self.path) if self.is_file else str(self.path) + '/'
+
 def output_destination(text: str) -> Output:
     path = Path(text).expanduser().resolve()
     named_file = not text.endswith(('/', os.sep)) and not path.is_dir() and path.suffix.lower() in OUTPUT_FILE_EXTENSIONS

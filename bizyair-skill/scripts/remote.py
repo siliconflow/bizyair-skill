@@ -259,7 +259,7 @@ def format_app_field_line(row: dict[str, Any]) -> str:
         parts.append(options)
     return '- ' + ' | '.join(parts)
 
-def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespace, *, resolved_object_id: str | None=None, webapp_detail_data: dict[str, Any] | None=None, price: dict[str, Any] | None=None) -> str:
+def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespace, *, resolved_object_id: str | None=None, webapp_detail_data: dict[str, Any] | None=None, price: dict[str, Any] | None=None, quote_id: str | None=None) -> str:
     identity = summary.get('identity') or {}
     execution_support = summary.get('execution_support') or {}
     supported = bool(execution_support.get('supported'))
@@ -307,7 +307,11 @@ def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespac
             lines.append(f'- ⚠️ `{flag}` matched no field by name, so it is not applied.')
     lines.append('')
     if supported:
-        lines.append('Nothing was submitted. To submit, run `run` with the same target and options plus `--confirm-run`.')
+        if quote_id:
+            import quotes
+            lines.append(quotes.quote_footer(quote_id))
+        else:
+            lines.append('Nothing was submitted. Run `cli.py run` with these options to generate a quote before submitting.')
     else:
         lines.append('This object cannot be submitted directly through the CLI; use the parameters above on bizyair.ai.')
     return '\n'.join(lines)

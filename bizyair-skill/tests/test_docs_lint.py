@@ -16,8 +16,8 @@ REFS = SKILL / 'references'
 COMMANDS = set(cli_commands())
 HAN = re.compile(r'[\u4e00-\u9fff]')
 RAW_API_LEAKS = [
-    (r'https?://(api|meta|pricing|finance)\.bizyair\.ai', 'an API host'),
-    (r'(?<![\w`/.])/v1/', 'a raw API path'),
+    (r'(?:api|meta|pricing|finance)\.bizyair\.ai', 'an API host'),
+    (r'(?<![\w/.])/v1/', 'a raw API path'),
     (r'Authorization|User-Agent|Bearer ', 'an HTTP header'),
 ]
 
@@ -64,6 +64,8 @@ class DocsContractTest(unittest.TestCase):
             base = SKILL if name == 'SKILL.md' else REFS
             for target in re.findall(r'\]\(([^)#:]+\.md)\)', text):
                 self.assertTrue((base / target).exists(), f'{name}: link {target}')
+            for ref in re.findall(r'`([a-z0-9-]+\.md)`', text):
+                self.assertTrue((REFS / ref).exists(), f'{name}: ref {ref}')
 
     def test_docs_hide_raw_api_details(self) -> None:
         for name, text in _docs().items():
@@ -78,15 +80,11 @@ class EnglishLintTest(unittest.TestCase):
         if readme.is_file():
             files.insert(0, readme)
         files.extend(sorted(REFS.glob('*.md')))
-        files.extend([SKILL / 'config' / 'routes.json', SKILL / 'config' / 'error_codes.json'])
+        files.extend([SKILL / 'config' / 'routes.json', SKILL / 'config' / 'error_codes.json', SKILL / 'config' / 'capabilities.json'])
+        files.extend(sorted((SKILL / 'scripts').glob('*.py')))
         for path in files:
             text = path.read_text(encoding='utf-8')
             self.assertEqual(HAN.findall(text), [], f'Chinese text left in {path.name}')
-
-        caps = json.loads((SKILL / 'config' / 'capabilities.json').read_text(encoding='utf-8'))
-        for name, cap in caps['capabilities'].items():
-            self.assertFalse(HAN.search(cap.get('label') or ''), name)
-            self.assertFalse(HAN.search(cap.get('suggested_prompt') or ''), name)
 
     def test_runtime_outputs_are_english_and_non_empty(self) -> None:
         menu = run_cli(['image-menu'], FakeNet())
