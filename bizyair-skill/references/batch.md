@@ -15,7 +15,7 @@ Use a batch when the user wants several results and no task needs another task's
    A plain array of tasks also works, and a bare string is a task with only a prompt. Task fields:
    - `label`: name shown on the cards and in the status.
    - `model`: overrides `--model` for this task.
-   - `prompt`.
+   - `prompt`: follow `image-prompts.md` for still images and editing, or `video-prompts.md` for video and audio.
    - `image`, `audio`, `video`: a local file path or a list of paths.
    - `image_urls`: a list of `https://` image URLs; ModelZoo targets only.
    - `aspect_ratio`, `resolution`, `duration`, `seed`, `width`, `height`, `steps`: set the target's field of the same name.

@@ -12,7 +12,7 @@ metadata:
 
 Generate images, video and audio on BizyAir (bizyair.ai), run its community AI apps and workflows, browse the work gallery and the model hub, publish models, and look after the user's account.
 
-Every action is `python3 scripts/cli.py <command>`, run from this skill's directory. The docs write it as `cli.py <command>`. For each request, open the one doc below that matches it and follow it.
+Every action is `python3 scripts/cli.py <command>`, run from this skill's directory. The docs write it as `cli.py <command>`. For each request, open the matching operation doc. When writing a prompt, also open the matching image or video prompt guide.
 
 ## Execution approval and billing
 
@@ -45,7 +45,8 @@ Other execution safeguards:
 | Run several generations in one go | [references/batch.md](references/batch.md) |
 | Check, resume or download a task that was already submitted | [references/tasks.md](references/tasks.md) |
 | Recommend or compare models when the request leaves model choice open, or when the user asks for options | [references/model-selection.md](references/model-selection.md) |
-| Write the prompt for any generation (read together with the doc above) | [references/prompts.md](references/prompts.md) |
+| Write a still image or image-editing prompt | [references/image-prompts.md](references/image-prompts.md) |
+| Write a video or standalone audio prompt | [references/video-prompts.md](references/video-prompts.md) |
 | Find a ComfyUI workflow | [references/workflows.md](references/workflows.md) |
 | Browse or search the work gallery, open a work, like or favorite it | [references/gallery.md](references/gallery.md) |
 | Browse the model hub: LoRA, checkpoints, VAE and other models, and their versions | [references/model-hub.md](references/model-hub.md) |
