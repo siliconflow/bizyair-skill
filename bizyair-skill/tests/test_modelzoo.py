@@ -179,6 +179,7 @@ class CapabilityPickerTest(unittest.TestCase):
         hit_vid_md = json.loads(hit_vid.out)['reply_markdown']
         self.assertIn('general video endpoint', hit_vid_md)
         self.assertNotIn('general edit endpoint', hit_vid_md)
+        self.assertNotIn('cutout model', hit_vid_md)
 
 
 class ListDetailPriceTest(unittest.TestCase):

@@ -124,6 +124,22 @@ class WalletPlanCreditsTest(unittest.TestCase):
             self.assertIn(token, res_md.out)
         self.assertNotIn('credits', res_md.out.lower())
 
+        routes_override = {
+            'https://meta.bizyair.ai/v1/user/plan_overview': envelope({
+                'wallet': {'recharge_balance': 0, 'gift_balance': 1000},
+                'plan': {
+                    'effective_level': 30,
+                    'effective_display_name': 'Silver',
+                    'auto_level': 1,
+                    'auto_display_name': 'Basic',
+                },
+                'next_tier': {'level': 10, 'display_name': 'Iron', 'min_amount_usd_cents': 5000, 'need_recharge_usd_cents': 5000},
+            }),
+        }
+        res_override = run_cli(['plan'], FakeNet(routes_override))
+        self.assertEqual(res_override.code, 0, res_override.err)
+        self.assertIn('Next auto tier: Iron', res_override.out)
+
     def test_credits_history_displays_usd_without_comma_credits(self) -> None:
         routes = {
             'https://finance.bizyair.ai/v1/credits': envelope({

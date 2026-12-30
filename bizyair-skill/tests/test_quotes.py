@@ -203,6 +203,7 @@ class QuoteLifecycleTest(unittest.TestCase):
         self.assertNotIn('PRICE:', payload['reply_markdown'])
         self.assertNotIn('QUOTE_ID:', payload['reply_markdown'])
         self.assertNotIn('NEXT:', payload['reply_markdown'])
+        self.assertIn('Estimated price**: `$0.010`', payload['reply_markdown'])
         self.assertIn(f'QUOTE_ID:{qid}', payload['next'])
 
         res_high = run_cli(['submit', qid], FakeNet(routes_50), env=self.env)

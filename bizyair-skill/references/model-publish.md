@@ -5,10 +5,10 @@ Use this to upload local weight files and create a new model on the user's own a
 ## Steps
 
 1. Get from the user: the file path(s), the model name, the type, and the base model of each file. If the type or a base model is not stated, ask. Do not guess from the file name. Version name, cover, intro and public are optional.
-2. Run `cli.py model-publish -n <name> -t <type> -p <file> -b <base model>` without `--confirm-publish`. It prints the card and exits 3. Check name, type, base model and visibility on the card: they cannot be changed after publishing.
+2. Run `cli.py model-publish -n <name> -t <type> -p <file> -b <base model>` without `--confirm-publish`. It prints the card and exits 3. Check name, type, base model and visibility on the card: this CLI cannot edit them after publishing (post-publish edits happen on bizyair.ai).
 3. If you are unsure the base model is valid or the name is free, run the same command with `--dry-run` first. It uploads nothing, reports `name_exists`, and lists the allowed values in `base_model_warning` when the base model is unknown. If either check cannot get an answer from BizyAir, the command exits 1 with `REMOTE_REQUEST_FAILED`. It reads each whole file, so it is slow on large files.
 4. Add `--confirm-publish` to the same command. Progress prints while uploading.
-5. Give the user the model name and the `page_url` the output prints.
+5. Give the user the model name and the `page_url` the output prints. Newly published models still under review appear in `cli.py my-profile published --kind model` before showing in public `models` search.
 
 Several versions in one model: repeat `-p`. `-b`, `-v`, `-cover` and `-i` then take either one value shared by all versions, or exactly one value per `-p` in the same order.
 

@@ -740,7 +740,7 @@ def build_modelzoo_reply_markdown(candidates: list[dict[str, Any]], *, modality:
         elif quality == "preferred":
             lines.append("- **Match**: preferred capability endpoint, run by the parameter card")
         elif quality == "general" and capability:
-            lines.append("- **Match**: general ModelZoo capability, needs a prompt to constrain it (not a dedicated cutout model)")
+            lines.append("- **Match**: general ModelZoo capability, needs a prompt to constrain it (not a single-purpose tool)")
         cover = item.get("cover_image")
         if cover:
             label_text = "cover" if item.get("cover_image_source") == "background_url" else "icon"

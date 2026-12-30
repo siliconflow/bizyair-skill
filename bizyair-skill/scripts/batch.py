@@ -239,6 +239,9 @@ def build_batch_prefill_reply(tasks: list[dict], *, quote_id: str | None = None,
         card = '\n'.join(line for line in item['card_markdown'].strip().splitlines() if not line.startswith('PRICE: ')).strip()
         lines.append(f"### {item['label']}")
         lines.append(card)
+        task_usd = quotes.quoted_usd(item.get('price'))
+        if task_usd is not None:
+            lines.append(f'- **Estimated price**: `${task_usd:.3f}`')
         lines.append('')
     if total_usd is not None:
         lines.append(f'Total estimated price: `${total_usd:.3f}`')

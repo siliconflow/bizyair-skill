@@ -211,7 +211,8 @@ def build_plan_markdown(payload: dict[str, Any]) -> str:
         lines.append('Balance: ' + ' · '.join(wallet_bits))
     next_tier = plan.get('next_tier')
     if next_tier:
-        lines.append(f"Next tier: {next_tier.get('name')} (threshold {next_tier.get('min_amount_usd')}, {next_tier.get('need_recharge_usd')} more to recharge)")
+        label = 'Next auto tier' if plan.get('auto_level_name') and plan.get('auto_level_name') != plan.get('level_name') else 'Next tier'
+        lines.append(f"{label}: {next_tier.get('name')} (threshold {next_tier.get('min_amount_usd')}, {next_tier.get('need_recharge_usd')} more to recharge)")
     else:
         lines.append('Already at the highest tier.')
     tiers = plan.get('tiers') or []
