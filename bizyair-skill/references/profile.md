@@ -9,7 +9,7 @@ Use this for the user's own profile, what they published, favorited, forked or g
 | Their profile | `cli.py my-profile` (same as `my-profile show`) | Nickname, email, level, description, homepage links, avatar, profile page link. |
 | What they published | `cli.py my-profile published` | Gallery works, AI apps, workflows and models. Models still under review show here, not in `models`. |
 | What they favorited or forked | `cli.py my-profile forked` | Works they favorited, and apps, workflows and models they forked. |
-| Their generated outputs | `cli.py my-profile generated` | Outputs of AI app runs (`WEBAPP`, `API`, or `PLAYGROUND`), each marked `published` (already has a work page, `work_url`), `unpublished`, or `unknown`. |
+| Their generated outputs | `cli.py my-profile generated` | Outputs of AI app and web Playground runs (`WEBAPP`, `API`, or `PLAYGROUND`), each marked `published` (already has a work page, `work_url`), `unpublished`, or `unknown`. |
 | Their profile page link | `cli.py my-profile share` | |
 | Notifications | `cli.py notifications` | The list, with the unread count per type. |
 
@@ -18,7 +18,7 @@ Use this for the user's own profile, what they published, favorited, forked or g
 | Command | Flags |
 |---|---|
 | `my-profile published`, `forked` | `--kind` (`creation`, `app`, `workflow`, `model`, `all`; comma-separated; default `all`), `--keyword`, `--sort`, `--limit` (default 10, counted separately for works and for apps, workflows and models together). |
-| `my-profile generated` | `--status` (`all` default, `published`, `unpublished`), `--type` (comma-separated `WEBAPP`, `API`; default both), `--limit` (outputs to return, default 20). |
+| `my-profile generated` | `--status` (`all` default, `published`, `unpublished`), `--type` (comma-separated `WEBAPP`, `API`, `PLAYGROUND`; default `WEBAPP,API`), `--limit` (outputs to return, default 20). |
 | `notifications` | `--limit` (notifications to return, default 20). |
 | all of the above | `--api-key`, `--reply-format` (`markdown` default, `json`). |
 
@@ -38,6 +38,6 @@ Use this for the user's own profile, what they published, favorited, forked or g
 
 ## Limitations
 
-- List ModelZoo runs. `my-profile generated` does not show them, with any `--type`. To look one up, use its `request_id` with `tasks.md`.
-- Publish a generated output as a gallery work (only web-run `WEBAPP` outputs appear in bizyair.ai's publish list; CLI `API` outputs do not).
+- List CLI/API ModelZoo runs. `my-profile generated` shows web Playground ModelZoo outputs when passed `--type PLAYGROUND`, not CLI/API ModelZoo runs; to look up a CLI/API run, use its `request_id` with `tasks.md`.
+- Publish a generated output as a gallery work (only web-run `WEBAPP` and `PLAYGROUND` outputs appear in bizyair.ai's publish list; CLI `API` outputs do not).
 - Change the email, third-party bindings or API key.

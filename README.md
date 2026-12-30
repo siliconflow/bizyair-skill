@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="bizyair-skill/assets/hero.webp" alt="BizyAir Skill — Make it. Just ask." width="100%">
+  <img src="bizyair-skill/assets/hero.webp" alt="BizyAir Skill: Make it. Just ask." width="100%">
 </p>
 
 <h1 align="center">BizyAir Skill</h1>
@@ -26,9 +26,9 @@ and the agent picks from what is online.
   <img src="bizyair-skill/assets/model-shelf.svg" alt="Seedream 5.5, FLUX 3, Nano Banana 3, Qwen Image 3.0, Midjourney V8.2, GPT Image 2.6, Kling 4.0, Veo 3.1, Wan 2.7, Seedance 2.0, Vidu Q4, PixVerse V6, MiniMax Voice, Tripo 3D, plus 300+ more models, AI apps, and workflows." width="100%">
 </p>
 
-Choose from 300+ live models — including **Seedream 5.5**, **FLUX 3**, **Nano Banana 3**, **Qwen Image 3.0**,
+Choose from 300+ live models, including **Seedream 5.5**, **FLUX 3**, **Nano Banana 3**, **Qwen Image 3.0**,
 **Midjourney V8.2**, **GPT Image 2.6**, **Kling 4.0**, **Veo 3.1**, **Wan 2.7**, **Seedance 2.0**, **Vidu Q4**,
-**PixVerse V6**, **MiniMax Voice**, and **Tripo 3D** — alongside community AI apps and ComfyUI workflows.
+**PixVerse V6**, **MiniMax Voice**, and **Tripo 3D**, alongside community AI apps and ComfyUI workflows.
 
 ## Workflow
 
@@ -134,9 +134,9 @@ monitoring; see [`references/batch.md`](bizyair-skill/references/batch.md).
   `status` / `outputs`.
 - **Public but skill-gated:** `gallery*` reads, `modelzoo-list/detail/price`, `pick-modelzoo-*`, `info`,
   `model-detail`, `app-md`, `modelzoo-md` (the skill requires a key by default as a safety guard).
-- Every paid run uses a one-time `QUOTE_ID` submitted via `cli.py submit <quote_id>`; automatic app-submit retry is disabled (`WEBAPP_RETRY_LIMIT=0`).
+- Every paid run uses a one-time `QUOTE_ID` submitted via `cli.py submit <quote_id>`; paid submissions are never retried automatically.
 - If a response is missing, check `status`, `modelzoo-status`, or `batch-status` before resubmitting.
-- AI-app search and workflow search are capped at one round per source.
+- Workflow search uses one exact keyword. AI-app picking may try a few bounded keyword variants before it stops.
 - Command output, menus, and reports default to English while the agent replies in the user's language.
 
 For the module map read [`bizyair-skill/SKILL.md`](bizyair-skill/SKILL.md); every command is in the

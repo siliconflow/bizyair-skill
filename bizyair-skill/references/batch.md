@@ -19,7 +19,7 @@ Use a batch when the user wants several results and no task needs another task's
    - `image`, `audio`, `video`: a local file path or a list of paths.
    - `image_urls`: a list of `https://` image URLs; ModelZoo targets only.
    - `aspect_ratio`, `resolution`, `duration`, `seed`, `width`, `height`, `steps`: set the target's field of the same name.
-   - `param`: a list of `"key=value"` strings for any other field. Take field names from `modelzoo-detail <endpoint>` or the app's `prefill` card.
+   - `param`: a list of `"key=value"` strings for any other field. Take field names from `modelzoo-detail <endpoint>` or `cli.py info <ID>` (or `prefill` once local inputs are ready).
    - `output`: optional. A workspace directory, or a media file name such as `cat.png`, as for `-o` (`tasks.md`); each task needs its own, and it must not be inside the skill directory. Without it, the batch saves each task's results in its own folder.
 2. Check the limits. More than 5 tasks, or concurrency above 3, needs the user's OK; asking for that many tasks or that concurrency is the OK. Then add `--batch-task-count-approved` or `--batch-concurrency-approved` to `batch-prefill` or `batch-run` (not `submit`). The hard caps are 10 tasks and concurrency 5. Split bigger jobs into batches and start each after the previous one has ended.
 3. Validate and quote the batch: `cli.py batch-run --model <target> --batch-json-file batch.json` (exits 3 without submitting). It checks every task, prints each task's `card_markdown` and `PRICE:`, prints `quote_id` and `quoted_usd` (when all tasks have per-run estimates), and stops on any error with `task_index`. (`cli.py batch-prefill` previews cards without creating a quote and exits 0.)
