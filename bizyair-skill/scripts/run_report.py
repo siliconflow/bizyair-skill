@@ -80,7 +80,11 @@ def _tiers(price_data: dict, min_credits=None) -> list[dict]:
             usd = usd if floor is None else max(usd, floor)
             cells = rows[index] if index < len(rows) else []
             cells = cells if isinstance(cells, list) else [cells]
-            parts = [c if not name or name in str(c) else f"{name} {c}" for name, c in zip(columns, cells)]
+            parts = [
+                str(c).strip() if not name or name in str(c) else f"{name} {str(c).strip()}"
+                for name, c in zip(columns, cells)
+                if str(c or "").strip()
+            ]
             tiers.append({"when": " and ".join(parts), "usd": usd} if parts else {"usd": usd})
         if tiers:
             tables.append({"name": table.get("pricing_name"), "unit": table.get("unit_name"), "tiers": tiers})
@@ -152,8 +156,8 @@ def result_facts(*, status, model: str, id: str, request_id, millis=None, messag
         facts.update(window)
         notes += window_notes
     else:
-        if status == "Timeout":
-            notes.append("timeout_may_still_charge")
+        if status in ("Timeout", "Unknown"):
+            notes.append("timeout_may_still_charge" if status == "Timeout" else "status_unknown_may_still_charge")
             if next:
                 facts["next"] = next
         snap, snap_notes = balance_snapshot(after)

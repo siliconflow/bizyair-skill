@@ -1,5 +1,5 @@
 {
-  "_comment": "Intent -> ModelZoo capability map. English aliases only; prefer dedicated endpoints, then general editing endpoints. Never fall back to AI-app search automatically.",
+  "_comment": "Intent -> ModelZoo capability map. English aliases only; prefer dedicated endpoints, then general editing endpoints; fall back to AI apps only if ModelZoo cannot do the job.",
   "capabilities": {
     "background_removal": {
       "label": "Background removal / cutout",
@@ -23,7 +23,7 @@
       "prompt_required": false,
       "suggested_prompt": "Remove the background completely and keep only the product in the image. Preserve the product shape, color, material and edges exactly; do not add or redesign anything; clean transparent background with no halo.",
       "fallback_capability": "image_edit",
-      "do_not_search_apps": true,
+      "fallback_policy": "prefer_modelzoo_then_apps",
       "dedicated_endpoints": [
         "bizyair/image-tools/background-remover"
       ]
@@ -54,7 +54,7 @@
       "prompt_required": true,
       "suggested_prompt": null,
       "fallback_capability": null,
-      "do_not_search_apps": true
+      "fallback_policy": "prefer_modelzoo_then_apps"
     },
     "image_to_video": {
       "label": "Image to video",
@@ -74,7 +74,7 @@
       "prompt_required": true,
       "suggested_prompt": null,
       "fallback_capability": null,
-      "do_not_search_apps": true
+      "fallback_policy": "prefer_modelzoo_then_apps"
     },
     "watermark_removal": {
       "label": "Watermark removal",
@@ -94,7 +94,7 @@
       "prompt_required": false,
       "suggested_prompt": null,
       "fallback_capability": null,
-      "do_not_search_apps": true,
+      "fallback_policy": "prefer_modelzoo_then_apps",
       "dedicated_endpoints": [
         "bizyair/image-tools/watermark-remover"
       ]
@@ -124,7 +124,7 @@
       "prompt_required": false,
       "suggested_prompt": "Expand the scene naturally while preserving the subject, lighting, perspective and edge continuity; do not change the original content or add text.",
       "fallback_capability": "image_edit",
-      "do_not_search_apps": true
+      "fallback_policy": "prefer_modelzoo_then_apps"
     },
     "style_transfer": {
       "label": "Image style transfer",
@@ -148,7 +148,7 @@
       "prompt_required": true,
       "suggested_prompt": "Apply the reference image's style to the content of the input image: keep the composition, subject and details unchanged; change only brushwork, color, material and overall style; do not change the subject's identity or add text.",
       "fallback_capability": "image_edit",
-      "do_not_search_apps": true
+      "fallback_policy": "prefer_modelzoo_then_apps"
     }
   }
 }

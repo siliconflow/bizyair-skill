@@ -360,7 +360,7 @@ def _execute_modelzoo(key: str, quote: dict):
 
     facts = run_report.result_facts(
         status=status, model=detail_data.get("display_name") or endpoint, id=endpoint, request_id=request_id,
-        millis=(final.get("cost_times") or {}).get("total_cost_time"), message=final.get("message"),
+        millis=(final.get("cost_times") or {}).get("total_cost_time"), message=final.get("message") or final.get("error"),
         error_code=final.get("error_code"), before=balance_before, after=balance_after,
         quoted_credits=quoted_credits, batch_child=not track_cost,
         next=f"modelzoo-status {request_id} -o {output.path if output else '<dir>'}")

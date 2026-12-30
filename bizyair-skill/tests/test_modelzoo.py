@@ -103,7 +103,7 @@ class CapabilityPickerTest(unittest.TestCase):
         self.assertEqual(res_bg.code, 0, res_bg.err)
         p_bg = json.loads(res_bg.out)
         self.assertEqual(p_bg['capability'], 'background_removal')
-        self.assertEqual(p_bg['fallback_policy'], 'do_not_search_apps')
+        self.assertEqual(p_bg['fallback_policy'], 'prefer_modelzoo_then_apps')
         self.assertEqual(p_bg['candidates'][0]['endpoint'], 'bizyair/image-tools/background-remover')
         self.assertEqual(p_bg['candidates'][0]['match_quality'], 'dedicated')
         self.assertFalse(p_bg['candidates'][0]['prompt_required'])
@@ -139,10 +139,46 @@ class CapabilityPickerTest(unittest.TestCase):
         payload = json.loads(result.out)
         self.assertTrue(payload['suggested_prompt'])
         self.assertTrue(payload['fallback_used'])
-        self.assertEqual(payload['fallback_policy'], 'do_not_search_apps')
+        self.assertEqual(payload['fallback_policy'], 'prefer_modelzoo_then_apps')
         self.assertEqual(payload['candidates'][0]['endpoint'], general['endpoint'])
         self.assertEqual(payload['candidates'][0]['match_quality'], 'general')
         self.assertTrue(payload['candidates'][0]['prompt_required'])
+        self.assertNotIn('only switch when the user explicitly asks', payload['reply_markdown'])
+
+        empty = run_cli(
+            ['pick-modelzoo-image', 'remove background', '--limit', '5', '--reply-format', 'json'],
+            FakeNet({'https://meta.bizyair.ai/v1/modelzoo/list': envelope({'list': [], 'total': 0})}),
+        )
+        self.assertEqual(empty.code, 0, empty.err)
+        empty_md = json.loads(empty.out)['reply_markdown']
+        self.assertNotIn('Only switch to', empty_md)
+        self.assertIn('search AI apps once', empty_md)
+        self.assertIn('Suggested prompt for general editing:', empty_md)
+
+        empty_wm = run_cli(
+            ['pick-modelzoo-image', 'remove watermark', '--limit', '5', '--reply-format', 'json'],
+            FakeNet({'https://meta.bizyair.ai/v1/modelzoo/list': envelope({'list': [], 'total': 0})}),
+        )
+        self.assertEqual(empty_wm.code, 0, empty_wm.err)
+        self.assertNotIn('Suggested prompt for general editing:', json.loads(empty_wm.out)['reply_markdown'])
+
+        empty_vid = run_cli(
+            ['pick-modelzoo-video', 'image to video', '--limit', '5', '--reply-format', 'json'],
+            FakeNet({'https://meta.bizyair.ai/v1/modelzoo/list': envelope({'list': [], 'total': 0})}),
+        )
+        self.assertEqual(empty_vid.code, 0, empty_vid.err)
+        empty_vid_md = json.loads(empty_vid.out)['reply_markdown']
+        self.assertIn('general video endpoint', empty_vid_md)
+        self.assertNotIn('general image edit endpoint', empty_vid_md)
+
+        hit_vid = run_cli(
+            ['pick-modelzoo-video', 'image to video', '--limit', '5', '--reply-format', 'json'],
+            FakeNet({'https://meta.bizyair.ai/v1/modelzoo/list': envelope({'list': [self._item('pixverse-v6-official/image-to-video', 'PixVerse')], 'total': 1})}),
+        )
+        self.assertEqual(hit_vid.code, 0, hit_vid.err)
+        hit_vid_md = json.loads(hit_vid.out)['reply_markdown']
+        self.assertIn('general video endpoint', hit_vid_md)
+        self.assertNotIn('general edit endpoint', hit_vid_md)
 
 
 class ListDetailPriceTest(unittest.TestCase):
@@ -185,6 +221,32 @@ class ListDetailPriceTest(unittest.TestCase):
         res_500 = run_cli(['modelzoo-price', BG], FakeNet(routes_500))
         self.assertEqual(res_500.code, 1)
         self.assertIn('REMOTE_REQUEST_FAILED', res_500.err)
+
+        empty_cell_ep = 'test-official/text-to-image'
+        routes_misc = {
+            f'https://meta.bizyair.ai/v1/modelzoo/detail/{empty_cell_ep}': {
+                'data': {
+                    'display_name': 'Test T2I',
+                    'input_params': [
+                        {'field_name': 'prompt', 'field_type': 'string', 'required': True},
+                        {'field_name': 'bounding_boxes', 'field_type': 'array', 'field_value': [], 'field_tooltip': 'Boxes'},
+                    ],
+                },
+            },
+            f'https://pricing.bizyair.ai/v1/modelzoo/price_table/{empty_cell_ep}': envelope({
+                'price_tables': [{
+                    'pricing_name': 'Video',
+                    'unit_name': 'sec',
+                    'columns': [{'variable_name': 'resolution'}, {'variable_name': 'duration'}],
+                    'cells_v2': [['480P', '']],
+                    'pricing_values': ['50'],
+                }],
+            }),
+        }
+        res_misc = run_cli(['modelzoo-run', empty_cell_ep, '--param', 'prompt=cat'], FakeNet(routes_misc))
+        self.assertEqual(res_misc.code, 3, res_misc.err)
+        self.assertIn('`bounding_boxes` = [] — Boxes', res_misc.out)
+        self.assertEqual(fact_line(res_misc.out, 'PRICE')['tables'][0]['tiers'][0]['when'], 'resolution 480P')
 
     def test_json_only_read_commands_accept_json_and_reject_markdown(self) -> None:
         routes = modelzoo_routes((BG,))
@@ -452,6 +514,86 @@ class ModelZooCardSummaryAndStatusTest(unittest.TestCase):
 
         code3, _d3, fetched3, *_ = _status(['r1', '-o', 'DIR'], status='Running')
         self.assertEqual((code3, fetched3), (0, []))
+
+    def test_nonfinite_number_poll_errors_and_canceled_stop(self) -> None:
+        detail = {
+            'data': {
+                'display_name': 'Demo',
+                'input_params': [
+                    {'field_name': 'prompt', 'field_type': 'string', 'required': True},
+                    {'field_name': 'steps', 'field_type': 'number', 'required': False, 'field_options': {'min': 1, 'max': 50}},
+                ],
+            },
+        }
+        for bad in ('nan', 'inf', '-inf'):
+            with self.subTest(bad=bad):
+                res = run_cli(['modelzoo-run', 'demo/t2i', '--param', 'prompt=cat', '--param', f'steps={bad}'], FakeNet({
+                    'https://meta.bizyair.ai/v1/modelzoo/detail/demo/t2i': detail,
+                }))
+                self.assertEqual(res.code, 2)
+                self.assertEqual(issues_of(res)[0]['error'], 'INVALID_NUMBER')
+
+        routes_base = {
+            'https://meta.bizyair.ai/v1/modelzoo/detail/demo/t2i': detail,
+            'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/demo/t2i': {'data': {'request_id': 'r-poll'}},
+            'https://api.bizyair.ai/v1/wallet': envelope({'recharge_balance_amount': 1000, 'gift_balance_amount': 0}),
+        }
+        res_err = run_quoted(
+            ['modelzoo-run', 'demo/t2i', '--param', 'prompt=cat'],
+            FakeNet({**routes_base, 'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/r-poll': (502, {'message': 'bad gateway'})}),
+        )
+        self.assertEqual(res_err.code, 1)
+        f_err = fact_line(res_err.out, 'RESULT')
+        self.assertEqual((f_err['status'], f_err['message']), ('Unknown', 'bad gateway'))
+        self.assertIn('modelzoo-status r-poll', f_err['next'])
+        self.assertIn('status_unknown_may_still_charge', f_err['notes'])
+
+        biz_net = FakeNet({
+            **routes_base,
+            'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/r-poll': {'code': 50000, 'status': False, 'message': 'upstream busy', 'data': None},
+        })
+        res_biz = run_quoted(['modelzoo-run', 'demo/t2i', '--param', 'prompt=cat'], biz_net)
+        self.assertEqual(res_biz.code, 1)
+        f_biz = fact_line(res_biz.out, 'RESULT')
+        self.assertEqual((f_biz['status'], f_biz['message']), ('Unknown', 'upstream busy'))
+        self.assertIn('modelzoo-status r-poll', f_biz['next'])
+        self.assertIn('status_unknown_may_still_charge', f_biz['notes'])
+        self.assertNotIn('STATUS:False', res_biz.err)
+        poll_hits = [r for r in biz_net.requests if r[0] == 'GET' and r[1].endswith('/v1/modelzoo/tasks/openapi/r-poll')]
+        self.assertEqual(len(poll_hits), 5)
+
+        res_cancel = run_quoted(
+            ['modelzoo-run', 'demo/t2i', '--param', 'prompt=cat'],
+            FakeNet({**routes_base, 'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/r-poll': {'data': {'status': 'Canceled', 'message': 'user canceled'}}}),
+        )
+        self.assertEqual(res_cancel.code, 1)
+        f_cancel = fact_line(res_cancel.out, 'RESULT')
+        self.assertEqual((f_cancel['status'], f_cancel['message']), ('Canceled', 'user canceled'))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            existing = Path(tmp) / 'cat.png'
+            existing.write_bytes(b'OLD')
+            res_clash = run_quoted(
+                ['modelzoo-run', 'demo/t2i', '--param', 'prompt=cat', '-o', str(existing)],
+                FakeNet({
+                    **routes_base,
+                    'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/r-poll': {'data': {'status': 'Success', 'outputs': {'images': ['https://files.test/new.png']}}},
+                    'https://files.test/new.png': (200, PNG),
+                }),
+            )
+            self.assertEqual(res_clash.code, 0, res_clash.err)
+            self.assertEqual(fact_line(res_clash.out, 'RESULT')['status'], 'Success')
+            self.assertIn('https://files.test/new.png', res_clash.out)
+            self.assertIn('modelzoo-status r-poll -o', res_clash.err)
+            self.assertEqual(existing.read_bytes(), b'OLD')
+
+        long_prompt = 'A' * 520
+        res_long = run_cli(
+            ['modelzoo-run', 'demo/t2i', '--param', f'prompt={long_prompt}'],
+            FakeNet({'https://meta.bizyair.ai/v1/modelzoo/detail/demo/t2i': detail}),
+        )
+        self.assertEqual(res_long.code, 3, res_long.err)
+        self.assertIn('`prompt` = ' + ('A' * 500) + '...', res_long.out)
 
 
 if __name__ == '__main__':

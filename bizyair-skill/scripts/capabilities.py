@@ -89,6 +89,10 @@ def suggested_prompt(capability: dict[str, Any] | None) -> str | None:
 
 
 def fallback_policy(capability: dict[str, Any] | None) -> str | None:
-    if capability and capability.get('do_not_search_apps'):
-        return 'do_not_search_apps'
+    if not capability:
+        return None
+    if capability.get('fallback_policy'):
+        return str(capability['fallback_policy'])
+    if capability.get('do_not_search_apps'):
+        return 'prefer_modelzoo_then_apps'
     return None
