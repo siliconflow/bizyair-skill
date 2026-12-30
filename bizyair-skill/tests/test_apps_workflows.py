@@ -394,6 +394,18 @@ class SearchTest(unittest.TestCase):
         self.assertEqual(res_s_md.code, 0, res_s_md.err)
         self.assertIn('Replace \\| White', res_s_md.out)
 
+        routes_browse = {
+            'https://meta.bizyair.ai/v1/bizy_models/community': envelope({
+                'list': [{'id': 56991, 'name': 'FLUX Edit', 'type': 'Application', 'counter': {'used_count': 29}, 'versions': [{'id': 58160, 'base_model': 'FLUX.3 Klein', 'available': True}]}],
+                'total': 1,
+            }),
+        }
+        res_b = run_cli(['browse', '--modality', 'Application', '--reply-format', 'json'], FakeNet(routes_browse))
+        self.assertEqual(res_b.code, 0, res_b.err)
+        b_row = json.loads(res_b.out)['results'][0]
+        self.assertEqual((b_row['id'], b_row['run_target_id'], b_row['bizy_model_id'], b_row['used_count']), (58160, 58160, 56991, 29))
+        self.assertEqual(b_row['page_url'], 'https://www.bizyair.ai/community/app/58160')
+
         res_wf_md = run_cli(['search-workflows', 'flux2_klein_9b_v2', '--reply-format', 'markdown'], FakeNet(RESPONSES_57656))
         self.assertEqual(res_wf_md.code, 0, res_wf_md.err)
         self.assertIn('57656', res_wf_md.out)

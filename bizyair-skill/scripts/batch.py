@@ -184,6 +184,7 @@ def plan_task(base_args: argparse.Namespace, task: dict, index: int, phase: str)
         run_dict = modelzoo.parse_run_args(command[1:])
         plan = modelzoo.plan_modelzoo(key, run_dict)
         common.exit_on_issues(plan['issues'], **context)
+        entry['display_name'] = (plan.get('detail') or {}).get('display_name') or entry['display_name']
         return {'kind': 'modelzoo', 'entry': entry, 'key': key, 'target': run_dict['endpoint'], 'spec': modelzoo.quote_spec(run_dict, output=out_dest), 'plan': plan}
     args = app.run_parser('run').parse_args(command[1:])
     args.api_key = base_args.api_key
@@ -191,6 +192,7 @@ def plan_task(base_args: argparse.Namespace, task: dict, index: int, phase: str)
     common.exit_on_issues(plan['issues'], **context)
     if phase == 'batch_run':
         app.require_runnable(plan, **context)
+    entry['display_name'] = ((plan.get('info') or {}).get('summary') or {}).get('identity', {}).get('name') or entry['display_name']
     return {'kind': 'app', 'entry': entry, 'args': args, 'target': plan['id'], 'spec': app.quote_spec(args, output=out_dest), 'plan': plan}
 
 def _card_and_price(bundle: dict[str, Any]) -> tuple[str, dict[str, Any]]:
@@ -198,7 +200,7 @@ def _card_and_price(bundle: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         lines, price = modelzoo.card_with_price(bundle['key'], bundle['plan'])
         return '\n'.join(lines), price
     price = app.app_price(bundle['args'])
-    return app.app_card(bundle['plan'], bundle['args'], price=price), price
+    return app.app_card(bundle['plan'], bundle['args'], price=price, include_footer=False), price
 
 def request_id_from_log(log_path: str | None) -> str | None:
     try:
@@ -223,6 +225,8 @@ def inspect_task_run_manifest(output_path: str | None, request_id: str | None) -
         return None, 'run_manifest_invalid', 'run.json root must be a JSON object'
     if not data:
         return None, 'run_manifest_invalid', 'run.json is empty'
+    if request_id and str(data.get('request_id') or '') != str(request_id):
+        return None, 'run_manifest_request_id_mismatch', f"run.json belongs to {data.get('request_id')!r}, expected {request_id!r}"
     return data, None, str(manifest_path)
 
 def _batch_balance(api_key: str | None):
@@ -232,14 +236,15 @@ def _batch_balance(api_key: str | None):
 def build_batch_prefill_reply(tasks: list[dict], *, quote_id: str | None = None, total_usd: float | None = None) -> str:
     lines = ['**Batch confirmation cards (not submitted yet)**', '']
     for item in tasks:
+        card = '\n'.join(line for line in item['card_markdown'].strip().splitlines() if not line.startswith('PRICE: ')).strip()
         lines.append(f"### {item['label']}")
-        lines.append(item['card_markdown'].strip())
+        lines.append(card)
         lines.append('')
     if total_usd is not None:
         lines.append(f'Total estimated price: `${total_usd:.3f}`')
         lines.append('')
     if quote_id:
-        lines.append(quotes.quote_footer(quote_id))
+        lines.append(f'Nothing was submitted yet (valid {quotes.QUOTE_TTL_SECONDS // 60} min).')
     else:
         lines.append('Nothing was submitted. Run `batch-run` with the same options to generate a quote before submitting.')
     return '\n'.join(lines).strip()
@@ -847,6 +852,7 @@ def handle_batch_quote(base_args: argparse.Namespace) -> None:
         'requested_concurrency': requested_concurrency,
         'effective_concurrency': effective_concurrency,
         'tasks': payload_tasks,
+        'next': quotes.quote_footer(quote['quote_id']),
         'reply_markdown': reply_markdown,
     }, ensure_ascii=False, indent=2))
 

@@ -211,23 +211,29 @@ class BatchPrefillChildAndStatusTest(_BatchFiles):
     def test_batch_prefill_cards_and_space_quoted_status_command(self) -> None:
         routes_mz = {
             f'https://meta.bizyair.ai/v1/modelzoo/detail/{BG}': {
-                'data': {'input_params': [{'field_name': 'model', 'field_type': 'combo', 'field_options': {'values': ['Light', 'Portrait']}}]},
+                'data': {'display_name': 'BG Remover', 'input_params': [{'field_name': 'model', 'field_type': 'combo', 'field_options': {'values': ['Light', 'Portrait']}}]},
             },
             f'https://pricing.bizyair.ai/v1/modelzoo/indicative_price/{BG}': {'data': {'result': '53'}},
         }
         res_mz = run_cli(['batch-prefill', '--model', BG, '--batch-json', json.dumps([{'model': BG, 'param': ['model=Portrait']}])], FakeNet(routes_mz))
         self.assertEqual(res_mz.code, 0, res_mz.err)
         task0 = json.loads(res_mz.out)['tasks'][0]
-        self.assertEqual(task0['model'], BG)
+        self.assertEqual((task0['model'], task0['display_name']), (BG, 'BG Remover'))
         self.assertEqual(fact_line(task0['card_markdown'], 'PRICE'), {'basis': 'estimate', 'usd': 0.053, 'usage_based': False})
         self.assertIn('Portrait', task0['card_markdown'])
 
         res_app = run_cli(
-            ['batch-prefill', '--model', '57862', '--batch-json', json.dumps([{'model': '57862'}])],
-            FakeNet({'https://meta.bizyair.ai/v1/webapp/57862/detail': envelope({'id': 57862, 'name': 'Cool App', 'input_nodes': []})}),
+            ['batch-prefill', '--model', 'https://www.bizyair.ai/community/app/57862', '--batch-json', json.dumps([{'prompt': 'x'}])],
+            FakeNet({'https://meta.bizyair.ai/v1/webapp/57862/detail': envelope({'id': 57862, 'name': 'Cool App', 'input_nodes': [{'variable_name': '1:Prompt.text', 'field_type': 'customtext', 'field_name': 'text', 'field_label': 'prompt'}]})}),
         )
         self.assertEqual(res_app.code, 0, res_app.err)
-        self.assertEqual(fact_line(json.loads(res_app.out)['tasks'][0]['card_markdown'], 'PRICE'), {'basis': 'runtime'})
+        app_payload = json.loads(res_app.out)
+        app_task = app_payload['tasks'][0]
+        self.assertEqual(app_task['display_name'], 'Cool App')
+        self.assertEqual(fact_line(app_task['card_markdown'], 'PRICE'), {'basis': 'runtime'})
+        self.assertNotIn('Run `cli.py run`', app_task['card_markdown'])
+        self.assertNotIn('PRICE:', app_payload['reply_markdown'])
+        self.assertIn('Run `batch-run`', app_payload['reply_markdown'])
 
         spaced_dir = self.dir / 'my batch dir'
         spaced_dir.mkdir()
@@ -342,6 +348,16 @@ class BatchPrefillChildAndStatusTest(_BatchFiles):
         res_running = run_cli(['batch-status', str(status_path), '--reply-format', 'json'], FakeNet(routes_live))
         self.assertEqual(res_running.code, 0, res_running.err)
         self.assertIsNone(fact_line(res_running.err, 'RESULT'))
+
+    def test_inspect_task_run_manifest_rejects_mismatched_request_id(self) -> None:
+        import batch
+
+        named = self.dir / 'cat.png'
+        named.write_bytes(b'OLD')
+        (self.dir / 'cat.png.run.json').write_text(json.dumps({'request_id': 'old-req', 'saved_files': [str(named)]}), encoding='utf-8')
+        manifest, err_code, _detail = batch.inspect_task_run_manifest(str(named), 'new-req')
+        self.assertIsNone(manifest)
+        self.assertEqual(err_code, 'run_manifest_request_id_mismatch')
 
 
 if __name__ == '__main__':

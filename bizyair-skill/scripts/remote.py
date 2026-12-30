@@ -157,7 +157,7 @@ RANDOM_SEED_SOURCES = {'--random-seed', 'empty seed field'}
 def app_input_nodes(webapp_detail_data: dict[str, Any] | None) -> list[dict[str, Any]]:
     return [node for node in (webapp_detail_data or {}).get('input_nodes') or [] if node.get('variable_name')]
 
-def short_value(value: Any, limit: int=80) -> str:
+def short_value(value: Any, limit: int=200) -> str:
     text = ' '.join(str(value).split())
     return text if len(text) <= limit else text[:limit - 1] + '…'
 
@@ -259,7 +259,7 @@ def format_app_field_line(row: dict[str, Any]) -> str:
         parts.append(options)
     return '- ' + ' | '.join(parts)
 
-def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespace, *, resolved_object_id: str | None=None, webapp_detail_data: dict[str, Any] | None=None, price: dict[str, Any] | None=None, quote_id: str | None=None) -> str:
+def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespace, *, resolved_object_id: str | None=None, webapp_detail_data: dict[str, Any] | None=None, price: dict[str, Any] | None=None, quote_id: str | None=None, include_footer: bool=True) -> str:
     identity = summary.get('identity') or {}
     execution_support = summary.get('execution_support') or {}
     supported = bool(execution_support.get('supported'))
@@ -305,15 +305,16 @@ def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespac
         flag = '--' + attr.replace('_', '-')
         if getattr(args, attr, None) not in (None, False) and flag not in landed:
             lines.append(f'- ⚠️ `{flag}` matched no field by name, so it is not applied.')
-    lines.append('')
-    if supported:
-        if quote_id:
-            import quotes
-            lines.append(quotes.quote_footer(quote_id))
+    if include_footer or not supported:
+        lines.append('')
+        if supported:
+            if quote_id:
+                import quotes
+                lines.append(quotes.quote_footer(quote_id))
+            else:
+                lines.append('Nothing was submitted. Run `cli.py run` with these options to generate a quote before submitting.')
         else:
-            lines.append('Nothing was submitted. Run `cli.py run` with these options to generate a quote before submitting.')
-    else:
-        lines.append('This object cannot be submitted directly through the CLI; use the parameters above on bizyair.ai.')
+            lines.append('This object cannot be submitted directly through the CLI; use the parameters above on bizyair.ai.')
     return '\n'.join(lines)
 
 def webapp_is_application(webapp_detail: dict[str, Any] | None) -> bool:

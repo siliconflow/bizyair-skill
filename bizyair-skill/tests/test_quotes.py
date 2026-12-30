@@ -200,6 +200,10 @@ class QuoteLifecycleTest(unittest.TestCase):
         payload = json.loads(bq.out)
         qid = payload['quote_id']
         self.assertEqual(payload['quoted_usd'], 0.02)
+        self.assertNotIn('PRICE:', payload['reply_markdown'])
+        self.assertNotIn('QUOTE_ID:', payload['reply_markdown'])
+        self.assertNotIn('NEXT:', payload['reply_markdown'])
+        self.assertIn(f'QUOTE_ID:{qid}', payload['next'])
 
         res_high = run_cli(['submit', qid], FakeNet(routes_50), env=self.env)
         self.assertEqual(res_high.code, 3)

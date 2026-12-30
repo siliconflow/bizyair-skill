@@ -195,10 +195,11 @@ def cmd_browse(rest: list[str]):
     args = p.parse_args(rest)
     sort = args.sort or 'Recently'
     rows, total = _remote_rows(args, keyword='', sort=sort, action='browse')
+    results = [search.summarize_remote_candidate(item) for item in rows]
     if args.reply_format == 'markdown':
-        print(search.compact_candidates_markdown([search.summarize_remote_candidate(item) for item in rows]))
+        print(search.compact_candidates_markdown(results))
         return
-    payload = {'source': 'remote', 'remote_source': args.remote_source, 'query': {'model_types': args.modality, 'base_models': args.base_models, 'sort': sort, 'limit': args.limit}, 'total': total, 'count': len(rows), 'results': rows}
+    payload = {'source': 'remote', 'remote_source': args.remote_source, 'query': {'model_types': args.modality, 'base_models': args.base_models, 'sort': sort, 'limit': args.limit}, 'total': total, 'count': len(results), 'results': results}
     print(json.dumps(payload, ensure_ascii=False, indent=2))
 
 def cmd_search(rest: list[str]):
@@ -280,7 +281,7 @@ def plan_app(args: argparse.Namespace) -> dict[str, Any]:
 def app_price(args: argparse.Namespace) -> dict[str, Any]:
     return run_report.price_facts(app=True, rates=run_report.gpu_rates(api.resolve_api_key(args.api_key)))
 
-def app_card(plan: dict[str, Any], args: argparse.Namespace, *, price: dict[str, Any] | None = None, quote_id: str | None = None) -> str:
+def app_card(plan: dict[str, Any], args: argparse.Namespace, *, price: dict[str, Any] | None = None, quote_id: str | None = None, include_footer: bool = True) -> str:
     facts = price if price is not None else app_price(args)
     return remote.build_remote_prefilled_card(
         plan['info'].get('summary') or {},
@@ -289,6 +290,7 @@ def app_card(plan: dict[str, Any], args: argparse.Namespace, *, price: dict[str,
         webapp_detail_data=plan['webapp'],
         price=facts,
         quote_id=quote_id,
+        include_footer=include_footer,
     )
 
 def quote_spec(args: argparse.Namespace, *, output: api.Output | None = None) -> dict[str, Any]:
