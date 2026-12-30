@@ -30,7 +30,7 @@ Where to find the ID: `cli.py submit <quote_id>` prints `REQUEST_ID:` right afte
 ## Output download rules
 
 - Download only with `-o` (`outputs -o` or `modelzoo-status -o`). Do not fetch the URLs yourself: the storage host refuses some plain clients.
-- `-o` takes a folder or a file name. A path that ends in a media extension (`.png .jpg .jpeg .webp .gif .mp4 .mov .webm .mkv .m4v .mp3 .wav .flac .m4a .ogg .txt .json`), has no trailing slash and is not an existing folder, is a file name: one output saves to it, several save as `<stem>-01<ext>`, `<stem>-02<ext>`, and `<file>.run.json` sits beside them. Any other path is a folder: outputs go into `<folder>/<request_id>/` with `run.json`, and the folder is created if needed, so tasks never overwrite each other.
+- `-o` takes a folder or a file name. A path that ends in a media extension (`.png .jpg .jpeg .webp .gif .mp4 .mov .webm .mkv .m4v .mp3 .wav .flac .m4a .ogg .txt .json`), has no trailing slash and is not an existing folder, is a file name: one output saves to it, several save as `<stem>-01<ext>`, `<stem>-02<ext>`, and `<file>.run.json` sits beside them. Any other path is a folder: outputs go into `<folder>/<request_id>/` with `run.json`, and the folder is created if needed. Re-running `outputs` or `modelzoo-status` for the same `request_id` retries cleanly; an existing named output file from another run is left untouched and reported as a download error.
 - Give the user the saved paths: `outputs` prints them after `Downloaded:`, and `modelzoo-status` lists them in `saved_files`. A file that fails to download is reported and the command exits 1; the other files are still saved.
 
 ## Limitations

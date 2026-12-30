@@ -356,6 +356,25 @@ class AppRunCardAndSummaryTest(unittest.TestCase):
         for forbidden in ('req-app-9', '2026-12-23', '2:Sampler.seed', 'https://storage.bizyair.ai/in/face.png'):
             self.assertNotIn(forbidden, card)
 
+    def test_app_named_file_conflict_warns_without_claiming_run_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            existing = Path(tmp) / 'cat.png'
+            existing.write_bytes(b'OLD')
+            res = run_quoted(
+                ['run', '57862', '--prompt', 'a cat', '-o', str(existing)],
+                FakeNet(self._app_routes(
+                    task_resp=envelope({'status': 'Success'}),
+                    outputs_resp=envelope({'request_id': 'r-clash', 'status': 'Success', 'outputs': [{'object_url': 'https://files.test/a.png', 'output_ext': '.png', 'cost_time': 1000}]}),
+                    balances=[67, 64],
+                    request_id='r-clash',
+                )),
+            )
+            self.assertEqual(res.code, 0, res.err)
+            self.assertEqual(existing.read_bytes(), b'OLD')
+            self.assertFalse((Path(tmp) / 'cat.png.run.json').exists())
+            self.assertIn('no run.json was written', res.err)
+            self.assertIn('outputs r-clash -o', res.err)
+
 
 class SearchTest(unittest.TestCase):
     def test_search_and_search_workflows_candidate_urls_and_hints(self) -> None:

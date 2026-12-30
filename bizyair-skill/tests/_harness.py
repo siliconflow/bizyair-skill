@@ -118,6 +118,8 @@ def _decode_request_body(req):
     raw = getattr(req, 'data', None)
     if not raw:
         return None
+    if hasattr(raw, 'read'):
+        raw = raw.read()
     if isinstance(raw, (bytes, bytearray)):
         ct = (req.get_header('Content-type') or '').lower()
         if 'json' in ct or raw[:1] in (b'{', b'['):

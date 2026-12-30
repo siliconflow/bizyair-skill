@@ -95,7 +95,7 @@ def cmd_outputs(rest: list[str]) -> None:
             except Exception as exc:
                 payload['download_error'] = str(exc)
             if payload.get('download_error'):
-                payload['hint'] = 'The task itself succeeded and the output URLs still work. Fix the directory and rerun outputs; never rerun the task.'
+                payload['hint'] = 'The task itself succeeded and the output URLs still work. Choose a different output path or directory and rerun outputs; never rerun the task.'
 
     lines = [f"Task `{request_id}` outputs: {len(outputs)}"]
     for item in outputs:

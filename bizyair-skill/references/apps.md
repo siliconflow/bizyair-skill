@@ -41,7 +41,7 @@ A community AI app is a ready-made form you fill in and run. It is billed by GPU
 | `run`, `prefill` | `--prompt`, `--param "key=value"` | See Input field rules |
 | | `--image`, `--audio`, `--video` | Local files |
 | | `--aspect-ratio`, `--resolution`, `--duration` (seconds), `--seed` or `--random-seed`, `--steps`, `--width`, `--height`, `--model-name` | Used only when the app has that field |
-| `run` | `-o <dir or file>` | Where to save outputs. A media file name such as `out.png` names the output file, and several outputs become `out-01.png`, `out-02.png`; any other path is a folder that gets a `<request_id>` folder inside. When iterating across revisions of the same asset, use incrementing version names (such as `clip-v1.mp4`, `clip-v2.mp4`) rather than overwriting earlier versions; `run.json` records `source_files` for lineage. See `tasks.md` |
+| `run` | `-o <dir or file>` | Where to save outputs. A media file name such as `out.png` names the output file, and several outputs become `out-01.png`, `out-02.png`; any other path is a folder that gets a `<request_id>` folder inside. An existing named output file from another run is left untouched and reported as a download error, so use incrementing version names such as `clip-v1.mp4` and `clip-v2.mp4` for revisions; `run.json` records `source_files` for lineage. See `tasks.md` |
 | `run` | `--sync` | Omit the async header on submit; still checks result status |
 | `submit <quote_id>` | `--api-key` | Submit a saved quote once and charge |
 

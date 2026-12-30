@@ -334,18 +334,28 @@ def _execute_modelzoo(key: str, quote: dict):
     ok = status == "Success"
 
     local_inputs = [path for kind in ("images", "audios", "videos") for path in (plan["media"].get(kind) or [])]
+    def _save_run() -> dict:
+        try:
+            return _api.save_outputs(
+                outputs,
+                output,
+                request_id,
+                slug=endpoint,
+                endpoint=endpoint,
+                prompt=plan["normalized"].get("prompt"),
+                params=payload,
+                source_files=local_inputs,
+            )
+        except Exception as exc:
+            return {
+                "saved_files": [],
+                "manifest_path": None,
+                "download_errors": [{"index": 0, "media_type": "manifest", "error": str(exc)}],
+            }
+
     with ThreadPoolExecutor(max_workers=2) as pool:
         after_future = pool.submit(run_report.balance, key) if track_cost else None
-        manifest = _api.save_outputs(
-            outputs,
-            output,
-            request_id,
-            slug=endpoint,
-            endpoint=endpoint,
-            prompt=plan["normalized"].get("prompt"),
-            params=payload,
-            source_files=local_inputs,
-        ) if ok else {}
+        manifest = _save_run() if ok else {}
     balance_after = after_future.result() if after_future else None
 
     facts = run_report.result_facts(
@@ -371,8 +381,11 @@ def _execute_modelzoo(key: str, quote: dict):
             facts=facts, prompt=prompt_text, params=param_pairs, inputs=input_names,
             saved_files=manifest.get("saved_files") or [], output_urls=output_urls,
         ))
-        for error in manifest.get("download_errors") or []:
+        download_errors = manifest.get("download_errors") or []
+        for error in download_errors:
             print(f"  [download_error] {json.dumps(error, ensure_ascii=False)}", file=sys.stderr)
+        if download_errors:
+            print(f"  [download_hint] Outputs remain available; retry with: cli.py modelzoo-status {request_id} -o <dir>", file=sys.stderr)
     else:
         sys.exit(1)
 
@@ -411,8 +424,11 @@ def _modelzoo_status(rest: list[str]):
     result = _api.require_ok(modelzoo.query_task(key, request_id), 'modelzoo-status')
     data = (result.get("data") or {}).get("data") or result.get("data") or {}
     if args.output and data.get("status") == "Success":
-        manifest = _api.save_outputs(data.get("outputs"), args.output, request_id)
-        data = {**data, **{k: manifest[k] for k in ("saved_files", "manifest_path", "download_errors")}}
+        try:
+            manifest = _api.save_outputs(data.get("outputs"), args.output, request_id)
+            data = {**data, **{k: manifest[k] for k in ("saved_files", "manifest_path", "download_errors")}}
+        except Exception as exc:
+            data = {**data, "saved_files": [], "manifest_path": None, "download_errors": [{"index": 0, "media_type": "manifest", "error": str(exc)}]}
     _dump_json(data, value_limit=None if args.full else DEFAULT_VALUE_LIMIT)
     if data.get("download_errors"):
         sys.exit(1)

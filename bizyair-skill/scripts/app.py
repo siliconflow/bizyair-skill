@@ -415,7 +415,12 @@ def submit_run(plan: dict[str, Any], args: argparse.Namespace, *, quote_id: str)
         ))
         download_errors = manifest['download_errors']
         if download_errors:
-            print(json.dumps({'warning': 'DOWNLOAD_ERRORS', 'request_id': request_id, 'download_errors': download_errors, 'message': 'The task succeeded; some outputs could not be downloaded. They are recorded in run.json and the original URLs remain available.'}, ensure_ascii=False), file=sys.stderr)
+            warning_msg = (
+                'The task succeeded; some outputs could not be downloaded. They are recorded in run.json and the original URLs remain available.'
+                if manifest.get('manifest_path')
+                else f'The task succeeded; some outputs could not be downloaded and no run.json was written. The original URLs remain available; fetch them with `cli.py outputs {request_id} -o <dir>`.'
+            )
+            print(json.dumps({'warning': 'DOWNLOAD_ERRORS', 'request_id': request_id, 'download_errors': download_errors, 'message': warning_msg}, ensure_ascii=False), file=sys.stderr)
         return
     if task_id:
         print(f'TASK_ID:{task_id}')

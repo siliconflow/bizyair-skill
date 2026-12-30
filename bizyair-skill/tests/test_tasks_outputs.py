@@ -182,6 +182,101 @@ class TaskStatusAndOutputsTest(unittest.TestCase):
         self.assertEqual(res_500.code, 1)
         self.assertNotIn('modelzoo-status', res_500.out)
 
+    def test_download_scheme_extension_idempotent_retry_and_overwrite_guard(self) -> None:
+        import api
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError):
+                api.download_file('file:///etc/passwd', str(Path(tmp) / 'bad.png'))
+
+            self.assertIsNone(api.normalize_output_extension('../../etc/passwd'))
+            self.assertEqual(api.normalize_output_extension('PNG'), '.png')
+
+            sub = Path(tmp) / 'sub'
+            self.assertEqual(api.output_destination(str(sub)).folder('..').resolve(), sub.resolve())
+
+            d = Path(tmp) / 'partial'
+            two_items = [
+                {'object_url': 'https://files.test/1.png', 'output_ext': '.png'},
+                {'object_url': 'https://files.test/2.png', 'output_ext': '.png'},
+            ]
+            r1 = run_cli(['outputs', 'req-p1', '-o', str(d), '--reply-format', 'json'], FakeNet([
+                (lambda _m, u: u.endswith('/outputs'), (200, envelope({'outputs': two_items}))),
+                (lambda _m, u: u == 'https://files.test/1.png', (200, PNG)),
+                (lambda _m, u: u == 'https://files.test/2.png', (500, {'message': 'temp'})),
+            ]))
+            self.assertEqual(r1.code, 1)
+            r2 = run_cli(['outputs', 'req-p1', '-o', str(d), '--reply-format', 'json'], FakeNet([
+                (lambda _m, u: u.endswith('/outputs'), (200, envelope({'outputs': two_items}))),
+                (lambda _m, u: u == 'https://files.test/1.png', (200, PNG)),
+                (lambda _m, u: u == 'https://files.test/2.png', (200, PNG)),
+            ]))
+            self.assertEqual(r2.code, 0, r2.err)
+            self.assertEqual(len(json.loads(r2.out)['saved_files']), 2)
+
+            named = Path(tmp) / 'cat.png'
+            named.write_bytes(b'OLD')
+            old_manifest = Path(tmp) / 'cat.png.run.json'
+            old_manifest.write_text(json.dumps({'request_id': 'old-req'}) + '\n', encoding='utf-8')
+            res_diff = run_cli(['modelzoo-status', 'new-req', '-o', str(named)], FakeNet({
+                'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/new-req': {'data': {'status': 'Success', 'outputs': {'images': ['https://files.test/new.png']}}},
+                'https://files.test/new.png': (200, PNG),
+            }))
+            self.assertEqual(res_diff.code, 1)
+            self.assertTrue(json.loads(res_diff.out)['download_errors'])
+            self.assertEqual(named.read_bytes(), b'OLD')
+            self.assertEqual(json.loads(old_manifest.read_text(encoding='utf-8'))['request_id'], 'old-req')
+
+            orphan = Path(tmp) / 'photo.png'
+            orphan.write_bytes(b'KEEP')
+            res_err = run_cli(['modelzoo-status', 'req-500', '-o', str(orphan)], FakeNet({
+                'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/req-500': {'data': {'status': 'Success', 'outputs': {'images': ['https://files.test/new.png']}}},
+                'https://files.test/new.png': (500, {'message': 'temp'}),
+            }))
+            self.assertEqual(res_err.code, 1)
+            self.assertFalse((Path(tmp) / 'photo.png.run.json').exists())
+            self.assertEqual(orphan.read_bytes(), b'KEEP')
+
+            stale_target = Path(tmp) / 'stale.png'
+            stale_manifest = Path(tmp) / 'stale.png.run.json'
+            stale_manifest.write_text(json.dumps({'request_id': 'old-stale'}) + '\n', encoding='utf-8')
+            stale_net = FakeNet({
+                'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/new-stale': {'data': {'status': 'Success', 'outputs': {'images': ['https://files.test/stale-new.png']}}},
+                'https://files.test/stale-new.png': (200, PNG),
+            })
+            res_stale = run_cli(['modelzoo-status', 'new-stale', '-o', str(stale_target)], stale_net)
+            self.assertEqual(res_stale.code, 1)
+            stale_payload = json.loads(res_stale.out)
+            self.assertEqual(stale_payload['saved_files'], [])
+            self.assertIsNone(stale_payload['manifest_path'])
+            self.assertTrue(stale_payload['download_errors'])
+            self.assertFalse(stale_target.exists())
+            self.assertEqual(json.loads(stale_manifest.read_text(encoding='utf-8'))['request_id'], 'old-stale')
+            self.assertFalse(any(r[1] == 'https://files.test/stale-new.png' for r in stale_net.requests))
+
+            multi_target = Path(tmp) / 'multi.png'
+            multi_target.write_bytes(b'OLD-MULTI')
+            multi_manifest = Path(tmp) / 'multi.png.run.json'
+            multi_manifest.write_text(json.dumps({'request_id': 'old-multi'}) + '\n', encoding='utf-8')
+            multi_net = FakeNet({
+                'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/new-multi': {
+                    'data': {'status': 'Success', 'outputs': {'images': ['https://files.test/m1.png', 'https://files.test/m2.png']}}
+                },
+                'https://files.test/m1.png': (200, PNG),
+                'https://files.test/m2.png': (200, PNG),
+            })
+            res_multi = run_cli(['modelzoo-status', 'new-multi', '-o', str(multi_target)], multi_net)
+            self.assertEqual(res_multi.code, 1)
+            multi_payload = json.loads(res_multi.out)
+            self.assertEqual(multi_payload['saved_files'], [])
+            self.assertIsNone(multi_payload['manifest_path'])
+            self.assertTrue(multi_payload['download_errors'])
+            self.assertEqual(multi_target.read_bytes(), b'OLD-MULTI')
+            self.assertFalse((Path(tmp) / 'multi-01.png').exists())
+            self.assertFalse((Path(tmp) / 'multi-02.png').exists())
+            self.assertEqual(json.loads(multi_manifest.read_text(encoding='utf-8'))['request_id'], 'old-multi')
+            self.assertFalse(any(r[1].startswith('https://files.test/m') for r in multi_net.requests))
+
 
 if __name__ == '__main__':
     unittest.main()
