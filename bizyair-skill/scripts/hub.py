@@ -219,7 +219,8 @@ def cmd_models(rest: list[str]) -> None:
         'results': summarize_models(rows),
     }
     if args.source == 'official':
-        payload['note'] = f"--source official is the small official list ({total} models in total), not the whole model catalog; use the default community source for the full catalog."
+        count = total if total is not None else len(rows)
+        payload['note'] = f"--source official is the small official list ({count} models in total), not the whole model catalog; use the default community source for the full catalog."
     payload['reply_markdown'] = build_list_markdown(payload)
     print(json.dumps(payload, ensure_ascii=False, indent=2) if args.reply_format == 'json' else payload['reply_markdown'])
 

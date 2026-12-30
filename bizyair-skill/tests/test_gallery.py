@@ -284,6 +284,37 @@ class MyGeneratedTest(unittest.TestCase):
         self.assertEqual(res_inc.code, 0, res_inc.err)
         self.assertEqual(json.loads(res_inc.out)['results'][0]['status'], 'unknown')
 
+        res_user_err = run_cli(
+            ['my-profile', 'generated'],
+            FakeNet({'https://meta.bizyair.ai/v1/user/info': (500, {'message': 'upstream timeout'})}),
+        )
+        self.assertEqual(res_user_err.code, 1)
+        self.assertIn('REMOTE_REQUEST_FAILED', res_user_err.err)
+        self.assertIn('upstream timeout', res_user_err.err)
+        self.assertNotIn('confirm the API Key is valid', res_user_err.err)
+
+    def test_gallery_detail_renders_video_as_link_and_image_as_markdown_image(self) -> None:
+        routes = {
+            'https://meta.bizyair.ai/v1/creations/869/detail': envelope({
+                'id': 869,
+                'name': 'City Vlog',
+                'objects': [{'key': 'https://storage.bizyair.ai/v.mp4', 'ext': '.mp4'}],
+            }),
+            'https://meta.bizyair.ai/v1/creations/870/detail': envelope({
+                'id': 870,
+                'name': 'Poster Still',
+                'objects': [{'key': 'https://storage.bizyair.ai/p.png', 'ext': '.png'}],
+            }),
+        }
+        res_vid = run_cli(['gallery-detail', '869'], FakeNet(routes))
+        self.assertEqual(res_vid.code, 0, res_vid.err)
+        self.assertIn('https://storage.bizyair.ai/v.mp4', res_vid.out)
+        self.assertNotIn('![Work 869](', res_vid.out)
+
+        res_img = run_cli(['gallery-detail', '870'], FakeNet(routes))
+        self.assertEqual(res_img.code, 0, res_img.err)
+        self.assertIn('![Work 870](https://storage.bizyair.ai/p.png)', res_img.out)
+
 
 if __name__ == '__main__':
     unittest.main()

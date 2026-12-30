@@ -138,6 +138,22 @@ class WalletPlanCreditsTest(unittest.TestCase):
         self.assertNotIn('26,379', result.out)
         self.assertNotIn('credits', result.out.lower())
 
+    def test_notifications_markdown_shows_unread_breakdown_by_type(self) -> None:
+        routes = {
+            'https://meta.bizyair.ai/v1/notifications': envelope({
+                'list': [{'id': 1, 'type': 102, 'title': 'Forked your model', 'created_at': '2026-12-24T00:00:00Z'}],
+                'total': 1,
+            }),
+            'https://meta.bizyair.ai/v1/notifications/unread_count': envelope({
+                'types': [102, 101, 2, 1],
+                'counts': [2, 1, 1, 0],
+            }),
+        }
+        result = run_cli(['notifications'], FakeNet(routes))
+        self.assertEqual(result.code, 0, result.err)
+        self.assertIn('4 unread (Favorite 2, Like 1, Credits 1)', result.out)
+        self.assertNotIn('System 0', result.out)
+
 
 if __name__ == '__main__':
     unittest.main()

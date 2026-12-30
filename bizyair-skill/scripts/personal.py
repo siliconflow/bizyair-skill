@@ -145,27 +145,34 @@ def _load_bundle(api_key: str, user_id: str, *, forked: bool, kinds: set[str], l
             return _fetch_forked_assets(api_key, page=page, page_size=size, keyword=keyword, sort=sort)
         return hub.my_models(api_key, user_id, keyword=keyword, sort=sort, page=page, page_size=size)
 
+    filter_assets = want_assets and 'all' not in kinds and not ({'app', 'workflow', 'model'} <= kinds)
+    asset_scan_limit = max(limit, 500) if filter_assets else limit
+
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         creation_future = pool.submit(_source_rows, creations, limit) if want_creations else None
-        asset_future = pool.submit(_source_rows, assets, limit) if want_assets else None
+        asset_future = pool.submit(_source_rows, assets, asset_scan_limit) if want_assets else None
         creation_items, creation_total, creation_error = creation_future.result() if creation_future else ([], None, None)
         asset_items, asset_total, asset_error = asset_future.result() if asset_future else ([], None, None)
 
     groups: dict[str, list[dict[str, Any]]] = {key: [] for key in GROUP_ORDER}
     if want_creations:
         groups['creation'] = [_creation_summary(item, owner_fallback=owner_name) for item in creation_items]
+    asset_truncated = False
     if want_assets:
+        matched_assets = 0
         for item in asset_items:
-            groups[_asset_kind(item)].append(_asset_summary(item))
-    if 'all' not in kinds:
-        for key in GROUP_ORDER:
-            if key not in kinds:
-                groups[key] = []
+            kind = _asset_kind(item)
+            if 'all' in kinds or kind in kinds:
+                if filter_assets and matched_assets >= limit:
+                    asset_truncated = True
+                    break
+                groups[kind].append(_asset_summary(item))
+                matched_assets += 1
     return {
         'groups': groups,
         'sources': {
             'creations': {'requested': want_creations, 'total': creation_total, 'count': len(creation_items), 'error': creation_error},
-            'assets': {'requested': want_assets, 'total': asset_total, 'count': len(asset_items), 'error': asset_error},
+            'assets': {'requested': want_assets, 'total': asset_total, 'count': len(asset_items), 'truncated': asset_truncated, 'error': asset_error},
         },
     }
 
@@ -264,8 +271,10 @@ def build_list_markdown(payload: dict[str, Any]) -> str:
     hidden = []
     for name in ('creations', 'assets'):
         source = sources.get(name) or {}
-        if source.get('requested') and source.get('total') is not None and source.get('total') > source.get('count', 0):
-            hidden.append(f"{'Works' if name == 'creations' else 'Models/AI apps'}: {source['total']} in total")
+        has_more = (source.get('total') is not None and source.get('total') > source.get('count', 0)) or source.get('truncated')
+        if source.get('requested') and has_more:
+            total_text = f"{source['total']} in total" if source.get('total') is not None else 'more available'
+            hidden.append(f"{'Works' if name == 'creations' else 'Models/AI apps'}: {total_text}")
     if hidden:
         lines.append(f"({'; '.join(hidden)}; showing the first {payload.get('query', {}).get('limit')}; raise --limit for more.)")
     if payload.get('error'):

@@ -80,6 +80,12 @@ class ModelHubTest(unittest.TestCase):
         self.assertIsNone(results[0]['page_url'])
         self.assertEqual(results[1]['page_url'], 'https://www.bizyair.ai/community/app/500')
 
+        net_empty = FakeNet({'https://meta.bizyair.ai/v1/bizy_models/official': envelope({'list': []})})
+        res_empty = run_cli(['models', '--source', 'official', '--type', 'LoRA'], net_empty)
+        self.assertEqual(res_empty.code, 0, res_empty.err)
+        self.assertIn('(0 models in total)', res_empty.out)
+        self.assertNotIn('None models in total', res_empty.out)
+
 
 class CatalogExportTest(unittest.TestCase):
     def test_api_key_flags_and_missing_key_refusal(self) -> None:

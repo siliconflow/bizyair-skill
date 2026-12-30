@@ -239,7 +239,9 @@ def build_notifications_markdown(payload: dict[str, Any]) -> str:
         return f"Lookup failed: {payload.get('message') or 'unknown error'}"
     unread = payload.get('unread') or {}
     results = payload.get('results') or []
-    lines = [f"**Notifications** · {unread.get('total', 0)} unread", '']
+    by_type = [f"{item['label']} {item['count']}" for item in (unread.get('by_type') or []) if int(item.get('count') or 0) > 0]
+    detail = f" ({', '.join(by_type)})" if by_type else ''
+    lines = [f"**Notifications** · {unread.get('total', 0)} unread{detail}", '']
     if not results:
         lines.append('No notifications yet.')
         return '\n'.join(lines)

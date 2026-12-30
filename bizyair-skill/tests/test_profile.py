@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import sys
 import unittest
+import urllib.parse
 from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
@@ -196,6 +197,34 @@ class ProfileListsTest(unittest.TestCase):
         res_missing = run_cli(['my-profile', 'published'], FakeNet(routes_missing_total))
         self.assertEqual(res_missing.code, 0, res_missing.err)
         self.assertNotIn('None', res_missing.out)
+
+    def test_published_kind_filter_scans_past_first_page_before_slicing(self) -> None:
+        page1 = [{'id': i, 'name': f'Model {i}', 'type': 'Lora', 'versions': [{'id': 100 + i}]} for i in range(1, 51)]
+        page2 = [
+            {'id': 51, 'name': 'App One', 'type': 'Application', 'versions': [{'id': 201}]},
+            {'id': 52, 'name': 'App Two', 'type': 'Application', 'versions': [{'id': 202}]},
+            {'id': 53, 'name': 'App Three', 'type': 'Application', 'versions': [{'id': 203}]},
+        ]
+
+        def models_answer(_method: str, url: str, _body):
+            page = int((urllib.parse.parse_qs(urllib.parse.urlparse(url).query).get('current') or ['1'])[0])
+            return envelope({'list': page1 if page == 1 else page2, 'total': 53})
+
+        routes = {
+            'https://meta.bizyair.ai/v1/user/info': envelope({'id': 'u1', 'nick_name': 'me'}),
+            'https://meta.bizyair.ai/v1/userspace/u1/bizy_models': models_answer,
+        }
+        res_all = run_cli(['my-profile', 'published', '--kind', 'app', '--limit', '50', '--reply-format', 'json'], FakeNet(routes))
+        self.assertEqual(res_all.code, 0, res_all.err)
+        data_all = json.loads(res_all.out)
+        self.assertEqual([a['name'] for a in data_all['groups']['app']], ['App One', 'App Two', 'App Three'])
+        self.assertNotIn('raise --limit for more', data_all['reply_markdown'])
+
+        res_cap = run_cli(['my-profile', 'published', '--kind', 'app', '--limit', '2', '--reply-format', 'json'], FakeNet(routes))
+        self.assertEqual(res_cap.code, 0, res_cap.err)
+        data_cap = json.loads(res_cap.out)
+        self.assertEqual([a['name'] for a in data_cap['groups']['app']], ['App One', 'App Two'])
+        self.assertIn('raise --limit for more', data_cap['reply_markdown'])
 
 
 if __name__ == '__main__':
