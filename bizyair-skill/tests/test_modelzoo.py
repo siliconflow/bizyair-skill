@@ -523,6 +523,7 @@ class ModelZooCardSummaryAndStatusTest(unittest.TestCase):
                 'input_params': [
                     {'field_name': 'prompt', 'field_type': 'string', 'required': True},
                     {'field_name': 'steps', 'field_type': 'number', 'required': False, 'field_options': {'min': 1, 'max': 50}},
+                    {'field_name': 'sample_rate', 'field_type': 'combo', 'required': False, 'field_options': {'values': [22050, 44100]}},
                 ],
             },
         }
@@ -563,11 +564,14 @@ class ModelZooCardSummaryAndStatusTest(unittest.TestCase):
         poll_hits = [r for r in biz_net.requests if r[0] == 'GET' and r[1].endswith('/v1/modelzoo/tasks/openapi/r-poll')]
         self.assertEqual(len(poll_hits), 5)
 
+        cancel_net = FakeNet({**routes_base, 'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/r-poll': {'data': {'status': 'Canceled', 'message': 'user canceled'}}})
         res_cancel = run_quoted(
-            ['modelzoo-run', 'demo/t2i', '--param', 'prompt=cat'],
-            FakeNet({**routes_base, 'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/r-poll': {'data': {'status': 'Canceled', 'message': 'user canceled'}}}),
+            ['modelzoo-run', 'demo/t2i', '--param', 'prompt=cat', '--param', 'sample_rate=44100'],
+            cancel_net,
         )
         self.assertEqual(res_cancel.code, 1)
+        self.assertIs(type(cancel_net.submits()[0][2]['sample_rate']), int)
+        self.assertEqual(cancel_net.submits()[0][2]['sample_rate'], 44100)
         f_cancel = fact_line(res_cancel.out, 'RESULT')
         self.assertEqual((f_cancel['status'], f_cancel['message']), ('Canceled', 'user canceled'))
 

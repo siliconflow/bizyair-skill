@@ -136,13 +136,14 @@ def _validate_param_value(
         return text, None
 
     if ft == "combo":
-        allowed = [str(item) for item in (options.get("values") or [])]
-        if not allowed:
+        raw_values = options.get("values") or []
+        if not raw_values:
             return value, None
         normalized = str(value).strip()
-        for item in allowed:
-            if normalized.lower() == item.lower():
-                return item, None
+        for raw_item in raw_values:
+            if normalized.lower() == str(raw_item).lower():
+                return raw_item, None
+        allowed = [str(item) for item in raw_values]
         return value, issue(
             "INVALID_OPTION",
             f"{field_label} does not support {value!r}; allowed values: {' / '.join(allowed)}",

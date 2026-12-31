@@ -243,6 +243,8 @@ class QuoteLifecycleTest(unittest.TestCase):
         self.assertEqual(bq.code, 3, bq.err)
         payload = json.loads(bq.out)
         self.assertIsNone(payload['quoted_usd'])
+        self.assertIn('per GPU minute', payload['reply_markdown'])
+        self.assertNotIn('PRICE:', payload['reply_markdown'])
         qid = payload['quote_id']
 
         res_high = run_cli(['submit', qid], FakeNet(routes_high), env=self.env)

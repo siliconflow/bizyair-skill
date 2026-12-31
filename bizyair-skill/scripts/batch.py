@@ -239,9 +239,14 @@ def build_batch_prefill_reply(tasks: list[dict], *, quote_id: str | None = None,
         card = '\n'.join(line for line in item['card_markdown'].strip().splitlines() if not line.startswith('PRICE: ')).strip()
         lines.append(f"### {item['label']}")
         lines.append(card)
-        task_usd = quotes.quoted_usd(item.get('price'))
+        price = item.get('price') if isinstance(item.get('price'), dict) else {}
+        task_usd = quotes.quoted_usd(price)
         if task_usd is not None:
             lines.append(f'- **Estimated price**: `${task_usd:.3f}`')
+        elif price.get('basis') == 'runtime':
+            per_min = price.get('gpu_usd_per_minute') or {}
+            rate_text = ', '.join(f'{gpu} `${rate:.3f}/min`' for gpu, rate in per_min.items())
+            lines.append(f'- **Billing**: per GPU minute ({rate_text})' if rate_text else '- **Billing**: per GPU minute (final charge after run)')
         lines.append('')
     if total_usd is not None:
         lines.append(f'Total estimated price: `${total_usd:.3f}`')
