@@ -524,6 +524,7 @@ class ModelZooCardSummaryAndStatusTest(unittest.TestCase):
                     {'field_name': 'prompt', 'field_type': 'string', 'required': True},
                     {'field_name': 'steps', 'field_type': 'number', 'required': False, 'field_options': {'min': 1, 'max': 50}},
                     {'field_name': 'sample_rate', 'field_type': 'combo', 'required': False, 'field_options': {'values': [22050, 44100]}},
+                    {'field_name': 'image_size', 'field_type': 'image_size', 'required': False, 'field_options': {'width_step': 16, 'height_step': 16, 'min_pixels': 262144, 'max_aspect_ratio': 4}},
                 ],
             },
         }
@@ -534,6 +535,13 @@ class ModelZooCardSummaryAndStatusTest(unittest.TestCase):
                 }))
                 self.assertEqual(res.code, 2)
                 self.assertEqual(issues_of(res)[0]['error'], 'INVALID_NUMBER')
+        for bad_size in ('1080x1920', '100x100', '2048x256'):
+            with self.subTest(bad_size=bad_size):
+                res_sz = run_cli(['modelzoo-run', 'demo/t2i', '--param', 'prompt=cat', '--param', f'image_size={bad_size}'], FakeNet({
+                    'https://meta.bizyair.ai/v1/modelzoo/detail/demo/t2i': detail,
+                }))
+                self.assertEqual(res_sz.code, 2)
+                self.assertEqual(issues_of(res_sz)[0]['error'], 'INVALID_IMAGE_SIZE')
 
         routes_base = {
             'https://meta.bizyair.ai/v1/modelzoo/detail/demo/t2i': detail,

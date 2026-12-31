@@ -182,6 +182,11 @@ class TaskStatusAndOutputsTest(unittest.TestCase):
         self.assertEqual(res_500.code, 1)
         self.assertNotIn('modelzoo-status', res_500.out)
 
+        out_404 = run_cli(['outputs', RID], FakeNet([(lambda _m, _u: True, (404, {'message': 'not found'}))]))
+        self.assertEqual(out_404.code, 1)
+        self.assertIn('Lookup failed: not found', out_404.out)
+        self.assertIn('modelzoo-status', out_404.out)
+
     def test_download_scheme_extension_idempotent_retry_and_overwrite_guard(self) -> None:
         import api
 

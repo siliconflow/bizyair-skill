@@ -206,6 +206,28 @@ def _validate_param_value(
         width, height = (int(part.strip()) for part in parts)
         if width <= 0 or height <= 0:
             return value, issue("INVALID_IMAGE_SIZE", f"{field_label} width and height must be greater than 0, got {value!r}")
+        for dim_name, dim_val, lo, hi, step in (
+            ("width", width, options.get("min_width"), options.get("max_width"), options.get("width_step")),
+            ("height", height, options.get("min_height"), options.get("max_height"), options.get("height_step")),
+        ):
+            if isinstance(lo, (int, float)) and dim_val < lo:
+                return value, issue("INVALID_IMAGE_SIZE", f"{field_label} {dim_name} must be at least {int(lo)}, got {width}x{height}")
+            if isinstance(hi, (int, float)) and dim_val > hi:
+                return value, issue("INVALID_IMAGE_SIZE", f"{field_label} {dim_name} must be at most {int(hi)}, got {width}x{height}")
+            if isinstance(step, (int, float)) and step > 0 and dim_val % int(step) != 0:
+                return value, issue("INVALID_IMAGE_SIZE", f"{field_label} {dim_name} must be a multiple of {int(step)}, got {width}x{height}")
+        pixels = width * height
+        min_px, max_px = options.get("min_pixels"), options.get("max_pixels")
+        if isinstance(min_px, (int, float)) and pixels < min_px:
+            return value, issue("INVALID_IMAGE_SIZE", f"{field_label} pixel count ({pixels}) must be at least {int(min_px)}, got {width}x{height}")
+        if isinstance(max_px, (int, float)) and pixels > max_px:
+            return value, issue("INVALID_IMAGE_SIZE", f"{field_label} pixel count ({pixels}) must be at most {int(max_px)}, got {width}x{height}")
+        ratio = width / height
+        min_ar, max_ar = options.get("min_aspect_ratio"), options.get("max_aspect_ratio")
+        if isinstance(min_ar, (int, float)) and ratio < min_ar - 1e-9:
+            return value, issue("INVALID_IMAGE_SIZE", f"{field_label} aspect ratio ({ratio:.2f}) must be at least {min_ar}, got {width}x{height}")
+        if isinstance(max_ar, (int, float)) and ratio > max_ar + 1e-9:
+            return value, issue("INVALID_IMAGE_SIZE", f"{field_label} aspect ratio ({ratio:.2f}) must be at most {max_ar}, got {width}x{height}")
         return f"{width}x{height}", None
 
     if ft in ("images", "audios", "videos"):
