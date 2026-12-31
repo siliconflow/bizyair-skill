@@ -667,14 +667,12 @@ def flatten_outputs(outputs: list[dict[str, Any]] | dict[str, Any] | None) -> tu
         return media, [str(text) for text in outputs.get('texts') or []]
     return [item for item in outputs or [] if isinstance(item, dict)], []
 
-def _manifest_request_id(manifest_path: Path) -> str | None:
+def _read_manifest(manifest_path: Path) -> dict[str, Any] | None:
     try:
         data = json.loads(manifest_path.read_text(encoding='utf-8'))
     except Exception:
         return None
-    if isinstance(data, dict) and data.get('request_id'):
-        return str(data['request_id'])
-    return None
+    return data if isinstance(data, dict) else None
 
 
 def _write_text_atomic(path: Path, text: str) -> None:
@@ -692,7 +690,9 @@ def save_outputs(outputs: list[dict[str, Any]] | dict[str, Any] | None, out: Out
     folder = out.folder(request_id) if out else new_run_dir(slug, request_id)
     manifest_path = out.manifest(request_id) if out else folder / 'run.json'
     is_named_file = bool(out and out.is_file)
-    same_request = bool(request_id) and manifest_path.exists() and _manifest_request_id(manifest_path) == str(request_id)
+    existing_manifest = _read_manifest(manifest_path) if manifest_path.exists() else None
+    same_request = bool(request_id) and isinstance(existing_manifest, dict) and str(existing_manifest.get('request_id') or '') == str(request_id)
+    prior = existing_manifest if same_request else {}
     allow_overwrite = (not is_named_file) or same_request
     items, texts = flatten_outputs(outputs)
     saved: list[dict[str, Any]] = []
@@ -723,11 +723,22 @@ def save_outputs(outputs: list[dict[str, Any]] | dict[str, Any] | None, out: Out
             except Exception as exc:
                 errors.append({'index': index, 'media_type': 'texts', 'error': str(exc)})
     manifest: dict[str, Any] = {
-        'slug': slug, 'endpoint': endpoint, 'request_id': request_id, 'status': 'Success', 'saved_at': int(time.time()),
-        'output_path': str(folder), 'outputs': outputs or [], 'saved_files': [entry['file'] for entry in saved],
-        'download_errors': errors, 'prompt': prompt, 'params': params or {}, 'manifest_path': str(manifest_path),
+        'slug': slug if slug is not None else prior.get('slug'),
+        'endpoint': endpoint if endpoint is not None else prior.get('endpoint'),
+        'request_id': request_id,
+        'status': 'Success',
+        'saved_at': int(time.time()),
+        'output_path': str(folder),
+        'outputs': outputs or [],
+        'saved_files': [entry['file'] for entry in saved],
+        'download_errors': errors,
+        'prompt': prompt if prompt is not None else prior.get('prompt'),
+        'params': params if params else (prior.get('params') if isinstance(prior.get('params'), dict) else {}),
+        'manifest_path': str(manifest_path),
     }
     resolved_sources = [str(Path(path).expanduser().resolve()) for path in (source_files or []) if path]
+    if not resolved_sources and isinstance(prior.get('source_files'), list):
+        resolved_sources = [str(path) for path in prior['source_files'] if path]
     if resolved_sources:
         manifest['source_files'] = resolved_sources
     if not allow_overwrite and (manifest_path.exists() or any('already exists' in str(err.get('error', '')) for err in errors)):

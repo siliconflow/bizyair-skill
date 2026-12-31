@@ -277,6 +277,43 @@ class TaskStatusAndOutputsTest(unittest.TestCase):
             self.assertEqual(json.loads(multi_manifest.read_text(encoding='utf-8'))['request_id'], 'old-multi')
             self.assertFalse(any(r[1].startswith('https://files.test/m') for r in multi_net.requests))
 
+    def test_redownload_preserves_manifest_metadata_and_outputs_surfaces_comfy_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            named = Path(tmp) / 'cup.png'
+            named.write_bytes(PNG)
+            manifest_path = Path(tmp) / 'cup.png.run.json'
+            manifest_path.write_text(json.dumps({
+                'slug': '59315',
+                'endpoint': 'bizyair/z-image-turbo/text-to-image',
+                'request_id': 'same-req',
+                'status': 'Success',
+                'prompt': 'minimalist matcha bowl',
+                'params': {'image_size': '512x512'},
+                'source_files': ['/tmp/in.png'],
+            }) + '\n', encoding='utf-8')
+            res_same = run_cli(['outputs', 'same-req', '-o', str(named)], FakeNet([
+                (lambda _m, u: u.endswith('/outputs'), (200, envelope({'outputs': [{'object_url': 'https://files.test/cup.png', 'output_ext': '.png', 'error_type': 'NOT_ERROR'}]}))),
+                (lambda _m, u: u == 'https://files.test/cup.png', (200, PNG)),
+            ]))
+            self.assertEqual(res_same.code, 0, res_same.err)
+            preserved = json.loads(manifest_path.read_text(encoding='utf-8'))
+            self.assertEqual(preserved['slug'], '59315')
+            self.assertEqual(preserved['endpoint'], 'bizyair/z-image-turbo/text-to-image')
+            self.assertEqual(preserved['prompt'], 'minimalist matcha bowl')
+            self.assertEqual(preserved['params'], {'image_size': '512x512'})
+            self.assertEqual(preserved['source_files'], ['/tmp/in.png'])
+
+            failed_out = Path(tmp) / 'failed.png'
+            res_comfy = run_cli(['outputs', 'fail-req', '-o', str(failed_out)], FakeNet([
+                (lambda _m, u: u.endswith('/outputs'), (200, envelope({'outputs': [{'cost_time': 1087, 'error_type': 'COMFY_ERROR', 'error_msg': 'model not in list'}]}))),
+            ]))
+            self.assertEqual(res_comfy.code, 1)
+            self.assertIn('COMFY_ERROR', res_comfy.out)
+            self.assertIn('model not in list', res_comfy.out)
+            self.assertNotIn('The task itself succeeded', res_comfy.out)
+            self.assertFalse(failed_out.exists())
+            self.assertFalse((Path(tmp) / 'failed.png.run.json').exists())
+
 
 if __name__ == '__main__':
     unittest.main()

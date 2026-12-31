@@ -70,25 +70,35 @@ def cmd_outputs(rest: list[str]) -> None:
     result = _request(args.api_key, OUTPUTS_URL.format(request_id=request_id))
     data = api.extract_result_data(result) if api.result_is_ok(result) else {}
     outputs = (data or {}).get('outputs') or []
+    media_outputs = [item for item in outputs if isinstance(item, dict) and item.get('object_url')]
+    error_outputs = [
+        item for item in outputs
+        if isinstance(item, dict) and (item.get('error_msg') or (item.get('error_type') and item.get('error_type') != 'NOT_ERROR'))
+    ]
     payload: dict[str, Any] = {
         'action': 'outputs',
         'request_id': request_id,
         'ok': api.result_is_ok(result),
-        'count': len(outputs),
+        'count': len(media_outputs),
         'outputs': outputs,
     }
+    if error_outputs:
+        payload['task_errors'] = [
+            {'error_type': item.get('error_type'), 'error_msg': item.get('error_msg')}
+            for item in error_outputs
+        ]
     if not api.result_is_ok(result):
         payload['error'] = 'REMOTE_REQUEST_FAILED'
         payload['message'] = api.request_error_message(result)
         payload['http_status'] = result.get('status')
     else:
-        if outputs:
+        if media_outputs:
             detail = _request(args.api_key, DETAIL_URL.format(request_id=request_id))
             if api.result_is_ok(detail):
                 payload['expired_at'] = ((api.extract_result_data(detail) or {}).get('expired_at'))
-        if output_dir and outputs:
+        if output_dir and media_outputs:
             try:
-                manifest = api.save_outputs(outputs, output_dir, request_id)
+                manifest = api.save_outputs(media_outputs, output_dir, request_id)
                 payload['saved_files'] = manifest['saved_files']
                 if manifest['download_errors']:
                     payload['download_error'] = '; '.join(str(error['error']) for error in manifest['download_errors'])
@@ -97,13 +107,15 @@ def cmd_outputs(rest: list[str]) -> None:
             if payload.get('download_error'):
                 payload['hint'] = 'The task itself succeeded and the output URLs still work. Choose a different output path or directory and rerun outputs; never rerun the task.'
 
-    lines = [f"Task `{request_id}` outputs: {len(outputs)}"]
-    for item in outputs:
-        url = item.get('object_url')
-        if not url:
-            continue
+    lines = [f"Task `{request_id}` outputs: {len(media_outputs)}"]
+    for item in media_outputs:
+        url = item['object_url']
         ext = (item.get('output_ext') or '').lower()
         lines.append(f"![output]({url})" if ext in ('.png', '.jpg', '.jpeg', '.webp') else url)
+    for item in error_outputs:
+        err_type = item.get('error_type') or 'TASK_ERROR'
+        err_msg = item.get('error_msg') or 'Task failed with no downloadable output.'
+        lines.append(f"Task error ({err_type}): {err_msg}")
     if payload.get('expired_at'):
         lines.append(f"Links expire at {payload['expired_at']}; download them with -o if they are needed later.")
     if payload.get('saved_files'):
@@ -117,7 +129,7 @@ def cmd_outputs(rest: list[str]) -> None:
         print(payload['reply_markdown'])
     else:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
-    if not payload['ok'] or payload.get('download_error'):
+    if not payload['ok'] or payload.get('download_error') or (error_outputs and not media_outputs):
         raise SystemExit(1)
 
 
