@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 TESTS = Path(__file__).resolve().parent
 if str(TESTS) not in sys.path:
@@ -199,6 +201,28 @@ class TaskStatusAndOutputsTest(unittest.TestCase):
 
             sub = Path(tmp) / 'sub'
             self.assertEqual(api.output_destination(str(sub)).folder('..').resolve(), sub.resolve())
+            with mock.patch.dict(os.environ, {'BIZYAIR_OUTPUT_DIR': tmp}):
+                flat = api.new_run_dir('bizyair/z-image-turbo/text-to-image', 'r1')
+                self.assertEqual(flat.parent, Path(tmp).resolve())
+                self.assertIn('bizyair-z-image-turbo-text-to-image', flat.name)
+
+            cap = Path(tmp) / 'caption.txt'
+            res_txt = run_cli(['modelzoo-status', 'req-txt-1', '-o', str(cap)], FakeNet({
+                'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/req-txt-1': {'data': {'status': 'Success', 'outputs': {'texts': ['hello caption']}}},
+            }))
+            self.assertEqual(res_txt.code, 0, res_txt.err)
+            self.assertEqual(json.loads(res_txt.out)['saved_files'], [str(cap.resolve())])
+            self.assertEqual(cap.read_text(encoding='utf-8'), 'hello caption')
+
+            notes = Path(tmp) / 'notes.txt'
+            res_txts = run_cli(['modelzoo-status', 'req-txt-2', '-o', str(notes)], FakeNet({
+                'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/req-txt-2': {'data': {'status': 'Success', 'outputs': {'texts': ['one', 'two']}}},
+            }))
+            self.assertEqual(res_txts.code, 0, res_txts.err)
+            self.assertEqual(
+                json.loads(res_txts.out)['saved_files'],
+                [str((Path(tmp) / 'notes-01.txt').resolve()), str((Path(tmp) / 'notes-02.txt').resolve())],
+            )
 
             d = Path(tmp) / 'partial'
             two_items = [

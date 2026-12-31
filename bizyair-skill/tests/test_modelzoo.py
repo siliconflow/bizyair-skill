@@ -392,6 +392,28 @@ class ModelZooCardSummaryAndStatusTest(unittest.TestCase):
             self.assertEqual(res_u.code, 3, res_u.err)
             self.assertTrue(fact_line(res_u.out, 'PRICE')['usage_based'], name)
 
+        mp_price = envelope({'price_tables': [{'pricing_name': 'Output', 'unit_name': 'MP', 'pricing_values': ['40']}]})
+        res_mp, _ = self._card(price=mp_price, estimate='1')
+        self.assertEqual(res_mp.code, 3, res_mp.err)
+        self.assertEqual(
+            fact_line(res_mp.out, 'PRICE'),
+            {'basis': 'estimate', 'usd': 0.04, 'usage_based': True, 'tables': [{'name': 'Output', 'unit': 'MP', 'tiers': [{'usd': 0.04}]}]},
+        )
+        mp_submit = run_quoted(
+            self.base_args,
+            FakeNet({
+                **oss_upload_routes(),
+                f'https://meta.bizyair.ai/v1/modelzoo/detail/{ENDPOINT}': DETAIL,
+                f'https://pricing.bizyair.ai/v1/modelzoo/price_table/{ENDPOINT}': mp_price,
+                f'https://pricing.bizyair.ai/v1/modelzoo/indicative_price/{ENDPOINT}': {'data': {'result': '1'}},
+                'https://api.bizyair.ai/v1/wallet': _wallet_route([1000, 920]),
+                f'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/{ENDPOINT}': envelope({'request_id': 'req-mp-1'}),
+                'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/req-mp-1': envelope({'status': 'Success', 'outputs': {'images': ['https://files.test/out.png']}}),
+                'https://files.test/out.png': (200, PNG),
+            }),
+        )
+        self.assertEqual(mp_submit.code, 0, mp_submit.err)
+
         res_tbl, _ = self._card(estimate=None)
         self.assertEqual(res_tbl.code, 3, res_tbl.err)
         tbl_price = fact_line(res_tbl.out, 'PRICE')

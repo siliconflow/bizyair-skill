@@ -655,8 +655,9 @@ def output_destination(text: str) -> Output:
     return Output(path, named_file)
 
 def new_run_dir(slug: str | None, request_id: str | None=None) -> Path:
+    safe_slug = re.sub(r'[^0-9A-Za-z._-]+', '-', str(slug or '')).strip('.-') or 'run'
     token = re.sub(r'[^0-9A-Za-z._-]+', '-', str(request_id or '')).strip('.-') or str(time.time_ns())
-    run_dir = (resolve_output_root() / f"{time.strftime('%Y%m%d-%H%M%S')}-{slug or 'run'}-{token}").resolve()
+    run_dir = (resolve_output_root() / f"{time.strftime('%Y%m%d-%H%M%S')}-{safe_slug}-{token}").resolve()
     run_dir.mkdir(parents=True, exist_ok=True)
     return run_dir
 
@@ -714,7 +715,10 @@ def save_outputs(outputs: list[dict[str, Any]] | dict[str, Any] | None, out: Out
                 errors.append({'index': index, 'media_type': item.get('media_type'), 'url': item.get('object_url'), 'error': str(exc)})
         prefix = f'{out.path.stem}-text' if is_named_file else 'text'
         for index, text in enumerate(texts, start=1):
-            text_path = folder / f'{prefix}-{index:02d}.txt'
+            if is_named_file and not items:
+                text_path = out.path if len(texts) == 1 else out.path.with_name(f'{out.path.stem}-{index:02d}{out.path.suffix}')
+            else:
+                text_path = folder / f'{prefix}-{index:02d}.txt'
             try:
                 if not allow_overwrite and text_path.exists():
                     raise FileExistsError(f'output file already exists: {text_path}')
