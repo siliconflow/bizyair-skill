@@ -9,12 +9,12 @@ A community AI app is a ready-made form you fill in and run. It is billed by GPU
    - Otherwise run `cli.py pick-image "<keywords>"` or `cli.py pick-video "<keywords>"` once. Search matches names literally, so use short model or task words (`flux`, `qwen`, `wan`, `face swap`, `image to video`, `lip sync`, `upscale`), not descriptions. On 0 results, ask the user for another word or a link.
    - From here on, use the candidate's app execution ID or link.
    - To see what the app does, run `cli.py info <link or ID>`.
-2. Print the card. Write the prompt as `prompts.md` describes, then run `cli.py run <link or ID> --prompt "..." [--image ./in.png] [--param "key=value"]`. Without `--confirm-run` it prints the card and exits 3 without submitting. `cli.py prefill <link or ID>` takes the same options except `-o`, `--sync` and `--confirm-run`, and prints the same card, exiting 0. On `INVALID_PARAM` (exit 2), fix what `issues` lists and print the card again. A `SAMPLE_MEDIA_URL` issue means a media field still holds the app's demo file: ask the user for their file.
+2. Generate the quote card. Write the prompt using `image-prompts.md` for still images and editing, or `video-prompts.md` for video and audio, then run `cli.py run <link or ID> --prompt "..." [--image ./in.png] [--param "key=value"]`. It prints the card, GPU rate range, and (when runnable) a one-time `QUOTE_ID:<id>`, then exits 3 without submitting. `cli.py prefill <link or ID>` takes the same options except `-o` and `--sync`, prints the card without saving a quote, and exits 0. On `INVALID_PARAM` (exit 2), fix what `issues` lists and run again. A `SAMPLE_MEDIA_URL` issue means a media field still holds the app's demo file: ask the user for their file.
 3. Check the card.
    - "Current status" says whether the app can run.
-   - A field whose value is `(empty)` has no input yet. If the app needs it, get it from the user, then print the card again.
+   - A field whose value is `(empty)` has no input yet. If the app needs it, get it from the user, then generate a fresh quote.
    - The card lists every input field: its `--param` key, node name, label, type, value and options. A field you set says which flag set it, and a media field shows which file went into it.
-4. Submit. Tell the user the app and the rate range, then run the same command with `--confirm-run` added. It waits up to 15 minutes and downloads the outputs.
+4. Decide whether to ask first or proceed using `SKILL.md` ("Execution approval and billing"), sharing the app name and GPU rate range. When ready to run, execute `cli.py submit <quote_id>`. It waits up to 15 minutes and downloads the outputs.
 5. On success, show the printed run summary card (app, prompt, submitted parameters, inputs, time and cost, and saved `OUTPUT_FILE:` paths) as SKILL.md says; on failure or timeout, report from `RESULT:`.
 
 ## Input field rules
@@ -41,15 +41,15 @@ A community AI app is a ready-made form you fill in and run. It is billed by GPU
 | `run`, `prefill` | `--prompt`, `--param "key=value"` | See Input field rules |
 | | `--image`, `--audio`, `--video` | Local files |
 | | `--aspect-ratio`, `--resolution`, `--duration` (seconds), `--seed` or `--random-seed`, `--steps`, `--width`, `--height`, `--model-name` | Used only when the app has that field |
-| `run` | `-o <dir or file>` | Where to save outputs. A media file name such as `out.png` names the output file, and several outputs become `out-01.png`, `out-02.png`; any other path is a folder that gets a `<request_id>` folder inside. When iterating across revisions of the same asset, use incrementing version names (such as `clip-v1.mp4`, `clip-v2.mp4`) rather than overwriting earlier versions; `run.json` records `source_files` for lineage. See `tasks.md` |
-| `run` | `--sync` | Wait on the task instead of polling |
-| `run` | `--confirm-run` | Submit and charge |
+| `run` | `-o <dir or file>` | Where to save outputs. A media file name such as `out.png` names the output file, and several outputs become `out-01.png`, `out-02.png`; any other path is a folder that gets a `<request_id>` folder inside. An existing named output file from another run is left untouched and reported as a download error, so use incrementing version names such as `clip-v1.mp4` and `clip-v2.mp4` for revisions; `run.json` records `source_files` for lineage. See `tasks.md` |
+| `run` | `--sync` | Omit the async header on submit; still checks result status |
+| `submit <quote_id>` | `--api-key` | Submit a saved quote once and charge |
 
 Every command takes `--api-key`.
 
 ## Error handling
 
-- `run` times out or its outcome is unclear: take the `REQUEST_ID:` it printed to `tasks.md`.
+- `submit <quote_id>` times out or its outcome is unclear: take the `REQUEST_ID:` it printed to `tasks.md`.
 
 ## Limitations
 

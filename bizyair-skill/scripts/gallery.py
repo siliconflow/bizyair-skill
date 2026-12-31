@@ -487,11 +487,6 @@ def extract_page(result: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def current_user_id(api_key: str) -> str | None:
-    data = api.extract_result_data(request('GET', USER_INFO_URL, api_key)) or {}
-    return data.get('id') or data.get('user_id')
-
-
 def fetch_published_output_map(api_key: str, *, max_pages: int=5, page_size: int=50) -> tuple[dict[int, int], bool]:
     mapping: dict[int, int] = {}
     complete = True
@@ -650,7 +645,7 @@ def build_list_markdown(payload: dict[str, Any]) -> str:
         if scope == 'app-works' and total:
             lines.append(f'The endpoint reported {total} public works for this app but returned none.')
         elif scope == 'app-works':
-            lines.append('The endpoint returned 0 works: this means the current version ID has no public works associated, which does not mean exporting the workflow failed, and says nothing about app quality.')
+            lines.append('The endpoint returned 0 works: this means the current version ID has no public works associated, and says nothing about app quality.')
         elif payload.get('hint'):
             lines.append(str(payload['hint']))
         else:
@@ -700,7 +695,8 @@ def build_detail_markdown(payload: dict[str, Any]) -> str:
         lines.extend(['', 'Related resources:'])
         lines.extend(f'- {label}' for label in labels)
     if work.get('url'):
-        lines.extend(['', f"![Work {work.get('id')}]({work['url']})"])
+        media_line = f"![Work {work.get('id')}]({work['url']})" if work.get('kind') == 'image' else work['url']
+        lines.extend(['', media_line])
     if work.get('page_url'):
         lines.extend(['', f"Work page: {work['page_url']}"])
     return '\n'.join(lines) + '\n'
@@ -797,7 +793,7 @@ def cmd_gallery_app_works(rest: list[str]) -> None:
         'results': results,
     }
     if not results and not total:
-        payload['note'] = 'The endpoint returned 0 works: this means the current version ID has no public works associated; it does not mean exporting the workflow failed, and says nothing about app quality.'
+        payload['note'] = 'The endpoint returned 0 works: this means the current version ID has no public works associated; it says nothing about app quality.'
     payload['reply_markdown'] = build_list_markdown(payload)
     print(json.dumps(payload, ensure_ascii=False, indent=2) if args.reply_format == 'json' else payload['reply_markdown'])
 
@@ -905,7 +901,8 @@ def cmd_my_generated(rest: list[str]) -> None:
     types = args.types or ['WEBAPP', 'API']
 
     key = api.require_api_key(args.api_key)
-    user_id = current_user_id(key)
+    user_data = api.extract_result_data(api.require_ok(request('GET', USER_INFO_URL, key), 'my-profile generated')) or {}
+    user_id = user_data.get('id') or user_data.get('user_id')
     if not user_id:
         print('Cannot get user_id: first use `cli.py my-profile` to confirm the API Key is valid', file=sys.stderr)
         raise SystemExit(1)

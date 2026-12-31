@@ -14,19 +14,19 @@ Usage:
   python3 scripts/cli.py search "<keyword>"
   python3 scripts/cli.py search-workflows "<keyword>" [--sort "Recently"] [--limit 20]
   python3 scripts/cli.py info <link_or_id>
-  python3 scripts/cli.py download-workflow <link_or_id> [-o output path] [--version v1.0]
   python3 scripts/cli.py prefill <link_or_id> --prompt "xxx"
-  python3 scripts/cli.py run <app_id> --prompt "xxx" [--confirm-run]
+  python3 scripts/cli.py run <app_id> --prompt "xxx"            # print app card & save quote_id
   python3 scripts/cli.py pick-image "<keyword>"
   python3 scripts/cli.py pick-video "<keyword>"
   python3 scripts/cli.py batch-prefill --model <route> --batch-json '[...]'
   python3 scripts/cli.py batch-prefill --model <route> --batch-json-file ./batch.json
-  python3 scripts/cli.py batch-run --model <route> --batch-json '[...]' --confirm-run
+  python3 scripts/cli.py batch-run --model <route> --batch-json '[...]'   # validate & save batch quote_id
   python3 scripts/cli.py batch-status [<batch-dir-or-batch-status.json>]
   python3 scripts/cli.py modelzoo-list --keyword "flux"
   python3 scripts/cli.py modelzoo-detail <endpoint>
   python3 scripts/cli.py modelzoo-price <endpoint>
-  python3 scripts/cli.py modelzoo-run <endpoint> --param key=value [--image local.png] --confirm-run
+  python3 scripts/cli.py modelzoo-run <endpoint> --param key=value [--image local.png]
+  python3 scripts/cli.py submit <quote_id>             # execute a saved quote once
   python3 scripts/cli.py modelzoo-status <request_id>
   python3 scripts/cli.py modelzoo-md [--save] [--out dir]   # export the full ModelZoo catalog
   python3 scripts/cli.py app-md [--save] [--out dir]        # export the full community AI app catalog
@@ -62,7 +62,6 @@ Model hub, plan and account:
   python3 scripts/cli.py credits [--limit 20]
 
 Model publishing:
-  python3 scripts/cli.py model-repost --source-url https://huggingface.co/owner/repo --confirm-publish
   python3 scripts/cli.py model-publish -n model-name -t LoRA -p /path/a.safetensors \
     -b "FLUX.1 D" -cover cover.jpg -i "intro" [--public] [--dry-run] [--confirm-publish]
 """
@@ -126,11 +125,11 @@ _CLI_COMMANDS: dict[str, tuple[str | None, str, dict]] = {
     'pick-image': ('app', 'cmd_pick', {'modality': 'image'}),
     'pick-video': ('app', 'cmd_pick', {'modality': 'video'}),
     'search-workflows': (None, '_search_workflows', {}),
-    'download-workflow': ('workflow_download', 'main', {}),
     'modelzoo-list': (None, '_modelzoo_list', {}),
     'modelzoo-detail': (None, '_modelzoo_detail', {}),
     'modelzoo-price': (None, '_modelzoo_price', {}),
     'modelzoo-run': (None, '_modelzoo_run', {}),
+    'submit': (None, '_submit', {}),
     'modelzoo-status': (None, '_modelzoo_status', {}),
     'pick-modelzoo-image': (None, '_modelzoo_pick', {'modality': 'image'}),
     'pick-modelzoo-video': (None, '_modelzoo_pick', {'modality': 'video'}),
@@ -155,7 +154,6 @@ _CLI_COMMANDS: dict[str, tuple[str | None, str, dict]] = {
     'notifications': ('account', 'cmd_notifications', {}),
     'credits': ('account', 'cmd_credits', {}),
     'model-publish': ('publish', 'cmd_model_publish', {}),
-    'model-repost': ('repost', 'cmd_model_repost', {}),
 }
 
 
@@ -261,30 +259,44 @@ def _modelzoo_price(rest: list[str]):
 def _modelzoo_run(rest: list[str]):
     import modelzoo
     import api as _api
-    import run_report
+    import quotes
 
     run = modelzoo.parse_run_args(rest)
     key = _api.require_api_key(run["api_key"])
     plan = modelzoo.plan_modelzoo(key, run)
     common.exit_on_issues(plan["issues"])
-    endpoint, detail_data, output = run["endpoint"], plan["detail"], run["output"]
+    lines, price = modelzoo.card_with_price(key, plan)
+    quote = quotes.create_quote(kind="modelzoo", target=run["endpoint"], spec=modelzoo.quote_spec(run), price=price)
+    print("🧾 **ModelZoo confirmation card (not submitted yet)**")
+    print("\n".join(lines))
+    print("")
+    print("Change a value with `--param name=value`.")
+    print("")
+    print(quotes.quote_footer(quote['quote_id']))
+    sys.exit(3)
 
-    if not run["confirm"]:
-        print("🧾 **ModelZoo confirmation card (not submitted yet)**")
-        print("\n".join(modelzoo.card_lines(key, plan)))
-        print("")
-        print("Change a value with `--param name=value`. To submit, append `--confirm-run` to the same command.")
-        sys.exit(3)
 
+def _execute_modelzoo(key: str, quote: dict):
+    import modelzoo
+    import api as _api
+    import quotes
+    import run_report
     from concurrent.futures import ThreadPoolExecutor
+
+    run = modelzoo.run_from_spec(quote["spec"], key)
+    output = run["output"]
+    plan = modelzoo.plan_modelzoo(key, run)
+    common.exit_on_issues(plan["issues"])
+    endpoint, detail_data = run["endpoint"], plan["detail"]
 
     track_cost = not run_report.in_batch_child()
     if track_cost:
         with ThreadPoolExecutor(max_workers=2) as pool:
             bal_future = pool.submit(run_report.balance, key)
-            quote_future = pool.submit(modelzoo.get_indicative_price, key, endpoint, plan["payload"])
+            quote_future = pool.submit(modelzoo.quote_indicative_price, key, plan)
             balance_before = bal_future.result()
             quoted_credits = quote_future.result()
+        quotes.verify_live_price(quote["quote_id"], quote.get("quoted_usd"), quoted_credits)
     else:
         balance_before = None
         quoted_credits = None
@@ -301,6 +313,7 @@ def _modelzoo_run(rest: list[str]):
         }, ensure_ascii=False), file=sys.stderr)
         sys.exit(1)
 
+    quotes.claim_quote(quote["quote_id"])
     print(f"Submitting task: {endpoint}")
     print(f"Parameters: {json.dumps(payload, ensure_ascii=False)[:500]}")
 
@@ -321,23 +334,33 @@ def _modelzoo_run(rest: list[str]):
     ok = status == "Success"
 
     local_inputs = [path for kind in ("images", "audios", "videos") for path in (plan["media"].get(kind) or [])]
+    def _save_run() -> dict:
+        try:
+            return _api.save_outputs(
+                outputs,
+                output,
+                request_id,
+                slug=endpoint,
+                endpoint=endpoint,
+                prompt=plan["normalized"].get("prompt"),
+                params=payload,
+                source_files=local_inputs,
+            )
+        except Exception as exc:
+            return {
+                "saved_files": [],
+                "manifest_path": None,
+                "download_errors": [{"index": 0, "media_type": "manifest", "error": str(exc)}],
+            }
+
     with ThreadPoolExecutor(max_workers=2) as pool:
         after_future = pool.submit(run_report.balance, key) if track_cost else None
-        manifest = _api.save_outputs(
-            outputs,
-            output,
-            request_id,
-            slug=endpoint,
-            endpoint=endpoint,
-            prompt=plan["normalized"].get("prompt"),
-            params=payload,
-            source_files=local_inputs,
-        ) if ok else {}
+        manifest = _save_run() if ok else {}
     balance_after = after_future.result() if after_future else None
 
     facts = run_report.result_facts(
         status=status, model=detail_data.get("display_name") or endpoint, id=endpoint, request_id=request_id,
-        millis=(final.get("cost_times") or {}).get("total_cost_time"), message=final.get("message"),
+        millis=(final.get("cost_times") or {}).get("total_cost_time"), message=final.get("message") or final.get("error"),
         error_code=final.get("error_code"), before=balance_before, after=balance_after,
         quoted_credits=quoted_credits, batch_child=not track_cost,
         next=f"modelzoo-status {request_id} -o {output.path if output else '<dir>'}")
@@ -358,10 +381,35 @@ def _modelzoo_run(rest: list[str]):
             facts=facts, prompt=prompt_text, params=param_pairs, inputs=input_names,
             saved_files=manifest.get("saved_files") or [], output_urls=output_urls,
         ))
-        for error in manifest.get("download_errors") or []:
+        download_errors = manifest.get("download_errors") or []
+        for error in download_errors:
             print(f"  [download_error] {json.dumps(error, ensure_ascii=False)}", file=sys.stderr)
+        if download_errors:
+            print(f"  [download_hint] Outputs remain available; retry with: cli.py modelzoo-status {request_id} -o <dir>", file=sys.stderr)
     else:
         sys.exit(1)
+
+
+def _submit(rest: list[str]):
+    import api as _api
+    import app as _app
+    import batch as _batch
+    import quotes
+
+    p = cliargs.parser('submit', reply_format=False)
+    p.add_argument('quote_id', help='One-time QUOTE_ID returned by modelzoo-run, run, or batch-run')
+    args = p.parse_args(rest)
+    quote = quotes.load_quote(args.quote_id)
+    key = _api.require_api_key(args.api_key)
+    kind = quote.get('kind')
+    if kind == 'modelzoo':
+        _execute_modelzoo(key, quote)
+    elif kind == 'app':
+        _app.execute_app_quote(key, quote)
+    elif kind == 'batch':
+        _batch.execute_batch_quote(key, quote, api_key_arg=args.api_key)
+    else:
+        quotes.fail('QUOTE_INVALID', f'Unknown quote kind: {kind!r}', quote_id=quote.get('quote_id'))
 
 
 def _modelzoo_status(rest: list[str]):
@@ -376,8 +424,11 @@ def _modelzoo_status(rest: list[str]):
     result = _api.require_ok(modelzoo.query_task(key, request_id), 'modelzoo-status')
     data = (result.get("data") or {}).get("data") or result.get("data") or {}
     if args.output and data.get("status") == "Success":
-        manifest = _api.save_outputs(data.get("outputs"), args.output, request_id)
-        data = {**data, **{k: manifest[k] for k in ("saved_files", "manifest_path", "download_errors")}}
+        try:
+            manifest = _api.save_outputs(data.get("outputs"), args.output, request_id)
+            data = {**data, **{k: manifest[k] for k in ("saved_files", "manifest_path", "download_errors")}}
+        except Exception as exc:
+            data = {**data, "saved_files": [], "manifest_path": None, "download_errors": [{"index": 0, "media_type": "manifest", "error": str(exc)}]}
     _dump_json(data, value_limit=None if args.full else DEFAULT_VALUE_LIMIT)
     if data.get("download_errors"):
         sys.exit(1)

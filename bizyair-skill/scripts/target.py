@@ -14,7 +14,6 @@ PAGES = {
 
 ACCEPTS = {
     'info': {'app', 'model', 'my_model', 'number'},
-    'download-workflow': {'app', 'model', 'my_model', 'number'},
     'prefill': {'app', 'model', 'number'},
     'run': {'app', 'model', 'number'},
     'gallery-app-works': {'app', 'model', 'number'},

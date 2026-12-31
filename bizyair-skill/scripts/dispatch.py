@@ -29,18 +29,12 @@ def cmd_batch(rest: list[str], *, command: str) -> None:
     p.add_argument('--batch-concurrency', type=cliargs.positive_int)
     p.add_argument('--batch-concurrency-approved', action='store_true')
     p.add_argument('--batch-task-count-approved', action='store_true')
-    if command == 'batch-run':
-        p.add_argument('--confirm-run', action='store_true')
     args = p.parse_args(rest)
     if command == 'batch-prefill':
         batch.handle_batch_prefill(args)
         return
-    if not args.confirm_run:
-        batch.handle_batch_prefill(args)
-        sys.stdout.flush()
-        print(json.dumps({'error': 'CONFIRM_REQUIRED', 'message': 'Nothing was submitted. After reviewing the parameter card above, rerun the same command with --confirm-run at the end.'}, ensure_ascii=False), file=sys.stderr)
-        sys.exit(3)
-    batch.handle_batch_run(args)
+    batch.handle_batch_quote(args)
+    sys.exit(3)
 
 
 def cmd_batch_status(rest: list[str]) -> None:

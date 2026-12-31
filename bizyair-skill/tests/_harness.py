@@ -118,6 +118,8 @@ def _decode_request_body(req):
     raw = getattr(req, 'data', None)
     if not raw:
         return None
+    if hasattr(raw, 'read'):
+        raw = raw.read()
     if isinstance(raw, (bytes, bytearray)):
         ct = (req.get_header('Content-type') or '').lower()
         if 'json' in ct or raw[:1] in (b'{', b'['):
@@ -283,8 +285,42 @@ def fact_line(text: str, prefix: str) -> dict | None:
     return None
 
 
+def extract_quote_id(text: str) -> str | None:
+    match = re.search(r'^QUOTE_ID:(q_[0-9a-f]{8})\s*$', text, re.M)
+    if match:
+        return match.group(1)
+    stripped = text.lstrip()
+    if stripped.startswith('{'):
+        try:
+            payload = json.loads(stripped)
+            if isinstance(payload, dict) and isinstance(payload.get('quote_id'), str):
+                return payload['quote_id']
+        except json.JSONDecodeError:
+            pass
+    return None
+
+
+def run_quoted(quote_argv: list[str], net, *, env: dict[str, str | None] | None = None, config: dict | None = None,
+               cwd: str | Path | None = None, patches=(), submit_net=None,
+               submit_env: dict[str, str | None] | None = None, submit_patches=None) -> SimpleNamespace:
+    with tempfile.TemporaryDirectory() as shared_state:
+        base_env = dict(env or {})
+        base_env.setdefault('BIZYAIR_STATE_DIR', shared_state)
+        quote_res = run_cli(quote_argv, net, env=base_env, config=config, cwd=cwd, patches=patches)
+        if quote_res.code != 3:
+            return quote_res
+        qid = extract_quote_id(quote_res.out)
+        assert qid, f'Expected QUOTE_ID in quote step output:\n{quote_res.out}\n{quote_res.err}'
+        step2_env = {**base_env, **(submit_env or {})}
+        step2_patches = patches if submit_patches is None else submit_patches
+        return run_cli(['submit', qid], net if submit_net is None else submit_net, env=step2_env, config=config, cwd=cwd, patches=step2_patches)
+
+
 def cli_commands() -> set[str]:
     result = run_cli(['--help'])
     assert result.code == 0, result.err
-    return set(re.findall(r'^\s+python3 scripts/cli\.py ([a-z][a-z0-9-]*)', result.out, re.M))
+    help_cmds = set(re.findall(r'^\s+python3 scripts/cli\.py ([a-z][a-z0-9-]*)', result.out, re.M))
+    dispatch_cmds = set(cli._CLI_COMMANDS)
+    assert help_cmds == dispatch_cmds, f'cli --help and _CLI_COMMANDS differ: {help_cmds ^ dispatch_cmds}'
+    return dispatch_cmds
 

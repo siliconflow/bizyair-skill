@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="bizyair-skill/assets/hero.webp" alt="BizyAir Skill — Make it. Just ask." width="100%">
+  <img src="bizyair-skill/assets/hero.webp" alt="BizyAir Skill: Make it. Just ask." width="100%">
 </p>
 
 <h1 align="center">BizyAir Skill</h1>
@@ -7,22 +7,15 @@
 <p align="center"><strong>Create images, videos, and audio with your agent in natural language.</strong></p>
 <p align="center">One prompt in. Transparent pricing. Finished files saved locally.</p>
 
----
-
-BizyAir turns your agent into a creative studio. Describe what you want in natural language. It selects a suitable
-model, fills in the parameters, shows transparent pricing in US dollars, waits for the result, and saves the finished
-file locally with a full run summary.
-
-No model shopping. No prompt engineering. No surprise reruns.
-
-## Core capabilities
+## Capabilities
 
 | Area | What you can do |
 |---|---|
 | Image generation | Text-to-image, image-to-image, editing, background removal, canvas expansion, watermark removal |
 | Video generation | Text-to-video, image-to-video, first/last frame, audio-driven and multi-shot video |
 | Audio generation | Natural voiceovers, voice cloning, sound effects, and music |
-| Models, AI apps & workflows | Direct access to 300+ live models, community AI apps, ComfyUI workflows, and batch runs |
+| Models, AI apps & workflows | 300+ live models, community AI apps, and ComfyUI workflows |
+| Batch generation | Run multiple prompts or inputs in parallel across models or AI apps, each saved to its own folder |
 
 Also supports balance and billing checks, browsing the works gallery, and publishing models. The catalog updates live,
 and the agent picks from what is online.
@@ -33,47 +26,15 @@ and the agent picks from what is online.
   <img src="bizyair-skill/assets/model-shelf.svg" alt="Seedream 5.5, FLUX 3, Nano Banana 3, Qwen Image 3.0, Midjourney V8.2, GPT Image 2.6, Kling 4.0, Veo 3.1, Wan 2.7, Seedance 2.0, Vidu Q4, PixVerse V6, MiniMax Voice, Tripo 3D, plus 300+ more models, AI apps, and workflows." width="100%">
 </p>
 
-Choose from 300+ live models — including **Seedream 5.5**, **FLUX 3**, **Nano Banana 3**, **Qwen Image 3.0**,
+Choose from 300+ live models, including **Seedream 5.5**, **FLUX 3**, **Nano Banana 3**, **Qwen Image 3.0**,
 **Midjourney V8.2**, **GPT Image 2.6**, **Kling 4.0**, **Veo 3.1**, **Wan 2.7**, **Seedance 2.0**, **Vidu Q4**,
-**PixVerse V6**, **MiniMax Voice**, and **Tripo 3D** — alongside community AI apps and ComfyUI workflows.
+**PixVerse V6**, **MiniMax Voice**, and **Tripo 3D**, alongside community AI apps and ComfyUI workflows.
 
 ## Workflow
 
 <p align="center">
   <img src="bizyair-skill/assets/how-it-works.svg" alt="How BizyAir works: ask in natural language, see model and price, run in cloud, receive saved file." width="100%">
 </p>
-
-Clear pricing before money is spent, and one confirmation per run.
-
-## Key highlights
-
-**Natural language in, full parameters out.**  
-Describe your goal in natural language. The agent selects a matching model or app, crafts the prompt, and fills in
-the parameters. You can steer the direction or iterate across versions at any time.
-
-**Intent-aware confirmation and transparent US dollar pricing.**  
-When your request is already clear and ready to execute, the agent states the chosen model and price and runs right
-away. When choices remain open (model, budget, style, or parameters) or you only ask for options and quotes, the agent
-shows a parameter card and waits for your confirmation before spending.
-
-**One confirmation, one run.**  
-The agent never silently reruns a paid task on its own. Each new revision saves as a separate versioned file so
-earlier results are preserved.
-
-**Automatic download, run summary, and resumable tasks.**  
-The agent waits for completion, downloads outputs locally, and reports the model, prompt, parameters, elapsed time,
-and cost. If a session disconnects, the task can be resumed by request ID without paying twice.
-
-## Batch generation
-
-Need a full set of variations? Provide one brief and a list of prompts or input images using the same model or app.
-
-- **Parallel execution** — submits multiple tasks together across models or AI apps, with higher concurrency for
-  BizyAir members.
-- **Isolated per-task results** — each task gets its own status and output folder; a single failure leaves completed
-  results intact, and inspecting or resuming a batch never re-charges finished tasks.
-- **Single approval card** — review one combined confirmation card before the batch starts, then check progress
-  whenever convenient.
 
 ## Quick install
 
@@ -99,13 +60,9 @@ Or start from scratch:
 
 ## Requirements
 
-- **BizyAir account and API key:** requires an account at [bizyair.ai](https://www.bizyair.ai) with `BIZYAIR_API_KEY`
-  set in your environment or saved in `~/.config/bizyair/api_key`; usage is billed in US dollars (`$`).
-- **Python runtime:** Python 3.9+ (3.10+ recommended), standard library only with zero `pip install` dependencies.
-- **Compatible agent:** any AI agent capable of loading a skill folder and running local shell commands.
-- **Local storage:** outputs are saved locally; remote download URLs expire, so keep your downloaded files.
-- **No remote cancel:** the public API has no cancel endpoint; if a submit response is unclear, the agent checks task
-  status before retrying to prevent duplicate charges.
+- A [bizyair.ai](https://www.bizyair.ai) account and API key (billed in USD)
+- Python 3.9+ (standard library only, no `pip install`)
+- Any AI agent that can load skills and run local shell commands
 
 ## Developer reference
 
@@ -121,15 +78,15 @@ python3 scripts/cli.py check
 # Show featured image models
 python3 scripts/cli.py image-menu
 
-# Find an endpoint, preview the card, then run after confirmation
+# Find an endpoint, generate a one-time quote card, then submit by QUOTE_ID
 python3 scripts/cli.py pick-modelzoo-image "remove background"
 python3 scripts/cli.py modelzoo-run <endpoint> --param image_urls="https://..."
-python3 scripts/cli.py modelzoo-run <endpoint> --param image_urls="https://..." --confirm-run
+python3 scripts/cli.py submit <quote_id>
 
-# Inspect and run an AI app (card first, then --confirm-run)
+# Inspect and run an AI app (quote card first, then submit by QUOTE_ID)
 python3 scripts/cli.py info <id-or-url>
 python3 scripts/cli.py run <id-or-url> --image ./input.jpg
-python3 scripts/cli.py run <id-or-url> --image ./input.jpg --confirm-run
+python3 scripts/cli.py submit <quote_id>
 
 # Resume or download a task
 python3 scripts/cli.py status <request_id>
@@ -173,13 +130,13 @@ monitoring; see [`references/batch.md`](bizyair-skill/references/batch.md).
 
 - **No key:** menus, `browse`, `models`, `model-types`, `search`, `search-workflows`, `pick-image` / `pick-video`,
   `batch-status`.
-- **Key required:** task runs (`run`, `prefill`, `modelzoo-run`, batch), account reads/writes, `upload`,
-  `status` / `outputs`, `download-workflow`.
+- **Key required:** task runs (`run`, `prefill`, `modelzoo-run`, `batch-run`, `submit`), account reads/writes, `upload`,
+  `status` / `outputs`.
 - **Public but skill-gated:** `gallery*` reads, `modelzoo-list/detail/price`, `pick-modelzoo-*`, `info`,
   `model-detail`, `app-md`, `modelzoo-md` (the skill requires a key by default as a safety guard).
-- One confirmation authorizes one submission; automatic app-submit retry is disabled (`WEBAPP_RETRY_LIMIT=0`).
+- Every paid run uses a one-time `QUOTE_ID` submitted via `cli.py submit <quote_id>`; paid submissions are never retried automatically.
 - If a response is missing, check `status`, `modelzoo-status`, or `batch-status` before resubmitting.
-- AI-app search and workflow search are capped at one round per source.
+- Workflow search uses one exact keyword. AI-app picking may try a few bounded keyword variants before it stops.
 - Command output, menus, and reports default to English while the agent replies in the user's language.
 
 For the module map read [`bizyair-skill/SKILL.md`](bizyair-skill/SKILL.md); every command is in the

@@ -32,6 +32,7 @@ class CheckAuthTest(unittest.TestCase):
             self.assertEqual(res_env.code, 1)
             payload_env = json.loads(res_env.out)
             self.assertEqual((payload_env['status'], payload_env['source']), ('invalid_key', 'env'))
+            self.assertEqual(net_env.header(0, 'Authorization'), 'Bearer sk-stale1234')
 
             key_file.write_text('  \n# empty\n', encoding='utf-8')
             net_cfg = FakeNet()
@@ -51,7 +52,7 @@ class CheckAuthTest(unittest.TestCase):
         bad_net = FakeNet({'https://api.bizyair.ai/v1/wallet': envelope({'recharge_balance_amount': '12.5', 'gift_balance_amount': 'n/a'})})
         bad_res = run_cli(['check'], bad_net)
         self.assertEqual(bad_res.code, 1)
-        self.assertNotEqual(json.loads(bad_res.out)['status'], 'ok')
+        self.assertEqual(json.loads(bad_res.out)['status'], 'balance_unreadable')
 
         neg_net = FakeNet({'https://api.bizyair.ai/v1/wallet': envelope({'gift_balance': -16})})
         neg_res = run_cli(['check', '--api-key', 'sk-test'], neg_net)
@@ -71,9 +72,21 @@ class WalletPlanCreditsTest(unittest.TestCase):
             with self.subTest(wallet_data=wallet_data):
                 res_json = run_cli(['wallet', '--reply-format', 'json'], FakeNet({'https://api.bizyair.ai/v1/wallet': envelope(wallet_data)}))
                 self.assertEqual(res_json.code, 0, res_json.err)
-                wallet = json.loads(res_json.out)['wallet']
+                payload = json.loads(res_json.out)
+                self.assertNotIn('verdict', payload)
+                wallet = payload['wallet']
                 self.assertEqual(wallet['total_balance'], expected_total)
                 self.assertEqual(wallet['total_usd'], expected_usd)
+
+        overdrawn = run_cli(
+            ['wallet', '--reply-format', 'json'],
+            FakeNet({'https://api.bizyair.ai/v1/wallet': envelope({'recharge_balance_amount': -500, 'gift_balance_amount': 0})}),
+        )
+        self.assertEqual(overdrawn.code, 0, overdrawn.err)
+        od_payload = json.loads(overdrawn.out)
+        self.assertEqual(od_payload['wallet']['total_usd'], '-$0.500')
+        self.assertIn('verdict', od_payload)
+        self.assertTrue('overdrawn' in od_payload['verdict'].lower() or 'overdraft' in od_payload['verdict'].lower(), od_payload['verdict'])
 
         res_md = run_cli(
             ['wallet'],
@@ -84,23 +97,6 @@ class WalletPlanCreditsTest(unittest.TestCase):
             self.assertIn(usd, res_md.out)
         self.assertNotIn('26,379', res_md.out)
         self.assertNotIn('credits', res_md.out.lower())
-
-    def test_wallet_verdict_only_appears_when_overdrawn(self) -> None:
-        normal = run_cli(
-            ['wallet', '--reply-format', 'json'],
-            FakeNet({'https://api.bizyair.ai/v1/wallet': envelope({'recharge_balance_amount': 100000, 'gift_balance_amount': 0})}),
-        )
-        self.assertEqual(normal.code, 0, normal.err)
-        self.assertNotIn('verdict', json.loads(normal.out))
-
-        overdrawn = run_cli(
-            ['wallet', '--reply-format', 'json'],
-            FakeNet({'https://api.bizyair.ai/v1/wallet': envelope({'recharge_balance_amount': -500, 'gift_balance_amount': 0})}),
-        )
-        self.assertEqual(overdrawn.code, 0, overdrawn.err)
-        payload = json.loads(overdrawn.out)
-        self.assertIn('verdict', payload)
-        self.assertTrue('overdrawn' in payload['verdict'].lower() or 'overdraft' in payload['verdict'].lower(), payload['verdict'])
 
     def test_plan_sums_recharged_and_gift_with_expiry_and_hides_credits(self) -> None:
         routes = {
@@ -128,6 +124,22 @@ class WalletPlanCreditsTest(unittest.TestCase):
             self.assertIn(token, res_md.out)
         self.assertNotIn('credits', res_md.out.lower())
 
+        routes_override = {
+            'https://meta.bizyair.ai/v1/user/plan_overview': envelope({
+                'wallet': {'recharge_balance': 0, 'gift_balance': 1000},
+                'plan': {
+                    'effective_level': 30,
+                    'effective_display_name': 'Silver',
+                    'auto_level': 1,
+                    'auto_display_name': 'Basic',
+                },
+                'next_tier': {'level': 10, 'display_name': 'Iron', 'min_amount_usd_cents': 5000, 'need_recharge_usd_cents': 5000},
+            }),
+        }
+        res_override = run_cli(['plan'], FakeNet(routes_override))
+        self.assertEqual(res_override.code, 0, res_override.err)
+        self.assertIn('Next auto tier: Iron', res_override.out)
+
     def test_credits_history_displays_usd_without_comma_credits(self) -> None:
         routes = {
             'https://finance.bizyair.ai/v1/credits': envelope({
@@ -142,20 +154,21 @@ class WalletPlanCreditsTest(unittest.TestCase):
         self.assertNotIn('26,379', result.out)
         self.assertNotIn('credits', result.out.lower())
 
-
-class NotificationsTest(unittest.TestCase):
-    def test_notification_type_two_is_labeled_credits(self) -> None:
+    def test_notifications_markdown_shows_unread_breakdown_by_type(self) -> None:
         routes = {
             'https://meta.bizyair.ai/v1/notifications': envelope({
+                'list': [{'id': 1, 'type': 102, 'title': 'Forked your model', 'created_at': '2026-12-24T00:00:00Z'}],
                 'total': 1,
-                'notifications': [{'id': 1, 'type': 2, 'title': 'Redeemed successfully'}],
             }),
-            'https://meta.bizyair.ai/v1/notifications/unread_count': envelope({'unread_count': 1}),
+            'https://meta.bizyair.ai/v1/notifications/unread_count': envelope({
+                'types': [102, 101, 2, 1],
+                'counts': [2, 1, 1, 0],
+            }),
         }
-        result = run_cli(['notifications', '--reply-format', 'json'], FakeNet(routes))
+        result = run_cli(['notifications'], FakeNet(routes))
         self.assertEqual(result.code, 0, result.err)
-        items = json.loads(result.out)['results']
-        self.assertEqual(items[0]['type_label'], 'Credits')
+        self.assertIn('4 unread (Favorite 2, Like 1, Credits 1)', result.out)
+        self.assertNotIn('System 0', result.out)
 
 
 if __name__ == '__main__':

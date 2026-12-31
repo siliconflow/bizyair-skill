@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import sys
 import unittest
+import urllib.parse
 from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
@@ -59,7 +60,7 @@ class ProfileEditTest(unittest.TestCase):
         self.assertEqual(len(puts), 1)
         return [(item['social_icon'], item['social_url']) for item in puts[0]['homepages']]
 
-    def test_changing_adding_and_removing_one_platform_keeps_the_others(self) -> None:
+    def test_changing_adding_removing_and_clearing_homepages(self) -> None:
         self.assertEqual(
             self._sent_links('--homepage', 'github=https://github.com/new'),
             [('github', 'https://github.com/new'), ('x', 'https://x.com/me')],
@@ -73,22 +74,19 @@ class ProfileEditTest(unittest.TestCase):
             [('github', 'https://github.com/old'), ('x', 'https://x.com/me'), ('other', 'https://example.com/me')],
         )
         self.assertEqual(self._sent_links('--homepage', 'x='), [('github', 'https://github.com/old')])
-
-    def test_clear_homepages_clears_or_replaces_all(self) -> None:
         self.assertEqual(self._sent_links('--clear-homepages'), [])
         self.assertEqual(
             self._sent_links('--clear-homepages', '--homepage', 'github=https://github.com/new'),
             [('github', 'https://github.com/new')],
         )
 
-    def test_preview_exits_3_without_put_and_shows_links(self) -> None:
-        result, puts, _ = self._edit('--homepage', 'github=https://github.com/new')
-        self.assertEqual(result.code, 3)
-        self.assertEqual(puts, [])
+    def test_preview_and_confirm_submit_all_fields(self) -> None:
+        preview, preview_puts, _ = self._edit('--homepage', 'github=https://github.com/new')
+        self.assertEqual(preview.code, 3)
+        self.assertEqual(preview_puts, [])
         for url in ('https://x.com/me', 'https://github.com/old', 'https://github.com/new'):
-            self.assertIn(url, result.out)
+            self.assertIn(url, preview.out)
 
-    def test_all_fields_submitted_with_confirm(self) -> None:
         empty_profile = {'id': 'u1', 'nick_name': 'Old', 'description': '', 'avatar': '', 'homepages': []}
         result, puts, _ = self._edit(
             '--nickname', 'New',
@@ -157,7 +155,7 @@ class ProfileListsTest(unittest.TestCase):
                 net = FakeNet()
                 result = run_cli(argv, net)
                 self.assertEqual(result.code, 2, result.err)
-                self.assertIn('SORT_NOT_SUPPORTED', result.err)
+                self.assertEqual(json.loads(result.err)['error'], 'SORT_NOT_SUPPORTED')
                 self.assertEqual(net.requests, [])
 
         routes = {
@@ -165,15 +163,15 @@ class ProfileListsTest(unittest.TestCase):
             'https://meta.bizyair.ai/v1/creations/my': envelope({'list': [], 'total': 0}),
             'https://meta.bizyair.ai/v1/userspace/7/bizy_models': envelope({'list': [], 'total': 0}),
         }
-        for argv, expected_sort in (
-            (['my-profile', 'published', '--kind', 'creation', '--sort', 'Recommend'], 'Recommend'),
-            (['my-profile', 'published', '--sort', 'Recently'], 'Recently'),
+        for argv, expected_sort, expected_calls in (
+            (['my-profile', 'published', '--kind', 'creation', '--sort', 'Recommend'], 'Recommend', 1),
+            (['my-profile', 'published', '--sort', 'Recently'], 'Recently', 2),
         ):
             with self.subTest(argv=argv):
                 net = FakeNet(routes)
                 result = run_cli(argv, net)
                 self.assertEqual(result.code, 0, result.err)
-                self.assertIn(expected_sort, net.query_values('sort'))
+                self.assertEqual(net.query_values('sort'), [expected_sort] * expected_calls)
 
     def test_empty_forked_and_missing_total_never_render_none(self) -> None:
         routes_forked = {
@@ -199,6 +197,34 @@ class ProfileListsTest(unittest.TestCase):
         res_missing = run_cli(['my-profile', 'published'], FakeNet(routes_missing_total))
         self.assertEqual(res_missing.code, 0, res_missing.err)
         self.assertNotIn('None', res_missing.out)
+
+    def test_published_kind_filter_scans_past_first_page_before_slicing(self) -> None:
+        page1 = [{'id': i, 'name': f'Model {i}', 'type': 'Lora', 'versions': [{'id': 100 + i}]} for i in range(1, 51)]
+        page2 = [
+            {'id': 51, 'name': 'App One', 'type': 'Application', 'versions': [{'id': 201}]},
+            {'id': 52, 'name': 'App Two', 'type': 'Application', 'versions': [{'id': 202}]},
+            {'id': 53, 'name': 'App Three', 'type': 'Application', 'versions': [{'id': 203}]},
+        ]
+
+        def models_answer(_method: str, url: str, _body):
+            page = int((urllib.parse.parse_qs(urllib.parse.urlparse(url).query).get('current') or ['1'])[0])
+            return envelope({'list': page1 if page == 1 else page2, 'total': 53})
+
+        routes = {
+            'https://meta.bizyair.ai/v1/user/info': envelope({'id': 'u1', 'nick_name': 'me'}),
+            'https://meta.bizyair.ai/v1/userspace/u1/bizy_models': models_answer,
+        }
+        res_all = run_cli(['my-profile', 'published', '--kind', 'app', '--limit', '50', '--reply-format', 'json'], FakeNet(routes))
+        self.assertEqual(res_all.code, 0, res_all.err)
+        data_all = json.loads(res_all.out)
+        self.assertEqual([a['name'] for a in data_all['groups']['app']], ['App One', 'App Two', 'App Three'])
+        self.assertNotIn('raise --limit for more', data_all['reply_markdown'])
+
+        res_cap = run_cli(['my-profile', 'published', '--kind', 'app', '--limit', '2', '--reply-format', 'json'], FakeNet(routes))
+        self.assertEqual(res_cap.code, 0, res_cap.err)
+        data_cap = json.loads(res_cap.out)
+        self.assertEqual([a['name'] for a in data_cap['groups']['app']], ['App One', 'App Two'])
+        self.assertIn('raise --limit for more', data_cap['reply_markdown'])
 
 
 if __name__ == '__main__':

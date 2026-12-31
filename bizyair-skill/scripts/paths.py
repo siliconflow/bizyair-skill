@@ -110,6 +110,10 @@ def resolve_batch_runs_dir() -> Path:
     return (resolve_runtime_root() / "batch_runs").resolve()
 
 
+def resolve_quotes_dir() -> Path:
+    return (resolve_runtime_root() / "quotes").resolve()
+
+
 def resolve_output_root() -> Path:
     output_override = os.environ.get(OUTPUT_DIR_ENV, "").strip()
     if output_override:
@@ -134,10 +138,11 @@ def resolve_batch_outputs_dir() -> Path:
 
 def protected_output_roots() -> list[Path]:
     roots = [SKILL_ROOT]
-    try:
-        roots.append(resolve_batch_runs_dir())
-    except Exception:
-        pass
+    for resolver in (resolve_batch_runs_dir, resolve_quotes_dir):
+        try:
+            roots.append(resolver())
+        except Exception:
+            pass
     return [root.resolve() for root in roots]
 
 

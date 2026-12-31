@@ -25,6 +25,7 @@ from _harness import (  # noqa: E402
     modelzoo_routes,
     oss_upload_routes,
     run_cli,
+    run_quoted,
 )
 
 BATCH_CONFIG = {'batch': {'max_concurrency': 3, 'max_tasks': 5}}
@@ -51,7 +52,7 @@ class _BatchFiles(unittest.TestCase):
 
 
 class BatchParityTest(_BatchFiles):
-    def test_four_paths_report_the_same_issues_and_batch_names_bad_task(self) -> None:
+    def test_three_paths_report_the_same_issues_and_batch_names_bad_task(self) -> None:
         a, b, c, missing = self.a, self.b, self.c, self.missing
         cases = [
             ('example media left', 'modelzoo-run', BG, [], {}, ['SAMPLE_MEDIA_URL']),
@@ -67,9 +68,8 @@ class BatchParityTest(_BatchFiles):
             batch_json = json.dumps([task])
             paths = {
                 'card': [command, target, *argv],
-                'submit': [command, target, *argv, '--confirm-run'],
                 'batch card': ['batch-prefill', '--model', target, '--batch-json', batch_json],
-                'batch submit': ['batch-run', '--model', target, '--batch-json', batch_json, '--confirm-run'],
+                'batch quote': ['batch-run', '--model', target, '--batch-json', batch_json],
             }
             seen = {}
             for path, path_argv in paths.items():
@@ -84,23 +84,36 @@ class BatchParityTest(_BatchFiles):
             with self.subTest(case=name, compare='all paths'):
                 self.assertEqual(len({json.dumps(v, sort_keys=True) for v in seen.values()}), 1, seen)
 
-        res_bad = run_cli(['batch-run', '--model', BG, '--batch-json', json.dumps([{'image': a}, {'image': missing}]), '--confirm-run'], FakeNet(_routes()))
-        payload, _ = json.JSONDecoder().raw_decode(res_bad.err[res_bad.err.find('{'):])
-        self.assertEqual((res_bad.code, payload['task_index']), (2, 2))
+        bad_tasks = json.dumps([{'image': a}, {'label': 'bad-photo-task', 'image': missing}])
+        for cmd, expected_phase in (('batch-prefill', 'batch_prefill'), ('batch-run', 'batch_run')):
+            with self.subTest(bad_task_cmd=cmd):
+                res_bad = run_cli([cmd, '--model', BG, '--batch-json', bad_tasks], FakeNet(_routes()))
+                payload, _ = json.JSONDecoder().raw_decode(res_bad.err[res_bad.err.find('{'):])
+                self.assertEqual((res_bad.code, payload['task_index'], payload['label'], payload['phase']), (2, 2, 'bad-photo-task', expected_phase))
 
-    def _batch_child(self, target: str, task: dict, routes: dict | None = None) -> list[str]:
-        res = run_cli(['batch-run', '--model', target, '--batch-json', json.dumps([task]), '--confirm-run'], FakeNet(routes or _routes()))
+    def _batch_child(self, target: str, task: dict, state_dir: Path, routes: dict | None = None) -> list[str]:
+        res = run_quoted(
+            ['batch-run', '--model', target, '--batch-json', json.dumps([task])],
+            FakeNet(routes or _routes()),
+            env={'BIZYAIR_STATE_DIR': str(state_dir)},
+        )
         self.assertEqual(res.code, 0, res.err[:400])
-        return json.loads(res.out)['tasks'][0]['command'][2:]
+        cmd = json.loads(res.out)['tasks'][0]['command'][2:]
+        self.assertEqual(cmd[0], 'submit')
+        return cmd
 
     def test_batch_child_sends_identical_payload_to_single_run_for_modelzoo_app_and_route(self) -> None:
-        single_mz = ['modelzoo-run', BG, '--image', self.a, '--param', 'model=Portrait', '--confirm-run']
-        child_mz = self._batch_child(BG, {'image': self.a, 'param': ['model=Portrait']})
+        state_dir = self.dir / 'state'
+        state_dir.mkdir()
+        single_mz = ['modelzoo-run', BG, '--image', self.a, '--param', 'model=Portrait']
+        child_mz = self._batch_child(BG, {'image': self.a, 'param': ['model=Portrait']}, state_dir)
         submits_mz = []
-        for argv in (single_mz, child_mz):
-            net = FakeNet(_routes(extra={**oss_upload_routes(), f'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/{BG}': (500, {'message': 'stop'})}))
-            self.assertEqual(run_cli(argv, net).code, 1)
-            submits_mz.extend(net.submits())
+        net_s = FakeNet(_routes(extra={**oss_upload_routes(), f'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/{BG}': (500, {'message': 'stop'})}))
+        self.assertEqual(run_quoted(single_mz, net_s).code, 1)
+        submits_mz.extend(net_s.submits())
+        net_c = FakeNet(_routes(extra={**oss_upload_routes(), f'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/{BG}': (500, {'message': 'stop'})}))
+        self.assertEqual(run_cli(child_mz, net_c, env={'BIZYAIR_STATE_DIR': str(state_dir), 'BIZYAIR_BATCH_CHILD': '1'}).code, 1)
+        submits_mz.extend(net_c.submits())
         self.assertEqual(len(submits_mz), 2)
         self.assertEqual((submits_mz[0][1], submits_mz[0][2]), (submits_mz[1][1], submits_mz[1][2]))
         self.assertEqual(submits_mz[0][2]['model'], 'Portrait')
@@ -119,13 +132,15 @@ class BatchParityTest(_BatchFiles):
             'https://meta.bizyair.ai/v1/input_resource/commit': lambda _m, _u, b: envelope({'url': f"https://up/{(b or {}).get('name')}"}),
             'https://api.bizyair.ai/v1/webapp/task/openapi/create': (500, {'message': 'stop'}),
         }
-        single_app = ['run', APP, '--prompt', 'a cat', '--image', self.a, '--image', self.b, '--confirm-run']
-        child_app = self._batch_child(APP, {'prompt': 'a cat', 'image': [self.a, self.b]})
+        single_app = ['run', APP, '--prompt', 'a cat', '--image', self.a, '--image', self.b]
+        child_app = self._batch_child(APP, {'prompt': 'a cat', 'image': [self.a, self.b]}, state_dir)
         bodies = []
-        for argv in (single_app, child_app):
-            net = FakeNet(_routes(extra=upload_routes))
-            self.assertEqual(run_cli(argv, net).code, 1)
-            bodies.extend(body for _, _, body in net.submits())
+        net_as = FakeNet(_routes(extra=upload_routes))
+        self.assertEqual(run_quoted(single_app, net_as).code, 1)
+        bodies.extend(body for _, _, body in net_as.submits())
+        net_ac = FakeNet(_routes(extra=upload_routes))
+        self.assertEqual(run_cli(child_app, net_ac, env={'BIZYAIR_STATE_DIR': str(state_dir), 'BIZYAIR_BATCH_CHILD': '1'}).code, 1)
+        bodies.extend(body for _, _, body in net_ac.submits())
         self.assertEqual(len(bodies), 2)
         self.assertEqual((bodies[0]['web_app_id'], bodies[0]['input_values']), (bodies[1]['web_app_id'], bodies[1]['input_values']))
         self.assertEqual(bodies[0]['input_values']['475:LoadImage.image'], 'https://up/b.png')
@@ -134,16 +149,16 @@ class BatchParityTest(_BatchFiles):
         qwen_routes = {
             f'https://meta.bizyair.ai/v1/modelzoo/detail/{qwen_ep}': {'data': {'input_params': [
                 {'field_name': 'prompt', 'field_type': 'string', 'required': True},
-                {'field_name': 'seed', 'field_type': 'int', 'required': False},
+                {'field_name': 'seed', 'field_type': 'seed', 'required': False},
             ]}},
             f'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/{qwen_ep}': (500, {'message': 'stop'}),
         }
-        child_route = self._batch_child('bpro-t2i', {'prompt': 'a cat', 'seed': 0}, routes=qwen_routes)
+        child_route = self._batch_child('bpro-t2i', {'prompt': 'a cat', 'seed': 0}, state_dir, routes=qwen_routes)
         net_route = FakeNet(qwen_routes)
-        self.assertEqual(run_cli(child_route, net_route).code, 1)
+        self.assertEqual(run_cli(child_route, net_route, env={'BIZYAIR_STATE_DIR': str(state_dir), 'BIZYAIR_BATCH_CHILD': '1'}).code, 1)
         self.assertEqual(len(net_route.submits()), 1)
         self.assertIn(qwen_ep, net_route.submits()[0][1])
-        self.assertEqual(net_route.submits()[0][2]['prompt'], 'a cat')
+        self.assertEqual(net_route.submits()[0][2], {'prompt': 'a cat', 'seed': 0})
 
 
 class BatchValidationTest(_BatchFiles):
@@ -171,50 +186,54 @@ class BatchValidationTest(_BatchFiles):
 
     def test_unknown_fields_limits_and_duplicate_outputs_rejected(self) -> None:
         bad_payloads = (
-            (['batch-prefill', '--model', BG, '--batch-json', json.dumps([{'image': self.a, 'durration': 4}])], 'durration'),
-            (['batch-prefill', '--model', BG, '--batch-json', json.dumps([{'image': self.a, 'params': {'duration': 4}}])], 'params'),
-            (['batch-run', '--batch-json', '[]', '--batch-concurrency', '0'], '--batch-concurrency'),
-            (['batch-prefill', '--model', BG, '--batch-json', json.dumps([self._task()]), '--batch-concurrency', '5'], 'BATCH_CONCURRENCY_REQUIRES_APPROVAL'),
-            (['batch-prefill', '--model', BG, '--batch-json', json.dumps({'tasks': [self._task()], 'concurrency': 5})], 'BATCH_CONCURRENCY_REQUIRES_APPROVAL'),
-            (['batch-run', '--model', BG, '--batch-json', json.dumps([self._task()]), '--batch-concurrency', '5'], 'BATCH_CONCURRENCY_REQUIRES_APPROVAL'),
-            (['batch-prefill', '--model', BG, '--batch-json', json.dumps([self._task(f't{i}') for i in range(6)])], 'BATCH_TASK_COUNT_REQUIRES_APPROVAL'),
-            (['batch-prefill', '--model', BG, '--batch-json', json.dumps([self._task('one', output=str(self.dir / 'same')), self._task('two', output=str(self.dir / 'same'))])], 'BATCH_OUTPUT_PATH_DUPLICATE'),
+            ('unknown_durration', ['batch-prefill', '--model', BG, '--batch-json', json.dumps([{'image': self.a, 'durration': 4}])], 'INVALID_BATCH_PAYLOAD', 'durration'),
+            ('unknown_params', ['batch-prefill', '--model', BG, '--batch-json', json.dumps([{'image': self.a, 'params': {'duration': 4}}])], 'INVALID_BATCH_PAYLOAD', 'params'),
+            ('json_concurrency_zero', ['batch-run', '--model', BG, '--batch-json', json.dumps({'tasks': [self._task()], 'concurrency': 0})], 'BATCH_CONCURRENCY_INVALID', None),
+            ('prefill_cli_concurrency', ['batch-prefill', '--model', BG, '--batch-json', json.dumps([self._task()]), '--batch-concurrency', '5'], 'BATCH_CONCURRENCY_REQUIRES_APPROVAL', None),
+            ('prefill_json_concurrency', ['batch-prefill', '--model', BG, '--batch-json', json.dumps({'tasks': [self._task()], 'concurrency': 5})], 'BATCH_CONCURRENCY_REQUIRES_APPROVAL', None),
+            ('run_cli_concurrency', ['batch-run', '--model', BG, '--batch-json', json.dumps([self._task()]), '--batch-concurrency', '5'], 'BATCH_CONCURRENCY_REQUIRES_APPROVAL', None),
+            ('task_count', ['batch-prefill', '--model', BG, '--batch-json', json.dumps([self._task(f't{i}') for i in range(6)])], 'BATCH_TASK_COUNT_REQUIRES_APPROVAL', None),
+            ('duplicate_output', ['batch-prefill', '--model', BG, '--batch-json', json.dumps([self._task('one', output=str(self.dir / 'same')), self._task('two', output=str(self.dir / 'same'))])], 'BATCH_OUTPUT_PATH_DUPLICATE', None),
         )
-        for argv, err_token in bad_payloads:
-            with self.subTest(err_token=err_token):
-                net = FakeNet(_routes((BG,)))
+        for case, argv, expected_error, field_hint in bad_payloads:
+            with self.subTest(case=case):
+                net = FakeNet()
                 res = run_cli(argv, net, config=BATCH_CONFIG)
                 self.assertEqual(res.code, 2, res.err)
-                self.assertEqual(net.submits(), [])
-                self.assertIn(err_token, res.err)
-
-        tasks_missing = [self._task('good'), {'label': 'bad-photo-task', 'model': BG, 'image': self.missing}]
-        res_m = run_cli(['batch-prefill', '--model', BG, '--batch-json', json.dumps(tasks_missing)], FakeNet(_routes((BG,))), config=BATCH_CONFIG)
-        self.assertEqual(res_m.code, 2, res_m.err)
-        self.assertTrue('bad-photo-task' in res_m.err or re.search(r'"task_index":\s*2\b', res_m.err), res_m.err[:300])
+                self.assertEqual(net.requests, [])
+                err_payload = json.loads(res.err)
+                self.assertEqual(err_payload['error'], expected_error)
+                if field_hint:
+                    self.assertIn(field_hint, err_payload['message'])
 
 
 class BatchPrefillChildAndStatusTest(_BatchFiles):
     def test_batch_prefill_cards_and_space_quoted_status_command(self) -> None:
         routes_mz = {
             f'https://meta.bizyair.ai/v1/modelzoo/detail/{BG}': {
-                'data': {'input_params': [{'field_name': 'model', 'field_type': 'combo', 'field_options': {'values': ['Light', 'Portrait']}}]},
+                'data': {'display_name': 'BG Remover', 'input_params': [{'field_name': 'model', 'field_type': 'combo', 'field_options': {'values': ['Light', 'Portrait']}}]},
             },
             f'https://pricing.bizyair.ai/v1/modelzoo/indicative_price/{BG}': {'data': {'result': '53'}},
         }
         res_mz = run_cli(['batch-prefill', '--model', BG, '--batch-json', json.dumps([{'model': BG, 'param': ['model=Portrait']}])], FakeNet(routes_mz))
         self.assertEqual(res_mz.code, 0, res_mz.err)
         task0 = json.loads(res_mz.out)['tasks'][0]
-        self.assertEqual(task0['model'], BG)
+        self.assertEqual((task0['model'], task0['display_name']), (BG, 'BG Remover'))
         self.assertEqual(fact_line(task0['card_markdown'], 'PRICE'), {'basis': 'estimate', 'usd': 0.053, 'usage_based': False})
         self.assertIn('Portrait', task0['card_markdown'])
 
         res_app = run_cli(
-            ['batch-prefill', '--model', '57862', '--batch-json', json.dumps([{'model': '57862'}])],
-            FakeNet({'https://meta.bizyair.ai/v1/webapp/57862/detail': envelope({'id': 57862, 'name': 'Cool App', 'input_nodes': []})}),
+            ['batch-prefill', '--model', 'https://www.bizyair.ai/community/app/57862', '--batch-json', json.dumps([{'prompt': 'x'}])],
+            FakeNet({'https://meta.bizyair.ai/v1/webapp/57862/detail': envelope({'id': 57862, 'name': 'Cool App', 'input_nodes': [{'variable_name': '1:Prompt.text', 'field_type': 'customtext', 'field_name': 'text', 'field_label': 'prompt'}]})}),
         )
         self.assertEqual(res_app.code, 0, res_app.err)
-        self.assertEqual(fact_line(json.loads(res_app.out)['tasks'][0]['card_markdown'], 'PRICE'), {'basis': 'runtime'})
+        app_payload = json.loads(res_app.out)
+        app_task = app_payload['tasks'][0]
+        self.assertEqual(app_task['display_name'], 'Cool App')
+        self.assertEqual(fact_line(app_task['card_markdown'], 'PRICE'), {'basis': 'runtime'})
+        self.assertNotIn('Run `cli.py run`', app_task['card_markdown'])
+        self.assertNotIn('PRICE:', app_payload['reply_markdown'])
+        self.assertIn('Run `batch-run`', app_payload['reply_markdown'])
 
         spaced_dir = self.dir / 'my batch dir'
         spaced_dir.mkdir()
@@ -237,10 +256,10 @@ class BatchPrefillChildAndStatusTest(_BatchFiles):
             f'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/{SEEDREAM_ENDPOINT}': envelope({'request_id': 'r-77'}),
             'https://api.bizyair.ai/v1/modelzoo/tasks/openapi/r-77': envelope({'request_id': 'r-77', 'status': 'Failed', 'message': 'x'}),
         })
-        res_mz = run_cli(
-            ['modelzoo-run', SEEDREAM_ENDPOINT, '--param', 'prompt=cat', '--image', self.a, '--confirm-run'],
+        res_mz = run_quoted(
+            ['modelzoo-run', SEEDREAM_ENDPOINT, '--param', 'prompt=cat', '--image', self.a],
             net_mz,
-            env={'BIZYAIR_BATCH_CHILD': '1'},
+            submit_env={'BIZYAIR_BATCH_CHILD': '1'},
         )
         self.assertEqual(res_mz.code, 1)
         self.assertFalse(any('/v1/wallet' in u for u in net_mz.urls()))
@@ -260,7 +279,7 @@ class BatchPrefillChildAndStatusTest(_BatchFiles):
             (lambda _m, u: u.endswith('/webapp/task/openapi/r-app-1/outputs'), (200, envelope({'request_id': 'r-app-1', 'status': 'Success', 'outputs': [{'object_url': 'https://files.test/a.png', 'output_ext': '.png'}]}))),
             (lambda _m, u: u == 'https://files.test/a.png', (200, PNG)),
         ])
-        res_app = run_cli(['run', '57862', '--prompt', 'cat', '-o', str(self.dir / 'out'), '--confirm-run'], net_app, env={'BIZYAIR_BATCH_CHILD': '1'})
+        res_app = run_quoted(['run', '57862', '--prompt', 'cat', '-o', str(self.dir / 'out')], net_app, submit_env={'BIZYAIR_BATCH_CHILD': '1'})
         self.assertEqual(res_app.code, 0, res_app.err)
         self.assertFalse(any('/v1/wallet' in u for u in net_app.urls()))
         facts_app = fact_line(res_app.out, 'RESULT')
@@ -329,6 +348,16 @@ class BatchPrefillChildAndStatusTest(_BatchFiles):
         res_running = run_cli(['batch-status', str(status_path), '--reply-format', 'json'], FakeNet(routes_live))
         self.assertEqual(res_running.code, 0, res_running.err)
         self.assertIsNone(fact_line(res_running.err, 'RESULT'))
+
+    def test_inspect_task_run_manifest_rejects_mismatched_request_id(self) -> None:
+        import batch
+
+        named = self.dir / 'cat.png'
+        named.write_bytes(b'OLD')
+        (self.dir / 'cat.png.run.json').write_text(json.dumps({'request_id': 'old-req', 'saved_files': [str(named)]}), encoding='utf-8')
+        manifest, err_code, _detail = batch.inspect_task_run_manifest(str(named), 'new-req')
+        self.assertIsNone(manifest)
+        self.assertEqual(err_code, 'run_manifest_request_id_mismatch')
 
 
 if __name__ == '__main__':

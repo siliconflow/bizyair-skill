@@ -211,7 +211,8 @@ def build_plan_markdown(payload: dict[str, Any]) -> str:
         lines.append('Balance: ' + ' · '.join(wallet_bits))
     next_tier = plan.get('next_tier')
     if next_tier:
-        lines.append(f"Next tier: {next_tier.get('name')} (threshold {next_tier.get('min_amount_usd')}, {next_tier.get('need_recharge_usd')} more to recharge)")
+        label = 'Next auto tier' if plan.get('auto_level_name') and plan.get('auto_level_name') != plan.get('level_name') else 'Next tier'
+        lines.append(f"{label}: {next_tier.get('name')} (threshold {next_tier.get('min_amount_usd')}, {next_tier.get('need_recharge_usd')} more to recharge)")
     else:
         lines.append('Already at the highest tier.')
     tiers = plan.get('tiers') or []
@@ -239,7 +240,9 @@ def build_notifications_markdown(payload: dict[str, Any]) -> str:
         return f"Lookup failed: {payload.get('message') or 'unknown error'}"
     unread = payload.get('unread') or {}
     results = payload.get('results') or []
-    lines = [f"**Notifications** · {unread.get('total', 0)} unread", '']
+    by_type = [f"{item['label']} {item['count']}" for item in (unread.get('by_type') or []) if int(item.get('count') or 0) > 0]
+    detail = f" ({', '.join(by_type)})" if by_type else ''
+    lines = [f"**Notifications** · {unread.get('total', 0)} unread{detail}", '']
     if not results:
         lines.append('No notifications yet.')
         return '\n'.join(lines)

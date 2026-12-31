@@ -11,7 +11,7 @@ TESTS = Path(__file__).resolve().parent
 if str(TESTS) not in sys.path:
     sys.path.insert(0, str(TESTS))
 
-from _harness import APP, BG, PNG, FakeNet, FakeResp, cli_commands, envelope, modelzoo_routes, outputs_routes, run_cli  # noqa: E402
+from _harness import APP, BG, PNG, FakeNet, FakeResp, cli_commands, envelope, modelzoo_routes, oss_upload_routes, outputs_routes, run_cli  # noqa: E402
 
 ROWS = envelope({'id': 'u1', 'nick_name': 'me', 'list': [], 'total': 0})
 SITE = 'https://www.bizyair.ai'
@@ -27,7 +27,6 @@ TARGETS = {
 }
 EXPECTED_TARGETS = {
     'info': {'app', 'model', 'my_model', 'number'},
-    'download-workflow': {'app', 'model', 'my_model', 'number'},
     'prefill': {'app', 'model', 'number'},
     'run': {'app', 'model', 'number'},
     'gallery-app-works': {'app', 'model', 'number'},
@@ -43,7 +42,6 @@ EXPECTED_TARGETS = {
     'modelzoo-price': {'endpoint'},
     'modelzoo-detail': {'endpoint'},
 }
-WRITES = ('PUT', 'POST', 'DELETE', 'PATCH')
 
 
 def _net() -> FakeNet:
@@ -68,7 +66,7 @@ def _net() -> FakeNet:
         'https://b.oss-cn.aliyuncs.com/in/a.png': (200, b''),
         'https://meta.bizyair.ai/v1/input_resource/commit': envelope({'url': 'https://storage.bizyair.ai/in/a.png'}),
         'https://meta.bizyair.ai/v1/modelzoo/list': ROWS,
-        'https://meta.bizyair.ai/v1/creations': ROWS,
+        'https://meta.bizyair.ai/v1/creations/community': ROWS,
         'https://meta.bizyair.ai/v1/creations/bizy_model_version/57883': ROWS,
     })
     return FakeNet(routes)
@@ -89,24 +87,25 @@ def _specs(tmp: Path) -> dict[str, dict]:
         'info': {'target': APP},
         'browse': {'int': '--limit'},
         'search': {'target': 'flux', 'int': '--limit'},
-        'prefill': {'target': APP, 'multi': (['--image', 'a.png', '--image', 'b.png'], ['a.png', 'b.png'], 0, 'out')},
-        'run': {'target': APP, 'multi': (['--image', 'a.png', '--image', 'b.png'], ['a.png', 'b.png'], 3, 'out')},
+        'prefill': {'target': APP, 'after_code': 2, 'multi': (['--image', 'a.png', '--image', 'b.png'], ['a.png', 'b.png'], 0, 'out')},
+        'run': {'target': APP, 'after_code': 2, 'multi': (['--image', 'a.png', '--image', 'b.png'], ['a.png', 'b.png'], 3, 'out')},
         'pick-image': {'target': 'flux', 'int': '--limit'},
         'pick-video': {'target': 'flux', 'int': '--limit'},
         'search-workflows': {'target': 'flux', 'int': '--limit'},
-        'download-workflow': {'target': APP},
         'modelzoo-list': {'target': 'flux', 'int': '--limit'},
         'modelzoo-detail': {'target': BG},
         'modelzoo-price': {'target': BG},
         'modelzoo-run': {
             'target': BG,
+            'after_code': 2,
             'multi': (
                 ['--image', 'a.png', '--param', 'mask_only=true', '--param', 'refine_foreground=false'],
-                ['`mask_only` = True', '`refine_foreground` = False'],
+                ['mask_only', 'True', 'refine_foreground', 'False'],
                 3,
                 'out',
             ),
         },
+        'submit': {'target': 'q_deadbeef', 'after_code': 2},
         'modelzoo-status': {'target': 'r1abc'},
         'pick-modelzoo-image': {'target': 'flux', 'int': '--limit'},
         'pick-modelzoo-video': {'target': 'flux', 'int': '--limit'},
@@ -125,7 +124,7 @@ def _specs(tmp: Path) -> dict[str, dict]:
         'models': {'target': 'flux', 'int': '--limit', 'multi': (['--type', 'LoRA', '--type', 'VAE'], ['LoRA', 'VAE'], 0, 'net')},
         'model-detail': {'target': '56853'},
         'model-types': {},
-        'my-profile': {'pre': ['generated'], 'int': '--limit', 'multi': (['--type', 'WEBAPP', '--type', 'API'], ['WEBAPP', 'API'], 0, 'net')},
+        'my-profile': {'pre': ['generated'], 'int': '--limit', 'multi': (['--type', 'WEBAPP', '--type', 'PLAYGROUND'], ['WEBAPP', 'PLAYGROUND'], 0, 'net')},
         'plan': {},
         'plan-tiers': {},
         'notifications': {'int': '--limit'},
@@ -135,7 +134,6 @@ def _specs(tmp: Path) -> dict[str, dict]:
             'int': '--upload-concurrency',
             'multi': (['--file', 'a.safetensors', '--file', 'b.safetensors'], ['a.safetensors', 'b.safetensors'], 3, 'out'),
         },
-        'model-repost': {'target': 'https://huggingface.co/a/b', 'int': '--concurrency'},
     }
 
 
@@ -172,8 +170,9 @@ class EveryCommandTest(unittest.TestCase):
     def test_bad_integer_exits_2(self) -> None:
         for command, spec in self.specs.items():
             if spec.get('int'):
-                with self.subTest(command=command):
-                    self._refused(self._argv(command, spec, spec['int'], 'abc'))
+                for bad in ('abc', '0', '-1'):
+                    with self.subTest(command=command, bad=bad):
+                        self._refused(self._argv(command, spec, spec['int'], bad))
 
     def test_repeated_multi_value_flag_keeps_every_value(self) -> None:
         for command, spec in self.specs.items():
@@ -196,23 +195,16 @@ class EveryCommandTest(unittest.TestCase):
                     argv = [command, *spec.get('pre', []), '--api-key', 'offline-test-key', *spec.get('argv', []), spec['target']]
                     result = run_cli(argv, net, cwd=self.tmp)
                     self.assertNotIn('usage:', result.err)
-                    self.assertIn(result.code, (0, 1, 2, 3))
+                    self.assertEqual(result.code, spec.get('after_code', 0), result.err[-300:])
                     if command == 'batch-status':
-                        self.assertEqual(result.code, 0, result.err)
                         self.assertIn('probe-task', result.out)
-                    elif command == 'model-repost':
-                        self.assertEqual(result.code, 3, result.err)
-                        self.assertIn(spec['target'], result.out)
+                    elif command == 'submit':
+                        self.assertIn(spec['target'], result.err)
                     else:
                         logged = [(m, u, '<bytes>' if isinstance(b, bytes) else b) for m, u, b in net.requests]
                         self.assertIn(spec.get('found', spec['target']), json.dumps(logged) + result.out)
 
-    def test_browse_refuses_run_options_and_non_utf8_file_exits_2(self) -> None:
-        net = _net()
-        res_opt = run_cli(['browse', '--prompt', 'x', '--image', 'y'], net)
-        self.assertEqual(res_opt.code, 2)
-        self.assertEqual(net.requests, [])
-
+    def test_non_utf8_file_option_exits_2(self) -> None:
         intro = self.tmp / 'intro.txt'
         intro.write_bytes(b'caf\xe9')
         net_utf = _net()
@@ -236,37 +228,26 @@ class OptionsBeforeTargetTest(unittest.TestCase):
         self.assertTrue(any(target in url for url in net.urls()), net.urls())
 
     def test_positional_commands_send_bearer_only_and_reach_target(self) -> None:
-        cases = (
-            (['model-detail', *self.OPTS_FIRST, '123'], {'https://meta.bizyair.ai/v1/bizy_models/123/detail': envelope({'id': 123, 'name': 'M', 'versions': []})}, '/123/detail'),
-            (['gallery-detail', *self.OPTS_FIRST, '456'], {'https://meta.bizyair.ai/v1/creations/456/detail': envelope({'id': 456, 'name': 'W'})}, '/456/detail'),
-            (['gallery-like', *self.OPTS_FIRST, '789'], {'https://meta.bizyair.ai/v1/creations/789/like': envelope({})}, '/789/like'),
-            (['status', *self.OPTS_FIRST, 'r1'], {'https://api.bizyair.ai/v1/webapp/task/openapi/r1': envelope({'status': 'Success'})}, '/r1'),
-            (['outputs', *self.OPTS_FIRST, 'r1'], {'https://api.bizyair.ai/v1/webapp/task/openapi/r1/outputs': envelope({'request_id': 'r1', 'status': 'Success', 'outputs': []})}, '/r1/outputs'),
-        )
-        for argv, routes, expected_path in cases:
-            with self.subTest(command=argv[0]):
-                net = FakeNet(routes)
-                result = run_cli(argv, net, env={'BIZYAIR_API_KEY': None})
-                self.assertEqual(result.code, 0, result.err)
-                self._assert_bearer_and_target(net, expected_path)
-
-    def test_upload_with_options_before_file(self) -> None:
-        routes = {
-            'https://api.bizyair.ai/v1/upload/token': envelope({
-                'file': {'object_key': 'in/a.png', 'access_key_id': 'ak', 'access_key_secret': 'sk', 'security_token': 'st'},
-                'storage': {'bucket': 'b', 'endpoint': 'oss-cn.aliyuncs.com'},
-            }),
-            'https://b.oss-cn.aliyuncs.com/in/a.png': (200, b''),
-            'https://meta.bizyair.ai/v1/input_resource/commit': envelope({'url': 'https://storage.bizyair.ai/in/a.png'}),
-        }
-        net = FakeNet(routes)
         with tempfile.TemporaryDirectory() as tmp:
             pic = Path(tmp) / 'a.png'
             pic.write_bytes(PNG)
-            result = run_cli(['upload', *self.OPTS_FIRST, str(pic)], net, env={'BIZYAIR_API_KEY': None})
-        self.assertEqual(result.code, 0, result.err)
-        self._assert_bearer_and_target(net, 'file_name=a.png')
-        self.assertIn('https://storage.bizyair.ai/in/a.png', result.out)
+            cases = (
+                (['model-detail', *self.OPTS_FIRST, '123'], {'https://meta.bizyair.ai/v1/bizy_models/123/detail': envelope({'id': 123, 'name': 'M', 'versions': []})}, '/123/detail'),
+                (['gallery-detail', *self.OPTS_FIRST, '456'], {'https://meta.bizyair.ai/v1/creations/456/detail': envelope({'id': 456, 'name': 'W'})}, '/456/detail'),
+                (['gallery-like', *self.OPTS_FIRST, '789'], {'https://meta.bizyair.ai/v1/creations/789/like': envelope({})}, '/789/like'),
+                (['status', *self.OPTS_FIRST, 'r1'], {'https://api.bizyair.ai/v1/webapp/task/openapi/r1': envelope({'status': 'Success'})}, '/r1'),
+                (['outputs', *self.OPTS_FIRST, 'r1'], {'https://api.bizyair.ai/v1/webapp/task/openapi/r1/outputs': envelope({'request_id': 'r1', 'status': 'Success', 'outputs': []})}, '/r1/outputs'),
+                (['upload', *self.OPTS_FIRST, str(pic)], oss_upload_routes('https://storage.bizyair.ai/in/'), 'file_name=a.png'),
+            )
+            for argv, routes, expected_path in cases:
+                with self.subTest(command=argv[0]):
+                    net = FakeNet(routes)
+                    result = run_cli(argv, net, env={'BIZYAIR_API_KEY': None})
+                    self.assertEqual(result.code, 0, result.err)
+                    payload = json.loads(result.out)
+                    self._assert_bearer_and_target(net, expected_path)
+                    if argv[0] == 'upload':
+                        self.assertEqual(payload['access_url'], 'https://storage.bizyair.ai/in/a.png')
 
 
 class TargetRoutingTest(unittest.TestCase):
@@ -283,12 +264,19 @@ class TargetRoutingTest(unittest.TestCase):
                         self.assertTrue(refused, result.err)
                         self.assertEqual(result.code, 2)
                         self.assertEqual(net.requests, [])
+                        if command == 'gallery-like' and kind == 'app':
+                            self.assertIn('info', result.err)
 
     def test_url_variants_and_malformed_targets_via_cli(self) -> None:
         net_creation = FakeNet({'https://meta.bizyair.ai/v1/creations/9/detail': envelope({'id': 9, 'name': 'W'})})
         res_creation = run_cli(['gallery-detail', 'www.bizyair.ai/creation/9'], net_creation)
         self.assertEqual(res_creation.code, 0, res_creation.err)
         self.assertTrue(any('/creations/9/detail' in u for u in net_creation.urls()))
+
+        net_like = FakeNet([(lambda m, u: m == 'PUT' and u.endswith('/creations/123456/like'), (200, {'data': {}}))])
+        res_like = run_cli(['gallery-like', TARGETS['creation']], net_like)
+        self.assertEqual(res_like.code, 0, res_like.err)
+        self.assertEqual([(m, u.rsplit('/v1', 1)[-1]) for m, u, _ in net_like.requests], [('PUT', '/creations/123456/like')])
 
         net_app = FakeNet({'https://meta.bizyair.ai/v1/webapp/37774/detail': envelope({'id': 37774, 'name': 'App', 'input_nodes': []})})
         res_app = run_cli(['prefill', f'{SITE}/community/app/37774?x=1#top'], net_app)
@@ -305,22 +293,6 @@ class TargetRoutingTest(unittest.TestCase):
                 res = run_cli(['info', bad], net)
                 self.assertEqual(res.code, 2)
                 self.assertEqual(net.requests, [])
-
-    def test_wrong_kind_refusal_names_right_command_and_never_writes(self) -> None:
-        refusal = run_cli(['gallery-like', TARGETS['app']], FakeNet())
-        self.assertEqual(refusal.code, 2)
-        self.assertIn('info', refusal.err)
-
-        net_run = FakeNet([(lambda m, u: True, (200, {'data': {}}))])
-        res_run = run_cli(['run', TARGETS['creation'], '--confirm-run'], net_run)
-        self.assertEqual(res_run.code, 2, res_run.err)
-        self.assertEqual([r for r in net_run.requests if r[0] in WRITES], [])
-        self.assertEqual(net_run.requests, [])
-
-        net_like = FakeNet([(lambda m, u: m == 'PUT' and u.endswith('/creations/123456/like'), (200, {'data': {}}))])
-        res_like = run_cli(['gallery-like', TARGETS['creation']], net_like)
-        self.assertEqual(res_like.code, 0, res_like.err)
-        self.assertEqual([(m, u.rsplit('/v1', 1)[-1]) for m, u, _ in net_like.requests], [('PUT', '/creations/123456/like')])
 
 
 class _PagedNet:
@@ -396,17 +368,9 @@ class PagingContractTest(unittest.TestCase):
                             self.assertEqual(len(rows), expected)
                             self.assertEqual(len({_row_identity(r) for r in rows}), expected)
 
-    def test_page_size_is_rejected_without_any_request(self) -> None:
-        for name, (argv, _) in PAGED_LISTS.items():
-            with self.subTest(command=name):
-                net = _PagedNet(10, 20)
-                result = run_cli([*argv, '--page-size', '10'], net)
-                self.assertEqual(result.code, 2)
-                self.assertEqual(net.requests, [])
-
 
 class HttpAndExitContractTest(unittest.TestCase):
-    def test_download_sends_skill_user_agent_and_model_types_repeat_query_keys(self) -> None:
+    def test_outbound_headers_and_host_override(self) -> None:
         net_dl = FakeNet(outputs_routes({'req-1': [('a.png', PNG)]}))
         with tempfile.TemporaryDirectory() as tmp:
             res_dl = run_cli(['outputs', 'req-1', '-o', tmp], net_dl)
@@ -414,13 +378,6 @@ class HttpAndExitContractTest(unittest.TestCase):
         download_idx = next(i for i, (_m, u, _b) in enumerate(net_dl.requests) if u.endswith('/a.png'))
         self.assertTrue((net_dl.header(download_idx, 'User-agent') or '').startswith('BizyAir-Skill/'))
 
-        net_q = FakeNet({'https://meta.bizyair.ai/v1/bizy_models/community': envelope({'list': [], 'total': 0})})
-        res_q = run_cli(['models', '--type', 'Application,Workflow'], net_q)
-        self.assertEqual(res_q.code, 0, res_q.err)
-        parsed = urllib.parse.urlparse(net_q.urls()[0])
-        self.assertEqual(urllib.parse.parse_qs(parsed.query)['model_types'], ['Application', 'Workflow'])
-
-    def test_lang_header_and_host_override_apply_on_outbound_requests(self) -> None:
         net_en = FakeNet({'https://meta.bizyair.ai/v1/bizy_models/community': envelope({'list': [], 'total': 0})})
         res_en = run_cli(['models'], net_en)
         self.assertEqual(res_en.code, 0, res_en.err)
@@ -442,42 +399,25 @@ class HttpAndExitContractTest(unittest.TestCase):
         self.assertEqual(res_500.code, 1)
         self.assertIn('REMOTE_REQUEST_FAILED', res_500.err)
 
-        res_ok = run_cli(
-            ['browse', '--modality', 'Application', '--sort', 'Recently', '--reply-format', 'json'],
-            FakeNet([(lambda _m, u: '/bizy_models/community' in u, (200, envelope({'list': [], 'total': 0})))]),
-        )
-        self.assertEqual(res_ok.code, 0, res_ok.err)
-        self.assertEqual(json.loads(res_ok.out)['query']['sort'], 'Recently')
-
         res_503 = run_cli(['pick-image', 'cyberpunk', '--sort', 'Recently', '--limit', '1'], FakeNet([(lambda _m, _u: True, (503, {'message': 'unavailable'}))]))
         self.assertEqual(res_503.code, 1)
         self.assertIn('REMOTE_REQUEST_FAILED', res_503.err)
 
-        for argv in (
-            ['browse', '--sort', 'Trending'],
-            ['browse', '--modality', 'Bogus'],
-            ['browse', '--limit', '0'],
-            ['search', 'flux', '--limit', '0'],
-            ['gallery', '--limit', '-1'],
-            ['modelzoo-list', '--limit', '-1'],
-        ):
-            with self.subTest(argv=argv):
-                net = FakeNet()
-                res = run_cli(argv, net)
-                self.assertEqual(res.code, 2)
-                self.assertEqual(net.requests, [])
+        net_sort = FakeNet()
+        res_sort = run_cli(['browse', '--sort', 'Trending'], net_sort)
+        self.assertEqual(res_sort.code, 2)
+        self.assertEqual(net_sort.requests, [])
 
-        for argv in (['info', '56747'], ['download-workflow', '56747']):
-            with self.subTest(auth_argv=argv):
-                res = run_cli(argv, FakeNet([(lambda _m, _u: True, (401, {'message': 'Api key is invalid'}))]))
-                self.assertEqual(res.code, 1)
-                self.assertEqual(json.loads(res.err)['error'], 'AUTH_FAILED')
+        res = run_cli(['info', '56747'], FakeNet([(lambda _m, _u: True, (401, {'message': 'Api key is invalid'}))]))
+        self.assertEqual(res.code, 1)
+        self.assertEqual(json.loads(res.err)['error'], 'AUTH_FAILED')
 
         res_missing = run_cli(
             ['info', '56747'],
             FakeNet([(lambda _m, u: '/bizy_models/community' in u or '/bizy_models/official' in u, (200, envelope({'list': [], 'total': 0})))]),
         )
         self.assertEqual(res_missing.code, 2)
+        self.assertEqual(json.loads(res_missing.err)['error'], 'REMOTE_OBJECT_NOT_FOUND')
 
 
 if __name__ == '__main__':

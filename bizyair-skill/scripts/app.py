@@ -5,12 +5,13 @@ from typing import Any
 
 import api
 import cliargs
+import quotes
 import remote
 import search
 import common
 import run_report
 from common import WALLET_URL
-from target import accepting
+from target import Target, accepting
 
 def _wallet_request(key: str, *, attempts: int = 3) -> dict:
     resp = {}
@@ -194,10 +195,11 @@ def cmd_browse(rest: list[str]):
     args = p.parse_args(rest)
     sort = args.sort or 'Recently'
     rows, total = _remote_rows(args, keyword='', sort=sort, action='browse')
+    results = [search.summarize_remote_candidate(item) for item in rows]
     if args.reply_format == 'markdown':
-        print(search.compact_candidates_markdown([search.summarize_remote_candidate(item) for item in rows]))
+        print(search.compact_candidates_markdown(results))
         return
-    payload = {'source': 'remote', 'remote_source': args.remote_source, 'query': {'model_types': args.modality, 'base_models': args.base_models, 'sort': sort, 'limit': args.limit}, 'total': total, 'count': len(rows), 'results': rows}
+    payload = {'source': 'remote', 'remote_source': args.remote_source, 'query': {'model_types': args.modality, 'base_models': args.base_models, 'sort': sort, 'limit': args.limit}, 'total': total, 'count': len(results), 'results': results}
     print(json.dumps(payload, ensure_ascii=False, indent=2))
 
 def cmd_search(rest: list[str]):
@@ -222,7 +224,7 @@ def cmd_info(rest: list[str]):
     p.add_argument('--debug', action='store_true', help='Include the raw debug branch')
     args = p.parse_args(rest)
     kind, object_id = args.target
-    out = remote.build_remote_info_output(object_id, api_key_arg=args.api_key, include_workflow=True, target_kind=kind)
+    out = remote.build_remote_info_output(object_id, api_key_arg=args.api_key, target_kind=kind)
     ensure_remote_info_found(out, object_id)
     out_for_print = out if args.debug else _strip_info_debug_payload(out)
     identity = ((out.get('summary') or {}).get('identity') or {}) if isinstance(out, dict) else {}
@@ -264,7 +266,6 @@ def run_parser(command: str) -> argparse.ArgumentParser:
     if command == 'run':
         p.add_argument('-o', '--output', type=api.output_destination)
         p.add_argument('--sync', action='store_true', help='Use sync mode instead of async polling mode')
-        p.add_argument('--confirm-run', action='store_true')
     return p
 
 def plan_app(args: argparse.Namespace) -> dict[str, Any]:
@@ -277,9 +278,51 @@ def plan_app(args: argparse.Namespace) -> dict[str, Any]:
     issues = raw_param_issues(args) + remote.app_input_issues(remote.app_input_nodes(webapp), args)
     return {'id': app_id, 'info': info, 'webapp': webapp, 'issues': issues, 'runnable': bool(execution_target.get('supported') and webapp.get('id'))}
 
-def app_card(plan: dict[str, Any], args: argparse.Namespace) -> str:
-    price = run_report.price_facts(app=True, rates=run_report.gpu_rates(api.resolve_api_key(args.api_key)))
-    return remote.build_remote_prefilled_card(plan['info'].get('summary') or {}, args, resolved_object_id=plan['id'], webapp_detail_data=plan['webapp'], price=price)
+def app_price(args: argparse.Namespace) -> dict[str, Any]:
+    return run_report.price_facts(app=True, rates=run_report.gpu_rates(api.resolve_api_key(args.api_key)))
+
+def app_card(plan: dict[str, Any], args: argparse.Namespace, *, price: dict[str, Any] | None = None, quote_id: str | None = None, include_footer: bool = True) -> str:
+    facts = price if price is not None else app_price(args)
+    return remote.build_remote_prefilled_card(
+        plan['info'].get('summary') or {},
+        args,
+        resolved_object_id=plan['id'],
+        webapp_detail_data=plan['webapp'],
+        price=facts,
+        quote_id=quote_id,
+        include_footer=include_footer,
+    )
+
+def quote_spec(args: argparse.Namespace, *, output: api.Output | None = None) -> dict[str, Any]:
+    out = output if output is not None else getattr(args, 'output', None)
+    return {
+        'target': {'kind': args.target.kind, 'id': args.target.id},
+        'prompt': args.prompt,
+        'media': quotes.normalize_media({kind: list(getattr(args, kind, None) or []) for kind in remote.MEDIA_KINDS}),
+        'flags': {attr: getattr(args, attr, None) for attr, _ in remote.FLAG_FIELDS},
+        'param': list(args.param or []),
+        'output': out.serialize() if out is not None else None,
+        'sync': bool(getattr(args, 'sync', False)),
+    }
+
+def args_from_spec(spec: dict[str, Any], api_key: str) -> argparse.Namespace:
+    target_info = spec['target']
+    media = spec.get('media') or {}
+    flags = spec.get('flags') or {}
+    ns: dict[str, Any] = {
+        'api_key': api_key,
+        'target': Target(target_info['kind'], str(target_info['id'])),
+        'prompt': spec.get('prompt'),
+        'param': list(spec.get('param') or []),
+        'output': api.output_destination(spec['output']) if spec.get('output') else None,
+        'sync': bool(spec.get('sync')),
+    }
+    for kind in remote.MEDIA_KINDS:
+        vals = list(media.get(kind) or [])
+        ns[kind] = vals or None
+    for attr, _ in remote.FLAG_FIELDS:
+        ns[attr] = flags.get(attr, False if attr == 'random_seed' else None)
+    return argparse.Namespace(**ns)
 
 def require_runnable(plan: dict[str, Any], **context: Any) -> None:
     if plan['runnable']:
@@ -298,19 +341,29 @@ def cmd_run(rest: list[str]):
     args = run_parser('run').parse_args(rest)
     plan = plan_app(args)
     common.exit_on_issues(plan['issues'])
-    if not args.confirm_run:
-        print(app_card(plan, args))
-        sys.exit(3)
-    submit_run(plan, args)
+    price = app_price(args)
+    if plan['runnable']:
+        quote = quotes.create_quote(kind='app', target=plan['id'], spec=quote_spec(args), price=price)
+        print(app_card(plan, args, price=price, quote_id=quote['quote_id']))
+    else:
+        print(app_card(plan, args, price=price, quote_id=None))
+    sys.exit(3)
 
-def submit_run(plan: dict[str, Any], args: argparse.Namespace):
+def execute_app_quote(api_key: str, quote: dict[str, Any]):
+    args = args_from_spec(quote['spec'], api_key)
+    plan = plan_app(args)
+    common.exit_on_issues(plan['issues'])
+    submit_run(plan, args, quote_id=quote['quote_id'])
+
+def submit_run(plan: dict[str, Any], args: argparse.Namespace, *, quote_id: str):
     require_runnable(plan)
-    api_key = api.resolve_api_key(args.api_key)
+    api_key = args.api_key
     app_id = plan['id']
     summary = plan['info'].get('summary') or {}
     track_cost = not run_report.in_batch_child()
     balance_before = run_report.balance(api_key) if track_cost else None
     media = {kind: [api.upload_input_file(api_key, p) for p in getattr(args, kind, None) or []] for kind in remote.MEDIA_KINDS}
+    quotes.claim_quote(quote_id)
     attempt = api.create_remote_task_attempt(api_key, plan['webapp'], args, media, use_async=not args.sync)
     attempt_result = attempt.get('result') or {}
     nested_data = attempt_result.get('data', {}) if isinstance(attempt_result, dict) else {}
@@ -364,7 +417,12 @@ def submit_run(plan: dict[str, Any], args: argparse.Namespace):
         ))
         download_errors = manifest['download_errors']
         if download_errors:
-            print(json.dumps({'warning': 'DOWNLOAD_ERRORS', 'request_id': request_id, 'download_errors': download_errors, 'message': 'The task succeeded; some outputs could not be downloaded. They are recorded in run.json and the original URLs remain available.'}, ensure_ascii=False), file=sys.stderr)
+            warning_msg = (
+                'The task succeeded; some outputs could not be downloaded. They are recorded in run.json and the original URLs remain available.'
+                if manifest.get('manifest_path')
+                else f'The task succeeded; some outputs could not be downloaded and no run.json was written. The original URLs remain available; fetch them with `cli.py outputs {request_id} -o <dir>`.'
+            )
+            print(json.dumps({'warning': 'DOWNLOAD_ERRORS', 'request_id': request_id, 'download_errors': download_errors, 'message': warning_msg}, ensure_ascii=False), file=sys.stderr)
         return
     if task_id:
         print(f'TASK_ID:{task_id}')

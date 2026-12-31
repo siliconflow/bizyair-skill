@@ -14,7 +14,7 @@ import oss_multipart
 from common import (
     BIZY_MODEL_DETAIL_URL, CREATE_URL, DEFAULT_TIMEOUT, DETAIL_URL,
     INPUT_COMMIT_URL, MAX_POLL_SECONDS, OUTPUTS_URL, poll_delay,
-    RESOLVE_VERSION_URL, UPLOAD_TOKEN_URL, WEBAPP_DETAIL_URL_TEMPLATE,
+    UPLOAD_TOKEN_URL, WEBAPP_DETAIL_URL_TEMPLATE,
 )
 
 USER_AGENT = 'BizyAir-Skill/1.0'
@@ -168,14 +168,6 @@ def request_error_message(result: dict[str, Any] | None) -> str:
     status = result.get('status')
     return f'HTTP {status}' if status else 'request failed'
 
-def auth_error_status(result: dict[str, Any] | None) -> int | None:
-    if not isinstance(result, dict):
-        return None
-    status = result.get('status')
-    if status in (401, 403):
-        return int(status)
-    return None
-
 def auth_error_from_raw(raw: dict[str, Any] | None) -> dict[str, Any] | None:
     if not isinstance(raw, dict):
         return None
@@ -199,33 +191,12 @@ def require_ok(result: dict[str, Any] | None, action: str) -> dict[str, Any]:
 
 def fetch_remote_webapp_detail(api_key: str, webapp_id: str | int) -> dict[str, Any]:
     url = WEBAPP_DETAIL_URL_TEMPLATE.format(webapp_id=webapp_id)
-    return request_json('GET', url, api_key)
+    result = request_json('GET', url, api_key)
+    extract_result_data(result).pop('web_app_workflow_url', None)
+    return result
 
 def fetch_remote_version_detail(api_key: str, version_id: str | int) -> dict[str, Any]:
     return request_json('GET', f'{BIZY_MODEL_DETAIL_URL}/versions/{version_id}', api_key)
-
-def fetch_remote_workflow(api_key: str, version_id: str | int) -> dict[str, Any]:
-    return request_json('GET', f'{RESOLVE_VERSION_URL}/{version_id}', api_key)
-
-_WORKFLOW_URL_ALLOWED_HOSTS = common.WORKFLOW_URL_ALLOWED_HOSTS
-
-def fetch_remote_workflow_from_url(url: str | None) -> dict[str, Any]:
-    target = str(url or '').strip()
-    if not target:
-        return {}
-    parsed = urllib.parse.urlparse(target)
-    host = (parsed.hostname or '').lower()
-    if not any(host == allowed or host.endswith('.' + allowed) for allowed in _WORKFLOW_URL_ALLOWED_HOSTS):
-        return {'ok': False, 'error': f'blocked_host: {host}'}
-    req = urllib.request.Request(target, headers={'User-Agent': USER_AGENT})
-    try:
-        with urllib.request.urlopen(req, timeout=DEFAULT_TIMEOUT) as resp:
-            raw = resp.read().decode('utf-8')
-            if not raw.strip():
-                return {}
-            return {'ok': True, 'status': resp.status, 'data': json.loads(raw)}
-    except Exception as exc:
-        return {'ok': False, 'error': str(exc)}
 
 def safe_request_json(method: str, url: str, api_key: str, *, params: dict[str, Any] | None=None, payload: dict[str, Any] | None=None, headers: dict[str, str] | None=None, timeout: int=DEFAULT_TIMEOUT) -> dict[str, Any]:
     url = common.apply_host_override(url)
@@ -375,7 +346,7 @@ def upload_to_oss(file_path: str, token_inner: dict[str, Any]) -> None:
     access_key_id = file_info['access_key_id']
     access_key_secret = file_info['access_key_secret']
     security_token = file_info['security_token']
-    file_bytes = Path(file_path).read_bytes()
+    file_size = Path(file_path).stat().st_size
     content_type = mimetypes.guess_type(file_path)[0] or 'application/octet-stream'
     date_str = formatdate(usegmt=True)
     canonical_headers = f'x-oss-security-token:{security_token}\n'
@@ -383,16 +354,17 @@ def upload_to_oss(file_path: str, token_inner: dict[str, Any]) -> None:
     string_to_sign = f'PUT\n\n{content_type}\n{date_str}\n{canonical_headers}{canonical_resource}'
     signature = base64.b64encode(hmac.new(access_key_secret.encode('utf-8'), string_to_sign.encode('utf-8'), hashlib.sha1).digest()).decode('utf-8')
     upload_url = f'https://{bucket}.{endpoint}/{object_key}'
-    req = urllib.request.Request(upload_url, data=file_bytes, method='PUT')
-    req.add_header('Date', date_str)
-    req.add_header('Content-Type', content_type)
-    req.add_header('Content-Length', str(len(file_bytes)))
-    req.add_header('x-oss-security-token', security_token)
-    req.add_header('Authorization', f'OSS {access_key_id}:{signature}')
     try:
-        with urllib.request.urlopen(req, timeout=300) as resp:
-            if resp.status not in {200, 201}:
-                raise RuntimeError(f'Unexpected upload status: {resp.status}')
+        with open(file_path, 'rb') as handle:
+            req = urllib.request.Request(upload_url, data=handle, method='PUT')
+            req.add_header('Date', date_str)
+            req.add_header('Content-Type', content_type)
+            req.add_header('Content-Length', str(file_size))
+            req.add_header('x-oss-security-token', security_token)
+            req.add_header('Authorization', f'OSS {access_key_id}:{signature}')
+            with urllib.request.urlopen(req, timeout=300) as resp:
+                if resp.status not in {200, 201}:
+                    raise RuntimeError(f'Unexpected upload status: {resp.status}')
     except urllib.error.HTTPError as e:
         detail = e.read().decode('utf-8', errors='replace')
         print(json.dumps({'error': 'UPLOAD_FAILED', 'status': e.code, 'message': detail}, ensure_ascii=False), file=sys.stderr)
@@ -470,10 +442,6 @@ def _crc64_update(crc: int, data: bytes) -> int:
     for byte in data[end:]:
         crc = table[(crc ^ byte) & 0xFF] ^ (crc >> 8)
     return crc
-
-
-def crc64_ecma(data: bytes) -> int:
-    return _crc64_update(0xFFFFFFFFFFFFFFFF, data) ^ 0xFFFFFFFFFFFFFFFF
 
 
 def model_file_signature(file_path: str, *, chunk_size: int = 4 * 1024 * 1024,
@@ -584,10 +552,10 @@ def query_outputs(api_key: str, request_id: str) -> dict[str, Any]:
 def normalize_output_extension(ext: str | None) -> str | None:
     if not ext:
         return None
-    cleaned = str(ext).strip()
-    if not cleaned:
+    cleaned = str(ext).strip().lstrip('.')
+    if not cleaned or not re.fullmatch(r'[A-Za-z0-9]{1,16}', cleaned):
         return None
-    return cleaned if cleaned.startswith('.') else f'.{cleaned}'
+    return f'.{cleaned.lower()}'
 
 def infer_extension_from_url(url: str) -> str | None:
     path = urllib.parse.urlparse(url or '').path
@@ -610,6 +578,7 @@ def infer_extension_from_content_type(content_type: str | None) -> str | None:
     manual_map = {'video/mp4': '.mp4', 'video/quicktime': '.mov', 'video/webm': '.webm', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif'}
     return manual_map.get(mime)
 
+
 def resolve_download_output_path(output_path: str, *, content_type: str | None=None, source_url: str | None=None, preferred_ext: str | None=None) -> Path:
     out = Path(output_path)
     if out.suffix:
@@ -619,12 +588,18 @@ def resolve_download_output_path(output_path: str, *, content_type: str | None=N
         return out
     return out.with_name(f'{out.name}{inferred_ext}')
 
-def download_file(url: str, output_path: str, *, preferred_ext: str | None=None) -> str:
+def download_file(url: str, output_path: str, *, preferred_ext: str | None=None, allow_overwrite: bool=False) -> str:
     import http.client
     import shutil as _shutil
     import urllib.error
     attempts = 3
     last_exc: Exception | None = None
+    parsed = urllib.parse.urlparse(str(url or ''))
+    if parsed.scheme not in {'http', 'https'} or not parsed.hostname:
+        raise ValueError('download URL must use http or https')
+    initial_out = Path(output_path)
+    if not allow_overwrite and initial_out.suffix and initial_out.exists():
+        raise FileExistsError(f'output file already exists: {initial_out}')
     for attempt in range(attempts):
         try:
             req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT})
@@ -632,9 +607,18 @@ def download_file(url: str, output_path: str, *, preferred_ext: str | None=None)
                 final_url = resp.geturl() or url
                 content_type = resp.headers.get('Content-Type')
                 out = resolve_download_output_path(output_path, content_type=content_type, source_url=final_url, preferred_ext=preferred_ext)
+                if not allow_overwrite and out.exists():
+                    raise FileExistsError(f'output file already exists: {out}')
                 out.parent.mkdir(parents=True, exist_ok=True)
-                with open(out, 'wb') as f:
-                    _shutil.copyfileobj(resp, f, length=8 * 1024 * 1024)
+                temp = out.with_name(f'.{out.name}.{os.getpid()}.{time.time_ns()}.part')
+                try:
+                    with open(temp, 'xb') as f:
+                        _shutil.copyfileobj(resp, f, length=8 * 1024 * 1024)
+                    if not allow_overwrite and out.exists():
+                        raise FileExistsError(f'output file already exists: {out}')
+                    os.replace(temp, out)
+                finally:
+                    temp.unlink(missing_ok=True)
             return str(out.resolve())
         except urllib.error.HTTPError as exc:
             last_exc = exc
@@ -656,11 +640,14 @@ class Output(NamedTuple):
     is_file: bool
 
     def folder(self, request_id: str | None) -> Path:
-        token = re.sub(r'[^0-9A-Za-z._-]+', '-', str(request_id or '')).strip('-')
+        token = re.sub(r'[^0-9A-Za-z._-]+', '-', str(request_id or '')).strip('.-')
         return self.path.parent if self.is_file else self.path / token if token else self.path
 
     def manifest(self, request_id: str | None) -> Path:
         return self.path.with_name(self.path.name + '.run.json') if self.is_file else self.folder(request_id) / 'run.json'
+
+    def serialize(self) -> str:
+        return str(self.path) if self.is_file else str(self.path) + '/'
 
 def output_destination(text: str) -> Output:
     path = Path(text).expanduser().resolve()
@@ -668,8 +655,9 @@ def output_destination(text: str) -> Output:
     return Output(path, named_file)
 
 def new_run_dir(slug: str | None, request_id: str | None=None) -> Path:
-    token = re.sub(r'[^0-9A-Za-z._-]+', '-', str(request_id or '')).strip('-') or str(time.time_ns())
-    run_dir = (resolve_output_root() / f"{time.strftime('%Y%m%d-%H%M%S')}-{slug or 'run'}-{token}").resolve()
+    safe_slug = re.sub(r'[^0-9A-Za-z._-]+', '-', str(slug or '')).strip('.-') or 'run'
+    token = re.sub(r'[^0-9A-Za-z._-]+', '-', str(request_id or '')).strip('.-') or str(time.time_ns())
+    run_dir = (resolve_output_root() / f"{time.strftime('%Y%m%d-%H%M%S')}-{safe_slug}-{token}").resolve()
     run_dir.mkdir(parents=True, exist_ok=True)
     return run_dir
 
@@ -680,43 +668,89 @@ def flatten_outputs(outputs: list[dict[str, Any]] | dict[str, Any] | None) -> tu
         return media, [str(text) for text in outputs.get('texts') or []]
     return [item for item in outputs or [] if isinstance(item, dict)], []
 
+def _read_manifest(manifest_path: Path) -> dict[str, Any] | None:
+    try:
+        data = json.loads(manifest_path.read_text(encoding='utf-8'))
+    except Exception:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _write_text_atomic(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(f'.{path.name}.{os.getpid()}.{time.time_ns()}.part')
+    try:
+        with open(temp, 'x', encoding='utf-8') as f:
+            f.write(text)
+        os.replace(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
 def save_outputs(outputs: list[dict[str, Any]] | dict[str, Any] | None, out: Output | None, request_id: str | None, *, slug: str | None=None, endpoint: str | None=None, prompt: str | None=None, params: dict[str, Any] | None=None, source_files: list[str] | None=None) -> dict[str, Any]:
     folder = out.folder(request_id) if out else new_run_dir(slug, request_id)
     manifest_path = out.manifest(request_id) if out else folder / 'run.json'
+    is_named_file = bool(out and out.is_file)
+    existing_manifest = _read_manifest(manifest_path) if manifest_path.exists() else None
+    same_request = bool(request_id) and isinstance(existing_manifest, dict) and str(existing_manifest.get('request_id') or '') == str(request_id)
+    prior = existing_manifest if same_request else {}
+    allow_overwrite = (not is_named_file) or same_request
     items, texts = flatten_outputs(outputs)
     saved: list[dict[str, Any]] = []
     errors: list[dict[str, Any]] = []
-    for index, item in enumerate(items, start=1):
-        ext = normalize_output_extension(item.get('output_ext')) or ''
-        if out and out.is_file:
-            target = out.path if len(items) == 1 else out.path.with_name(f'{out.path.stem}-{index:02d}{ext or out.path.suffix}')
-        else:
-            target = folder / (f'result{ext}' if len(items) == 1 else f'result-{index:02d}{ext}')
-        try:
-            if not item.get('object_url'):
-                raise ValueError('missing object_url')
-            saved.append({'file': download_file(item['object_url'], str(target), preferred_ext=item.get('output_ext')), 'output': item})
-        except Exception as exc:
-            errors.append({'index': index, 'media_type': item.get('media_type'), 'url': item.get('object_url'), 'error': str(exc)})
-    prefix = f'{out.path.stem}-text' if out and out.is_file else 'text'
-    for index, text in enumerate(texts, start=1):
-        text_path = folder / f'{prefix}-{index:02d}.txt'
-        try:
-            folder.mkdir(parents=True, exist_ok=True)
-            text_path.write_text(text, encoding='utf-8')
-            saved.append({'file': str(text_path.resolve()), 'output': {'media_type': 'texts'}})
-        except Exception as exc:
-            errors.append({'index': index, 'media_type': 'texts', 'error': str(exc)})
+    if not allow_overwrite and manifest_path.exists():
+        errors.append({'index': 0, 'media_type': 'manifest', 'error': f'run manifest already exists: {manifest_path}'})
+    else:
+        for index, item in enumerate(items, start=1):
+            ext = normalize_output_extension(item.get('output_ext')) or ''
+            if is_named_file:
+                target = out.path if len(items) == 1 else out.path.with_name(f'{out.path.stem}-{index:02d}{ext or out.path.suffix}')
+            else:
+                target = folder / (f'result{ext}' if len(items) == 1 else f'result-{index:02d}{ext}')
+            try:
+                if not item.get('object_url'):
+                    raise ValueError('missing object_url')
+                saved.append({'file': download_file(item['object_url'], str(target), preferred_ext=item.get('output_ext'), allow_overwrite=allow_overwrite), 'output': item})
+            except Exception as exc:
+                errors.append({'index': index, 'media_type': item.get('media_type'), 'url': item.get('object_url'), 'error': str(exc)})
+        prefix = f'{out.path.stem}-text' if is_named_file else 'text'
+        for index, text in enumerate(texts, start=1):
+            if is_named_file and not items:
+                text_path = out.path if len(texts) == 1 else out.path.with_name(f'{out.path.stem}-{index:02d}{out.path.suffix}')
+            else:
+                text_path = folder / f'{prefix}-{index:02d}.txt'
+            try:
+                if not allow_overwrite and text_path.exists():
+                    raise FileExistsError(f'output file already exists: {text_path}')
+                _write_text_atomic(text_path, text)
+                saved.append({'file': str(text_path.resolve()), 'output': {'media_type': 'texts'}})
+            except Exception as exc:
+                errors.append({'index': index, 'media_type': 'texts', 'error': str(exc)})
     manifest: dict[str, Any] = {
-        'slug': slug, 'endpoint': endpoint, 'request_id': request_id, 'status': 'Success', 'saved_at': int(time.time()),
-        'output_path': str(folder), 'outputs': outputs or [], 'saved_files': [entry['file'] for entry in saved],
-        'download_errors': errors, 'prompt': prompt, 'params': params or {}, 'manifest_path': str(manifest_path),
+        'slug': slug if slug is not None else prior.get('slug'),
+        'endpoint': endpoint if endpoint is not None else prior.get('endpoint'),
+        'request_id': request_id,
+        'status': 'Success',
+        'saved_at': int(time.time()),
+        'output_path': str(folder),
+        'outputs': outputs or [],
+        'saved_files': [entry['file'] for entry in saved],
+        'download_errors': errors,
+        'prompt': prompt if prompt is not None else prior.get('prompt'),
+        'params': params if params else (prior.get('params') if isinstance(prior.get('params'), dict) else {}),
+        'manifest_path': str(manifest_path),
     }
     resolved_sources = [str(Path(path).expanduser().resolve()) for path in (source_files or []) if path]
+    if not resolved_sources and isinstance(prior.get('source_files'), list):
+        resolved_sources = [str(path) for path in prior['source_files'] if path]
     if resolved_sources:
         manifest['source_files'] = resolved_sources
-    manifest_path.parent.mkdir(parents=True, exist_ok=True)
-    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    if not allow_overwrite and (manifest_path.exists() or any('already exists' in str(err.get('error', '')) for err in errors)):
+        if not errors:
+            errors.append({'index': 0, 'media_type': 'manifest', 'error': f'run manifest already exists: {manifest_path}'})
+        manifest['manifest_path'] = None
+        return {**manifest, 'saved': saved}
+    _write_text_atomic(manifest_path, json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
     return {**manifest, 'saved': saved}
 
 def emit_downloaded_outputs(manifest: dict[str, Any]) -> None:

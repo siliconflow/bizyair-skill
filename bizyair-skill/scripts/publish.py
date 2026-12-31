@@ -112,7 +112,7 @@ def _validate(options: dict[str, Any], versions: list[dict[str, Any]]) -> None:
         path = Path(file_path).expanduser()
         if str(file_path).startswith(('http://', 'https://')):
             print(
-                'This command only accepts local files; use model-repost for third-party links (Civitai / HuggingFace / ModelScope).',
+                'This command only accepts local files; download the file first and pass its path.',
                 file=sys.stderr,
             )
             raise SystemExit(2)
@@ -391,7 +391,8 @@ def cmd_model_publish(rest: list[str]) -> None:
             item['cover_url'] = _resolve_cover(api_key, item, index, len(versions), name=name, model_type=model_type)
             uploaded.append(item)
     except Exception as exc:
-        print(json.dumps({'ok': False, 'error': 'PUBLISH_FAILED', 'message': str(exc)}, ensure_ascii=False, indent=2))
+        message = f'{exc.strerror}: {Path(exc.filename).name}' if isinstance(exc, OSError) and exc.filename else str(exc)
+        print(json.dumps({'ok': False, 'error': 'PUBLISH_FAILED', 'message': message}, ensure_ascii=False, indent=2))
         print('Upload did not finish. Rerun the same command with --confirm-publish to resume; add --restart-upload if resuming keeps failing; lower --upload-concurrency on a slow connection.', file=sys.stderr)
         raise SystemExit(1)
 
@@ -402,7 +403,7 @@ def cmd_model_publish(rest: list[str]) -> None:
             'description': item['intro'],
             'public': item['public'],
             'sign': item['sign'],
-            'path': item['resolved_file'],
+            'path': Path(item['resolved_file']).name,
             'cover_urls': [item['cover_url']],
         }
         for item in uploaded

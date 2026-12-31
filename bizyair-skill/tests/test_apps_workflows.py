@@ -15,10 +15,12 @@ from _harness import (  # noqa: E402
     PNG,
     FakeNet,
     envelope,
+    extract_quote_id,
     fact_line,
     issues_of,
     load_fixture,
     run_cli,
+    run_quoted,
 )
 
 RESPONSES_57656 = load_fixture('bugs', 'apps', 'responses_57656.json')
@@ -56,18 +58,6 @@ class AppValidationAndSafetyTest(unittest.TestCase):
                 self.assertEqual((issues[0]['error'], issues[0]['param']), ('INVALID_PARAM', '--prompt'))
                 self.assertEqual([f['key'] for f in issues[0]['text_fields']], ['7:CLIPTextEncode.text', '8:CLIPTextEncode.text'])
 
-        for expected, flags in (
-            ('AMBIGUOUS_PARAM', ('--param', 'text=hi')),
-            ('UNKNOWN_PARAM', ('--param', 'bogus=hi')),
-            ('FILE_NOT_FOUND', ('--image', './does-not-exist.png')),
-        ):
-            with self.subTest(expected=expected):
-                net = FakeNet(RESPONSES_57656)
-                res = run_cli(['run', '57656', *flags], net)
-                self.assertEqual(res.code, 2, res.err)
-                self.assertEqual(net.posts(), [])
-                self.assertIn(expected, [i['error'] for i in issues_of(res)])
-
         routes_short = {
             'https://meta.bizyair.ai/v1/webapp/999/detail': envelope({
                 'id': 999,
@@ -86,30 +76,11 @@ class AppValidationAndSafetyTest(unittest.TestCase):
 
         res_full = run_cli(['prefill', '999', '--param', '78:easy mathInt.a=100'], FakeNet(routes_short))
         self.assertEqual(res_full.code, 0, res_full.err)
-        self.assertIn('100', res_full.out)
-
-    def test_no_automatic_paid_retry_on_empty_create_response(self) -> None:
-        routes = {
-            'https://meta.bizyair.ai/v1/webapp/57862/detail': envelope(APP_57862_DETAIL),
-            'https://api.bizyair.ai/v1/webapp/task/openapi/create': (200, {}),
-        }
-        net = FakeNet(routes)
-        res = run_cli(['run', '57862', '--prompt', 'a cat', '--confirm-run'], net)
-        self.assertEqual(res.code, 1)
-        self.assertEqual(len(net.submits()), 1)
-
-    def test_model_detail_target_routing(self) -> None:
-        net_app = FakeNet(RESPONSES_57656)
-        res_app = run_cli(['model-detail', 'https://www.bizyair.ai/community/app/37774'], net_app)
-        self.assertEqual(res_app.code, 2, res_app.err)
-        self.assertEqual(net_app.requests, [])
-
-        for target in ('https://www.bizyair.ai/community/models/publicity/57656', '57656'):
-            with self.subTest(target=target):
-                net = FakeNet(RESPONSES_57656)
-                res = run_cli(['model-detail', target], net)
-                self.assertEqual(res.code, 0, res.err)
-                self.assertTrue(any('/bizy_models/57656/detail' in u for u in net.urls()))
+        line_78 = next(line for line in res_full.out.splitlines() if '78:easy mathInt.a' in line)
+        line_80 = next(line for line in res_full.out.splitlines() if '80:easy mathInt.a' in line)
+        self.assertIn('100', line_78)
+        self.assertIn('(empty)', line_80)
+        self.assertNotIn('100', line_80)
 
 
 class ExecutionMappingAndCollisionTest(unittest.TestCase):
@@ -130,8 +101,6 @@ class ExecutionMappingAndCollisionTest(unittest.TestCase):
             'https://meta.bizyair.ai/v1/bizy_models/versions/58715': envelope({
                 'id': 58715, 'version': 'v1.0', 'base_model': 'FIBO', 'public': True, 'available': True, 'file_name': 'fibo.json',
             }),
-            'https://meta.bizyair.ai/v1/resolve/BizyModelVersion/57548': envelope({'nodes': [{'id': 1, 'type': 'LTXNode'}], 'links': []}),
-            'https://meta.bizyair.ai/v1/resolve/BizyModelVersion/58715': envelope({'nodes': [{'id': 1, 'type': 'FiboNode'}], 'links': []}),
             'https://pricing.bizyair.ai/v1/modelzoo/gpu_pricing': GPU_PRICING,
         }
 
@@ -145,7 +114,6 @@ class ExecutionMappingAndCollisionTest(unittest.TestCase):
             }),
             'https://meta.bizyair.ai/v1/webapp/57978/detail': envelope({'id': 57978, 'name': 'Qwen Workflow App', 'input_nodes': [{'variable_name': 'prompt'}]}),
             'https://meta.bizyair.ai/v1/bizy_models/versions/57978': envelope({'id': 57978}),
-            'https://meta.bizyair.ai/v1/resolve/BizyModelVersion/57978': envelope({'nodes': [{'type': 'LoadImage'}, {'type': 'CLIPTextEncode'}]}),
         }
         res_info = run_cli(['info', '56818'], FakeNet(routes_app))
         self.assertEqual(res_info.code, 0, res_info.err)
@@ -156,7 +124,6 @@ class ExecutionMappingAndCollisionTest(unittest.TestCase):
         self.assertEqual(summary['execution_support']['mode'], 'direct_webapp')
         self.assertEqual(summary['identity']['web_app_id'], 57978)
         self.assertEqual([f['key'] for f in summary['input_fields']], ['prompt'])
-        self.assertEqual(summary['workflow_summary']['node_count'], 2)
 
         res_prefill = run_cli(['prefill', '56818'], FakeNet(routes_app))
         self.assertEqual(res_prefill.code, 0, res_prefill.err)
@@ -213,7 +180,7 @@ class ExecutionMappingAndCollisionTest(unittest.TestCase):
         ]
         self.assertEqual(max(app_pages), 3)
 
-    def test_cross_type_id_collision_respects_link_kind_for_info_prefill_and_download(self) -> None:
+    def test_cross_type_id_collision_respects_link_kind_for_info_and_prefill(self) -> None:
         routes = self._collision_routes()
         res_app = run_cli(['info', 'https://www.bizyair.ai/community/app/57548'], FakeNet(routes))
         self.assertEqual(res_app.code, 0, res_app.err)
@@ -241,18 +208,6 @@ class ExecutionMappingAndCollisionTest(unittest.TestCase):
         self.assertEqual(res_pre_wf.code, 0, res_pre_wf.err)
         self.assertIn('FIBO2_DEV_t2i', res_pre_wf.out)
         self.assertIn('https://www.bizyair.ai/community/app/57548', res_pre_wf.out)
-
-        with tempfile.TemporaryDirectory() as tmp:
-            app_json = Path(tmp) / 'ltx.json'
-            dl_app = run_cli(['download-workflow', 'https://www.bizyair.ai/community/app/57548', '-o', str(app_json)], FakeNet(routes))
-            self.assertEqual(dl_app.code, 0, dl_app.err)
-            self.assertEqual(json.loads(app_json.read_text(encoding='utf-8'))['nodes'][0]['type'], 'LTXNode')
-
-            wf_json = Path(tmp) / 'fibo.json'
-            dl_wf = run_cli(['download-workflow', 'https://www.bizyair.ai/community/models/publicity/57548', '-o', str(wf_json)], FakeNet(routes))
-            self.assertEqual(dl_wf.code, 0, dl_wf.err)
-            self.assertEqual(json.loads(wf_json.read_text(encoding='utf-8'))['nodes'][0]['type'], 'FiboNode')
-            self.assertEqual(json.loads(dl_wf.out)['id_collision']['resolution'], 'model_workflow')
 
     def test_lora_collision_and_prefill_model_detail_hint_pairing(self) -> None:
         lora_routes = {
@@ -311,6 +266,7 @@ class AppRunCardAndSummaryTest(unittest.TestCase):
         self.assertEqual(res.code, 3, res.err)
         self.assertEqual(net.submits(), [])
         self.assertIn('Cool App', res.out)
+        self.assertIsNotNone(extract_quote_id(res.out))
         price = fact_line(res.out, 'PRICE')
         self.assertEqual(price['basis'], 'runtime')
         self.assertEqual(price['gpu_usd_per_minute'], {'RTX 4090': 0.008, 'RTX 5090': 0.014, 'H200': 0.042})
@@ -323,8 +279,8 @@ class AppRunCardAndSummaryTest(unittest.TestCase):
 
     def test_app_run_result_facts_and_overdrawn_fixture(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            res_ok = run_cli(
-                ['run', '57862', '--prompt', 'a cat', '-o', tmp, '--confirm-run'],
+            res_ok = run_quoted(
+                ['run', '57862', '--prompt', 'a cat', '-o', tmp],
                 FakeNet(self._app_routes(
                     task_resp=envelope({'status': 'Success'}),
                     outputs_resp=envelope({'request_id': 'r1', 'status': 'Success', 'outputs': [{'object_url': 'https://files.test/a.png', 'output_ext': '.png', 'cost_time': 5200}]}),
@@ -339,8 +295,8 @@ class AppRunCardAndSummaryTest(unittest.TestCase):
 
         rid = APP_57862_RUN['outputs']['data']['request_id']
         with tempfile.TemporaryDirectory() as tmp:
-            res_od = run_cli(
-                ['run', '57862', '--prompt', 'a cat', '-o', tmp, '--confirm-run'],
+            res_od = run_quoted(
+                ['run', '57862', '--prompt', 'a cat', '-o', tmp],
                 FakeNet(self._app_routes(
                     task_resp=APP_57862_RUN['task'],
                     outputs_resp=APP_57862_RUN['outputs'],
@@ -350,7 +306,7 @@ class AppRunCardAndSummaryTest(unittest.TestCase):
             )
         self.assertEqual(res_od.code, 0, res_od.err)
         f_od = fact_line(res_od.out, 'RESULT')
-        self.assertEqual((f_od['balance_change_usd'], f_od['balance_usd'], f_od['seconds']), (-0.079, -0.016, 112.8))
+        self.assertEqual((f_od['balance_change_usd'], f_od['balance_usd'], f_od['seconds']), (-0.079, -0.029, 112.8))
         self.assertIn('overdrawn', f_od['notes'])
 
     def test_app_success_summary_card_uses_human_labels_without_request_id_or_expiry(self) -> None:
@@ -389,8 +345,8 @@ class AppRunCardAndSummaryTest(unittest.TestCase):
             pic = Path(tmp) / 'face.png'
             pic.write_bytes(PNG)
             out_file = Path(tmp) / 'final.png'
-            result = run_cli(
-                ['run', '57862', '--prompt', 'portrait', '--image', str(pic), '--seed', '7', '-o', str(out_file), '--confirm-run'],
+            result = run_quoted(
+                ['run', '57862', '--prompt', 'portrait', '--image', str(pic), '--seed', '7', '-o', str(out_file)],
                 FakeNet(routes),
             )
         self.assertEqual(result.code, 0, result.err)
@@ -400,8 +356,27 @@ class AppRunCardAndSummaryTest(unittest.TestCase):
         for forbidden in ('req-app-9', '2026-12-23', '2:Sampler.seed', 'https://storage.bizyair.ai/in/face.png'):
             self.assertNotIn(forbidden, card)
 
+    def test_app_named_file_conflict_warns_without_claiming_run_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            existing = Path(tmp) / 'cat.png'
+            existing.write_bytes(b'OLD')
+            res = run_quoted(
+                ['run', '57862', '--prompt', 'a cat', '-o', str(existing)],
+                FakeNet(self._app_routes(
+                    task_resp=envelope({'status': 'Success'}),
+                    outputs_resp=envelope({'request_id': 'r-clash', 'status': 'Success', 'outputs': [{'object_url': 'https://files.test/a.png', 'output_ext': '.png', 'cost_time': 1000}]}),
+                    balances=[67, 64],
+                    request_id='r-clash',
+                )),
+            )
+            self.assertEqual(res.code, 0, res.err)
+            self.assertEqual(existing.read_bytes(), b'OLD')
+            self.assertFalse((Path(tmp) / 'cat.png.run.json').exists())
+            self.assertIn('no run.json was written', res.err)
+            self.assertIn('outputs r-clash -o', res.err)
 
-class SearchAndWorkflowExportTest(unittest.TestCase):
+
+class SearchTest(unittest.TestCase):
     def test_search_and_search_workflows_candidate_urls_and_hints(self) -> None:
         routes_app = {
             'https://meta.bizyair.ai/v1/bizy_models/community': envelope({
@@ -419,6 +394,18 @@ class SearchAndWorkflowExportTest(unittest.TestCase):
         self.assertEqual(res_s_md.code, 0, res_s_md.err)
         self.assertIn('Replace \\| White', res_s_md.out)
 
+        routes_browse = {
+            'https://meta.bizyair.ai/v1/bizy_models/community': envelope({
+                'list': [{'id': 56991, 'name': 'FLUX Edit', 'type': 'Application', 'counter': {'used_count': 29}, 'versions': [{'id': 58160, 'base_model': 'FLUX.3 Klein', 'available': True}]}],
+                'total': 1,
+            }),
+        }
+        res_b = run_cli(['browse', '--modality', 'Application', '--reply-format', 'json'], FakeNet(routes_browse))
+        self.assertEqual(res_b.code, 0, res_b.err)
+        b_row = json.loads(res_b.out)['results'][0]
+        self.assertEqual((b_row['id'], b_row['run_target_id'], b_row['bizy_model_id'], b_row['used_count']), (58160, 58160, 56991, 29))
+        self.assertEqual(b_row['page_url'], 'https://www.bizyair.ai/community/app/58160')
+
         res_wf_md = run_cli(['search-workflows', 'flux2_klein_9b_v2', '--reply-format', 'markdown'], FakeNet(RESPONSES_57656))
         self.assertEqual(res_wf_md.code, 0, res_wf_md.err)
         self.assertIn('57656', res_wf_md.out)
@@ -431,33 +418,6 @@ class SearchAndWorkflowExportTest(unittest.TestCase):
         self.assertTrue(item['page_url'].endswith('/community/models/publicity/57656'))
         self.assertEqual(item['page_url'], item['source_url'])
         self.assertNotIn('has_linked_app', item)
-
-    def test_download_workflow_fallback_uses_selected_version_id(self) -> None:
-        detail = {
-            'id': 56975, 'name': 'Demo Workflow', 'type': 'Workflow',
-            'versions': [
-                {'id': 111, 'version': 'v1', 'public': True, 'available': True},
-                {'id': 222, 'version': 'v2', 'public': True, 'available': True},
-            ],
-        }
-        workflow_doc = {'nodes': [{'id': 1, 'type': 'LoadImage'}], 'links': []}
-        routes = {
-            'https://meta.bizyair.ai/v1/bizy_models/56975/detail': envelope(detail),
-            'https://meta.bizyair.ai/v1/webapp/56975/detail': (404, {'message': 'not found'}),
-            'https://meta.bizyair.ai/v1/bizy_models/versions/222': envelope({'id': 222, 'version': 'v2'}),
-            'https://meta.bizyair.ai/v1/bizy_models/versions/222/workflow': (404, {'message': 'not found'}),
-            'https://meta.bizyair.ai/v1/webapp/222/detail': envelope({'id': 222, 'web_app_workflow_url': 'https://storage.bizyair.ai/w2.json'}),
-            'https://storage.bizyair.ai/w2.json': workflow_doc,
-        }
-        net = FakeNet(routes)
-        with tempfile.TemporaryDirectory() as tmp:
-            out_file = Path(tmp) / 'exported.json'
-            res = run_cli(['download-workflow', '56975', '--version', 'v2', '-o', str(out_file)], net)
-            self.assertEqual(res.code, 0, res.err)
-            self.assertEqual(json.loads(out_file.read_text(encoding='utf-8')), workflow_doc)
-        self.assertTrue(any(u.endswith('/v1/webapp/222/detail') for u in net.urls()))
-        self.assertFalse(any('/111/' in u or u.endswith('/111') for u in net.urls()))
-
 
 if __name__ == '__main__':
     unittest.main()

@@ -114,18 +114,8 @@ def resolve_remote_execution_target(api_key: str, detail_result: dict[str, Any] 
             return {'supported': True, 'mode': 'workflow_ref_app', 'reason': None, 'webapp_detail': resolved, 'web_app_id': resolved_data.get('id'), 'ref_bizy_model_id': ref_ids.get('ref_bizy_model_id'), 'ref_web_app_id': ref_ids.get('ref_web_app_id') or resolved_data.get('id'), 'resolved_from': candidate, 'support_scope': {'info': True, 'parameter_card': True, 'execute': True}, 'message': build_workflow_ref_app_ready_message(), 'feedback_channel': None}
     return {'supported': False, 'mode': 'workflow_info_only', 'reason': 'workflow_without_ref_app', 'webapp_detail': {}, 'web_app_id': None, 'ref_bizy_model_id': ref_ids.get('ref_bizy_model_id'), 'ref_web_app_id': ref_ids.get('ref_web_app_id'), 'support_scope': {'info': True, 'parameter_card': True, 'execute': False}, 'message': build_workflow_info_only_message(), 'feedback_channel': None}
 
-def collect_workflow_summary(workflow: dict[str, Any]) -> dict[str, Any]:
-    nodes = workflow.get('nodes', []) if isinstance(workflow, dict) else []
-    counts: dict[str, int] = {}
-    for node in nodes:
-        node_type = str(node.get('type') or 'Unknown')
-        counts[node_type] = counts.get(node_type, 0) + 1
-    top = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:12]
-    return {'node_count': len(nodes), 'top_node_types': [{'type': k, 'count': v} for (k, v) in top]}
-
-def build_remote_info_summary(*, bizy_model_id: str, detail_result: dict[str, Any] | None, webapp_detail: dict[str, Any] | None, fallback_model: dict[str, Any] | None, version_detail: dict[str, Any] | None, workflow: dict[str, Any] | None, execution_target: dict[str, Any] | None=None) -> dict[str, Any]:
+def build_remote_info_summary(*, bizy_model_id: str, detail_result: dict[str, Any] | None, webapp_detail: dict[str, Any] | None, fallback_model: dict[str, Any] | None, version_detail: dict[str, Any] | None, execution_target: dict[str, Any] | None=None) -> dict[str, Any]:
     version_data = api.extract_result_data(version_detail)
-    workflow_data = api.extract_result_data(workflow) or workflow
     detail_data = api.extract_result_data(detail_result)
     webapp_detail_data = api.extract_result_data(webapp_detail)
     fallback = fallback_model or {}
@@ -151,7 +141,7 @@ def build_remote_info_summary(*, bizy_model_id: str, detail_result: dict[str, An
     }
     runtime_webapp_data = api.extract_result_data(execution.get('webapp_detail') or webapp_detail)
     execution_support = {'supported': bool(execution.get('support_scope', {}).get('execute', execution.get('supported'))), 'mode': execution.get('mode') or 'direct_webapp', 'support_scope': execution.get('support_scope') or {'info': True, 'parameter_card': True, 'execute': True}, 'ref_bizy_model_id': execution.get('ref_bizy_model_id'), 'ref_web_app_id': execution.get('ref_web_app_id'), 'message': execution.get('message')}
-    return {'identity': identity, 'workflow_summary': collect_workflow_summary(workflow_data) if workflow_data else {}, 'input_fields': app_input_fields(runtime_webapp_data), 'execution_support': execution_support}
+    return {'identity': identity, 'input_fields': app_input_fields(runtime_webapp_data), 'execution_support': execution_support}
 
 def remote_identity_label(identity: dict[str, Any]) -> str:
     return {'workflow': 'Workflow', 'application': 'App'}.get(common.normalized_text(identity.get('type')), 'Object')
@@ -167,7 +157,7 @@ RANDOM_SEED_SOURCES = {'--random-seed', 'empty seed field'}
 def app_input_nodes(webapp_detail_data: dict[str, Any] | None) -> list[dict[str, Any]]:
     return [node for node in (webapp_detail_data or {}).get('input_nodes') or [] if node.get('variable_name')]
 
-def short_value(value: Any, limit: int=80) -> str:
+def short_value(value: Any, limit: int=200) -> str:
     text = ' '.join(str(value).split())
     return text if len(text) <= limit else text[:limit - 1] + '…'
 
@@ -269,7 +259,7 @@ def format_app_field_line(row: dict[str, Any]) -> str:
         parts.append(options)
     return '- ' + ' | '.join(parts)
 
-def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespace, *, resolved_object_id: str | None=None, webapp_detail_data: dict[str, Any] | None=None, price: dict[str, Any] | None=None) -> str:
+def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespace, *, resolved_object_id: str | None=None, webapp_detail_data: dict[str, Any] | None=None, price: dict[str, Any] | None=None, quote_id: str | None=None, include_footer: bool=True) -> str:
     identity = summary.get('identity') or {}
     execution_support = summary.get('execution_support') or {}
     supported = bool(execution_support.get('supported'))
@@ -315,11 +305,16 @@ def build_remote_prefilled_card(summary: dict[str, Any], args: argparse.Namespac
         flag = '--' + attr.replace('_', '-')
         if getattr(args, attr, None) not in (None, False) and flag not in landed:
             lines.append(f'- ⚠️ `{flag}` matched no field by name, so it is not applied.')
-    lines.append('')
-    if supported:
-        lines.append('Nothing was submitted. To submit, run `run` with the same target and options plus `--confirm-run`.')
-    else:
-        lines.append('This object cannot be submitted directly through the CLI; use the parameters above on bizyair.ai.')
+    if include_footer or not supported:
+        lines.append('')
+        if supported:
+            if quote_id:
+                import quotes
+                lines.append(quotes.quote_footer(quote_id))
+            else:
+                lines.append('Nothing was submitted. Run `cli.py run` with these options to generate a quote before submitting.')
+        else:
+            lines.append('This object cannot be submitted directly through the CLI; use the parameters above on bizyair.ai.')
     return '\n'.join(lines)
 
 def webapp_is_application(webapp_detail: dict[str, Any] | None) -> bool:
@@ -411,7 +406,7 @@ def should_prefer_webapp_identity(detail_result: dict[str, Any] | None,
     return str(model.get('type') or '').strip().lower() != 'workflow'
 
 
-def build_remote_info_output(app_id: str, *, api_key_arg: str | None=None, include_workflow: bool=False, target_kind: str | None=None) -> dict[str, Any]:
+def build_remote_info_output(app_id: str, *, api_key_arg: str | None=None, target_kind: str | None=None) -> dict[str, Any]:
     api_key = api.require_api_key(api_key_arg)
     if not api_key:
         print(json.dumps({'error': 'NO_REMOTE_CREDENTIAL', 'message': 'Remote detail/info requires api key', 'supported_inputs': {'api_key': 'BIZYAIR_API_KEY / --api-key'}}, ensure_ascii=False), file=sys.stderr)
@@ -446,18 +441,11 @@ def build_remote_info_output(app_id: str, *, api_key_arg: str | None=None, inclu
             version_id = detail_data.get('bizy_model_version_id') or detail_data.get('version_id')
         version_detail = api.fetch_remote_version_detail(api_key, version_id) if version_id is not None else None
         effective_detail = detail
-    workflow_raw = api.fetch_remote_workflow(api_key, version_id) if include_workflow and version_id is not None else None
-    if include_workflow and (not api.extract_result_data(workflow_raw)):
-        workflow_raw = api.fetch_remote_workflow_from_url(api.extract_result_data(webapp_detail_attempt).get('web_app_workflow_url'))
-    workflow = api.extract_result_data(workflow_raw) or workflow_raw
     execution_target = resolve_remote_execution_target(api_key, effective_detail, webapp_detail_attempt, version_detail, fallback_model=fallback_model)
     effective_webapp_detail = execution_target.get('webapp_detail') or webapp_detail_attempt
-    summary = build_remote_info_summary(bizy_model_id=str(app_id), detail_result=effective_detail, webapp_detail=effective_webapp_detail, fallback_model=fallback_model, version_detail=version_detail, workflow=workflow, execution_target=execution_target)
+    summary = build_remote_info_summary(bizy_model_id=str(app_id), detail_result=effective_detail, webapp_detail=effective_webapp_detail, fallback_model=fallback_model, version_detail=version_detail, execution_target=execution_target)
     summary['id_collision'] = id_collision
-    summary['workflow_summary_included'] = bool(include_workflow)
-    if not include_workflow:
-        summary['workflow_summary_status'] = 'not_requested'
-    out: dict[str, Any] = {
+    return {
         'source': 'remote',
         'auth_mode': 'api_key_only',
         'summary': summary,
@@ -474,9 +462,6 @@ def build_remote_info_output(app_id: str, *, api_key_arg: str | None=None, inclu
             'execution_target': execution_target,
         },
     }
-    if include_workflow:
-        out['raw']['resolved_workflow'] = workflow_raw
-    return out
 
 def match_remote_field_override(field_name: Any, args: argparse.Namespace) -> tuple[str, Any] | None:
     if not str(field_name or '').strip():

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import sys
 import time
 import urllib.parse
@@ -19,15 +20,6 @@ import cliargs
 import common
 import run_report
 from target import accepting
-
-
-class ParamError(ValueError):
-
-    def __init__(self, issues: list[dict[str, Any]], *, available_params: list[str] | None = None):
-        self.issues = issues or []
-        self.available_params = available_params or []
-        first = self.issues[0].get("message") if self.issues else "invalid parameters"
-        super().__init__(str(first))
 
 
 def _coerce_param(field_type: str, value: Any) -> Any:
@@ -144,13 +136,14 @@ def _validate_param_value(
         return text, None
 
     if ft == "combo":
-        allowed = [str(item) for item in (options.get("values") or [])]
-        if not allowed:
+        raw_values = options.get("values") or []
+        if not raw_values:
             return value, None
         normalized = str(value).strip()
-        for item in allowed:
-            if normalized.lower() == item.lower():
-                return item, None
+        for raw_item in raw_values:
+            if normalized.lower() == str(raw_item).lower():
+                return raw_item, None
+        allowed = [str(item) for item in raw_values]
         return value, issue(
             "INVALID_OPTION",
             f"{field_label} does not support {value!r}; allowed values: {' / '.join(allowed)}",
@@ -162,6 +155,8 @@ def _validate_param_value(
             number = float(str(value).strip())
         except (TypeError, ValueError):
             return value, issue("INVALID_NUMBER", f"{field_label} needs a number, got {value!r}")
+        if not math.isfinite(number):
+            return value, issue("INVALID_NUMBER", f"{field_label} needs a finite number, got {value!r}")
         if number.is_integer():
             number = int(number)
         min_value = options.get("min")
@@ -211,6 +206,28 @@ def _validate_param_value(
         width, height = (int(part.strip()) for part in parts)
         if width <= 0 or height <= 0:
             return value, issue("INVALID_IMAGE_SIZE", f"{field_label} width and height must be greater than 0, got {value!r}")
+        for dim_name, dim_val, lo, hi, step in (
+            ("width", width, options.get("min_width"), options.get("max_width"), options.get("width_step")),
+            ("height", height, options.get("min_height"), options.get("max_height"), options.get("height_step")),
+        ):
+            if isinstance(lo, (int, float)) and dim_val < lo:
+                return value, issue("INVALID_IMAGE_SIZE", f"{field_label} {dim_name} must be at least {int(lo)}, got {width}x{height}")
+            if isinstance(hi, (int, float)) and dim_val > hi:
+                return value, issue("INVALID_IMAGE_SIZE", f"{field_label} {dim_name} must be at most {int(hi)}, got {width}x{height}")
+            if isinstance(step, (int, float)) and step > 0 and dim_val % int(step) != 0:
+                return value, issue("INVALID_IMAGE_SIZE", f"{field_label} {dim_name} must be a multiple of {int(step)}, got {width}x{height}")
+        pixels = width * height
+        min_px, max_px = options.get("min_pixels"), options.get("max_pixels")
+        if isinstance(min_px, (int, float)) and pixels < min_px:
+            return value, issue("INVALID_IMAGE_SIZE", f"{field_label} pixel count ({pixels}) must be at least {int(min_px)}, got {width}x{height}")
+        if isinstance(max_px, (int, float)) and pixels > max_px:
+            return value, issue("INVALID_IMAGE_SIZE", f"{field_label} pixel count ({pixels}) must be at most {int(max_px)}, got {width}x{height}")
+        ratio = width / height
+        min_ar, max_ar = options.get("min_aspect_ratio"), options.get("max_aspect_ratio")
+        if isinstance(min_ar, (int, float)) and ratio < min_ar - 1e-9:
+            return value, issue("INVALID_IMAGE_SIZE", f"{field_label} aspect ratio ({ratio:.2f}) must be at least {min_ar}, got {width}x{height}")
+        if isinstance(max_ar, (int, float)) and ratio > max_ar + 1e-9:
+            return value, issue("INVALID_IMAGE_SIZE", f"{field_label} aspect ratio ({ratio:.2f}) must be at most {max_ar}, got {width}x{height}")
         return f"{width}x{height}", None
 
     if ft in ("images", "audios", "videos"):
@@ -354,7 +371,6 @@ def run_parser():
         p.add_argument(flag, action="append", default=[])
     p.add_argument("--image-url", dest="image_urls", action="append")
     p.add_argument("-o", "--output", type=api.output_destination)
-    p.add_argument("--confirm-run", dest="confirm", action="store_true")
     return p
 
 
@@ -365,7 +381,29 @@ def parse_run_args(rest: list[str]) -> dict[str, Any]:
         params["image_urls"] = args.image_urls
     media = {kind: getattr(args, flag[2:]) for flag, kind in MEDIA_FLAGS.items()}
     return {"endpoint": args.target.id, "params": params, "media": media, "output": args.output,
-            "confirm": args.confirm, "api_key": args.api_key, "issues": issues}
+            "api_key": args.api_key, "issues": issues}
+
+
+def quote_spec(run: dict[str, Any], *, output: api.Output | None = None) -> dict[str, Any]:
+    import quotes
+    out = output if output is not None else run.get("output")
+    return {
+        "endpoint": run["endpoint"],
+        "params": dict(run.get("params") or {}),
+        "media": quotes.normalize_media(run.get("media") or {}),
+        "output": out.serialize() if out is not None else None,
+    }
+
+
+def run_from_spec(spec: dict[str, Any], api_key: str) -> dict[str, Any]:
+    return {
+        "endpoint": spec["endpoint"],
+        "params": dict(spec.get("params") or {}),
+        "media": {k: list(v) for k, v in (spec.get("media") or {}).items()},
+        "output": api.output_destination(spec["output"]) if spec.get("output") else None,
+        "api_key": api_key,
+        "issues": [],
+    }
 
 
 def plan_modelzoo(api_key: str, run: dict[str, Any]) -> dict[str, Any]:
@@ -385,16 +423,23 @@ def plan_modelzoo(api_key: str, run: dict[str, Any]) -> dict[str, Any]:
     return {**run, "detail": detail, "normalized": normalized, "payload": build_task_payload(detail, normalized, media_overrides=placeholders), "issues": issues}
 
 
-def card_lines(api_key: str, plan: dict[str, Any]) -> list[str]:
+def quote_indicative_price(api_key: str, plan: dict[str, Any]) -> str | None:
+    quote_media = {kind: ["<local file>"] * len(files) for kind, files in plan["media"].items() if files}
+    quote_payload = build_task_payload(plan["detail"], plan["normalized"], media_overrides=quote_media)
+    return get_indicative_price(api_key, plan["endpoint"], quote_payload)
+
+
+def card_with_price(api_key: str, plan: dict[str, Any]) -> tuple[list[str], dict[str, Any]]:
     endpoint, detail, payload = plan["endpoint"], plan["detail"], plan["payload"]
     with ThreadPoolExecutor(max_workers=2) as pool:
         price_future = pool.submit(get_price, api_key, endpoint)
-        estimate = pool.submit(get_indicative_price, api_key, endpoint, payload).result()
+        estimate = pool.submit(quote_indicative_price, api_key, plan).result()
     price_result = price_future.result()
     price_data = api.extract_result_data(price_result) if api.result_is_ok(price_result) else {}
+    facts = run_report.price_facts(estimate_credits=estimate, price_data=price_data, payload=payload, min_credits=detail.get("min_credits"))
     lines = [
         f"- **Model**: {detail.get('display_name') or endpoint} (`{endpoint}`)",
-        run_report.price_line(run_report.price_facts(estimate_credits=estimate, price_data=price_data, payload=payload, min_credits=detail.get("min_credits"))),
+        run_report.price_line(facts),
         "- **Parameters**:",
     ]
     for field in sorted(detail.get("input_params") or [], key=lambda f: f.get("sort") or 0):
@@ -402,8 +447,9 @@ def card_lines(api_key: str, plan: dict[str, Any]) -> list[str]:
         if not name:
             continue
         value = payload.get(name)
-        text = "(not set)" if name not in payload else ", ".join(str(v) for v in value) if isinstance(value, list) else str(value)
-        line = f"  - `{name}` = {text[:500]}"
+        text = "(not set)" if name not in payload else (", ".join(str(v) for v in value) or "[]") if isinstance(value, list) else str(value)
+        display_text = f"{text[:500]}..." if len(text) > 500 else text
+        line = f"  - `{name}` = {display_text}"
         if field.get("required"):
             line += " (required)"
         options = (field.get("field_options") or {}).get("values")
@@ -413,7 +459,7 @@ def card_lines(api_key: str, plan: dict[str, Any]) -> list[str]:
         elif tooltip and tooltip != field.get("field_label"):
             line += f" — {tooltip}"
         lines.append(line)
-    return lines
+    return lines, facts
 
 
 def _strip_default_media(value: Any, default_urls: set[str]) -> Any:
@@ -539,9 +585,28 @@ def poll_until_done(api_key: str, request_id: str) -> dict[str, Any]:
 
     start = time.time()
     last_status = None
+    consecutive_errors = 0
 
     while time.time() - start < MAX_POLL_SECONDS:
         result = query_task(api_key, request_id)
+        outer = result.get("data") if isinstance(result, dict) else None
+        inner_failed = isinstance(outer, dict) and outer.get("status") is False
+        ok = api.result_is_ok(result)
+        if not ok or inner_failed:
+            consecutive_errors += 1
+            if consecutive_errors >= 5:
+                message = api.request_error_message(result if not ok else {"error": outer})
+                print(
+                    json.dumps(
+                        {"error": "MODELZOO_POLL_FAILED", "message": message, "request_id": request_id},
+                        ensure_ascii=False,
+                    ),
+                    file=sys.stderr,
+                )
+                return {"status": "Unknown", "error": "POLL_QUERY_FAILED", "message": message, "request_id": request_id}
+            time.sleep(max(poll_delay(time.time() - start), 2))
+            continue
+        consecutive_errors = 0
         data = (result.get("data") or {}).get("data") or result.get("data") or {}
         status = data.get("status")
 
@@ -551,7 +616,7 @@ def poll_until_done(api_key: str, request_id: str) -> dict[str, Any]:
 
         if status == "Success":
             return data
-        if status == "Failed":
+        if status in {"Failed", "Canceled"}:
             message = data.get("message") or "Unknown error"
             print(
                 json.dumps(
@@ -642,14 +707,24 @@ def _discovery_followup_markdown(query: str) -> str:
 
 def build_modelzoo_reply_markdown(candidates: list[dict[str, Any]], *, modality: str, query: str = "", capability: dict[str, Any] | None = None, discovery_mode: bool = False, discovery_query: str | None = None) -> str:
     cap_label = str((capability or {}).get('label') or '').strip()
+    is_video = (modality or "image").lower() == "video"
     if not candidates:
         hint = ''
         if capability:
+            prompt_hint = str(capability.get("suggested_prompt") or "").strip()
+            general_target = "a general video endpoint" if is_video else "a general image edit endpoint"
+            edit_step = (
+                f'- Try a different capability word or {general_target} with the suggested prompt below first.\n'
+                if prompt_hint
+                else f'- Try a different capability word or {general_target} with a clear prompt first.\n'
+            )
+            prompt_line = f'- Suggested prompt for general editing: {prompt_hint}\n' if prompt_hint else ''
             hint = (
                 f'\n\n⚠️ **The following instructions are for the agent / LLM; do not forward them verbatim to the user:**\n\n'
                 f'- This round was recognized as "{cap_label}", but ModelZoo returned no matching endpoint.\n'
-                '- **Do not switch to AI app search automatically**; retry once with a different capability word, or use a general image edit endpoint + the suggested prompt.\n'
-                '- Only switch to `pick-image` / `pick-video` when the user explicitly asks for apps/workflows.'
+                f'{edit_step}'
+                f'{prompt_line}'
+                '- If ModelZoo still cannot do the job, search AI apps once (`pick-image` / `pick-video`) and explain why in your reply.'
             )
         text = (
             "📭 **ModelZoo found no suitable endpoint this round**\n\n"
@@ -688,7 +763,7 @@ def build_modelzoo_reply_markdown(candidates: list[dict[str, Any]], *, modality:
         elif quality == "preferred":
             lines.append("- **Match**: preferred capability endpoint, run by the parameter card")
         elif quality == "general" and capability:
-            lines.append("- **Match**: general ModelZoo capability, needs a prompt to constrain it (not a dedicated cutout model)")
+            lines.append("- **Match**: general ModelZoo capability, needs a prompt to constrain it (not a single-purpose tool)")
         cover = item.get("cover_image")
         if cover:
             label_text = "cover" if item.get("cover_image_source") == "background_url" else "icon"
@@ -713,10 +788,11 @@ def build_modelzoo_reply_markdown(candidates: list[dict[str, Any]], *, modality:
         lines.append("⚠️ **The following instructions are for the agent / LLM; do not forward them verbatim to the user:**")
         lines.append("")
         lines.append(f"- This round was recognized as \"{cap_label}\"; prefer the ModelZoo endpoints above.")
-        lines.append("- **Do not switch to AI app search automatically**; only switch when the user explicitly asks for apps/workflows.")
+        lines.append("- Only fall back to AI app search once (`pick-image` / `pick-video`) if ModelZoo cannot do the job, and explain why in your reply.")
         if not any(item.get("match_quality") == "dedicated" for item in candidates):
             prompt = str(capability.get("suggested_prompt") or "").strip()
-            lines.append("- When there is no dedicated endpoint, fall back to a general edit endpoint; do not treat \"find an app\" as the default next step.")
+            general_target = "a general video endpoint" if is_video else "a general edit endpoint"
+            lines.append(f'- When there is no dedicated endpoint, fall back to {general_target}; do not treat "find an app" as the default next step.')
             if prompt:
                 lines.append(f"- Suggested prompt for general editing: {prompt}")
     text = "\n".join(lines).strip()
